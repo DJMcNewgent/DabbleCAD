@@ -138,6 +138,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-hbar::before, .gz-hbar::after { content: ''; position: absolute; top: -5px; width: 2px; height: 12px; background: var(--select); }
 .gz-hbar::before { left: 0; }
 .gz-hbar::after { right: 0; }
+.gz-rotbox { display: flex; align-items: center; gap: 3px; padding: 2px 7px 2px 2px; border-color: var(--select); border-width: 1.5px; cursor: default; }
+.gz-rotbox .gz-input { width: 70px; }
 .gz-label-z { border-color: var(--select); border-width: 1.5px; }
 .gz-label-e, .gz-label-rx, .gz-label-ry { background: #20242c; color: #fff; border-color: #58657a; }
 .gz-angle { background: var(--select); color: #06202b; border-color: var(--select); pointer-events: none !important; }

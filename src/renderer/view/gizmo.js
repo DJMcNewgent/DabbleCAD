@@ -8,6 +8,12 @@ const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
 const S = (x, y, z) => new THREE.Matrix4().makeScale(x, y, z);
 const MIN_SIZE = 0.01;
 const RING_PX = 118;
+const LIVE_MS = 1000; // typed values take effect after this pause
+const fmtDeg = (d) => String(Math.round(d * 100) / 100);
+const rotMatrix = (axis, deg) => {
+  const a = (deg * Math.PI) / 180;
+  return axis === 'x' ? new THREE.Matrix4().makeRotationX(a) : axis === 'y' ? new THREE.Matrix4().makeRotationY(a) : new THREE.Matrix4().makeRotationZ(a);
+};
 
 export function formatLength(mm, units) {
   if (units === 'in') return (mm / 25.4).toFixed(3).replace(/\.?0+$/, '');
@@ -64,7 +70,7 @@ export class Gizmo {
     editor.on('selection', () => this.refresh());
     editor.on('transform', () => this.refresh());
     editor.on('doc', () => { this.refresh(); this._renderNotes(); });
-    editor.on('tool', () => this.refresh());
+    editor.on('tool', () => { this._closeRotateBox(true); this.refresh(); });
     viewport.onRender(() => this.layout());
   }
 
@@ -103,8 +109,10 @@ export class Gizmo {
     lift.addEventListener('pointerenter', () => { this.hoverLift = true; this.layout(); });
     lift.addEventListener('pointerleave', () => { this.hoverLift = false; this.layout(); });
     // rotation handles
+    this.rotPos = {};
     const rot = (axis, pos, title) => {
-      const el = this._handle('gz-rot gz-rot-' + axis, title, icon('rotate', 22));
+      this.rotPos[axis] = pos;
+      const el = this._handle('gz-rot gz-rot-' + axis, title + '. Click to type an angle.', icon('rotate', 22));
       add(el, pos);
       el.addEventListener('pointerdown', (e) => this._rotateDrag(e, axis));
     };
@@ -179,6 +187,8 @@ export class Gizmo {
   }
 
   refresh() {
+    const r = this.rotEdit;
+    if (r && ([...this.editor.selection].join(',') !== r.selKey || r.nodes.some((n) => !this.editor.doc.nodes.includes(n)))) this._closeRotateBox(false);
     this._boxOnly();
     this._updateRuler();
     this.layout();
@@ -231,6 +241,13 @@ export class Gizmo {
         it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(p.y + (it.dy || 0))}px) translate(-50%, -50%)`;
       }
       this._layoutHeightBar(b, show.dims);
+      if (this.rotEdit) {
+        const arr = this.rotPos[this.rotEdit.axis](b, c, o);
+        v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
+        vp.project(v, p);
+        this.rotEdit.el.style.display = p.behind ? 'none' : '';
+        this.rotEdit.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y + 34)}px) translate(-50%, -50%)`;
+      }
       if (!this.editingLabel) {
         const u = ed.units;
         this.labels.x.el.textContent = formatLength(b.max.x - b.min.x, u);
@@ -245,6 +262,7 @@ export class Gizmo {
     } else {
       for (const it of this.items) it.el.style.display = 'none';
       this.hbar.style.display = 'none';
+      if (this.rotEdit) this._closeRotateBox(false);
     }
     // ruler origin button
     if (ed.ruler) {
@@ -438,7 +456,8 @@ export class Gizmo {
     this.protractor.matrix.copy(ed.frame).multiply(T(c.x, c.y, c.z)).multiply(basis).multiply(S(scale, scale, scale));
     this.protractor.updateMatrixWorld(true);
     this.protractor.visible = true;
-    let prev = a0, total = 0;
+    let prev = a0, total = 0, shown = 0;
+    this._closeRotateBox(true);
     this._drag(e, 'rotate', (ev) => {
       const a = angleAt(ev);
       let step = a - prev;
@@ -448,13 +467,61 @@ export class Gizmo {
       const dist = Math.hypot(ev.clientX - rect.left - cs.x, ev.clientY - rect.top - cs.y);
       const inc = ev.shiftKey ? 45 : dist < RING_PX * 0.6 ? 22.5 : 1;
       const deg = Math.round(((total * 180) / Math.PI) / inc) * inc;
-      const rad = (deg * Math.PI) / 180;
-      const r = axis === 'x' ? new THREE.Matrix4().makeRotationX(rad) : axis === 'y' ? new THREE.Matrix4().makeRotationY(rad) : new THREE.Matrix4().makeRotationZ(rad);
-      ed.applyLocal(nodes, start, about(c, r));
+      shown = deg;
+      ed.applyLocal(nodes, start, about(c, rotMatrix(axis, deg)));
       this.angleLabel.style.display = '';
       this.angleLabel.textContent = (Math.round(deg * 10) / 10) + '°';
       this.angleLabel.style.transform = `translate(${ev.clientX - rect.left + 18}px, ${ev.clientY - rect.top - 18}px)`;
-    }, null, { alwaysCommit: dup });
+    }, () => this._openRotateBox(axis, nodes, start, c, shown), { alwaysCommit: dup });
+  }
+
+  // ---------------------------------------------------------------- typed rotation
+  /**
+   * The angle box under a rotate handle: it stays until a click elsewhere, takes hundredths of a
+   * degree, and turns the shape (from where this rotation started) a moment after typing stops.
+   */
+  _openRotateBox(axis, nodes, start, c, deg) {
+    const ed = this.editor;
+    const input = h('input', { class: 'gz-input', type: 'text', value: fmtDeg(deg) });
+    const el = h('div', { class: 'gz-label gz-rotbox', title: 'Degrees (applies after a short pause, or Enter)' }, input, h('span', {}, '\u00b0'));
+    this.layer.append(el);
+    const st = { axis, nodes, start, c, deg, el, input, timer: null, selKey: [...ed.selection].join(',') };
+    st.apply = () => {
+      clearTimeout(st.timer); st.timer = null;
+      const v = parseFloat(String(input.value).replace(',', '.'));
+      if (!isFinite(v) || nodes.some((n) => !ed.doc.nodes.includes(n))) return;
+      const d = Math.round(v * 100) / 100;
+      if (Math.abs(d - st.deg) < 1e-9) return;
+      st.deg = d;
+      ed.applyLocal(nodes, start, about(c, rotMatrix(axis, d)));
+      ed.sync(); ed.commit(); ed.emit('selection');
+    };
+    input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(st.apply, LIVE_MS); });
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { st.apply(); input.select(); }
+      else if (e.key === 'Escape') this._closeRotateBox(false);
+    });
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    st.outside = (e) => { if (!el.contains(e.target)) this._closeRotateBox(true); };
+    window.addEventListener('pointerdown', st.outside, true);
+    this.rotEdit = st;
+    this.protractor.visible = true;
+    this.refresh();
+    input.focus();
+    input.select();
+  }
+
+  _closeRotateBox(apply) {
+    const st = this.rotEdit;
+    if (!st) return;
+    this.rotEdit = null;
+    window.removeEventListener('pointerdown', st.outside, true);
+    if (apply && st.timer) st.apply();
+    clearTimeout(st.timer);
+    st.el.remove();
+    this.protractor.visible = false;
+    this.viewport.requestRender();
   }
 
   // ---------------------------------------------------------------- typed dimensions
@@ -463,11 +530,23 @@ export class Gizmo {
     if (this.editingLabel || !this.box || !ed.movableNodes().length) return;
     const it = this.labels[key];
     const b = this.box;
-    const current = key === 'x' ? b.max.x - b.min.x : key === 'y' ? b.max.y - b.min.y : key === 'z' ? b.max.z - b.min.z
-      : key === 'e' ? b.min.z : key === 'rx' ? b.min.x - ed.ruler.x : b.min.y - ed.ruler.y;
-    const input = h('input', { class: 'gz-input', type: 'text', value: formatLength(current, ed.units) });
-    const initial = input.value;
+    const valueOf = (bb) => (key === 'x' ? bb.max.x - bb.min.x : key === 'y' ? bb.max.y - bb.min.y : key === 'z' ? bb.max.z - bb.min.z
+      : key === 'e' ? bb.min.z : key === 'rx' ? bb.min.x - ed.ruler.x : bb.min.y - ed.ruler.y);
+    const input = h('input', { class: 'gz-input', type: 'text', value: formatLength(valueOf(b), ed.units) });
     const selKey = [...ed.selection].join(',');
+    let touched = false, timer = null;
+    // apply the typed value; untouched text (the rounded prefill) or a changed selection is not an edit
+    const apply = () => {
+      clearTimeout(timer); timer = null;
+      const v = parseLength(input.value, ed.units);
+      if (!touched || !this.box || [...ed.selection].join(',') !== selKey || !isFinite(v)) return;
+      if (Math.abs(v - valueOf(this.box)) <= 1e-9) return;
+      if (key === 'x' || key === 'y' || key === 'z') { if (v > 0) ed.setSize(key, v); }
+      else if (key === 'e') ed.setPosition('z', v);
+      else if (key === 'rx') ed.setPosition('x', ed.ruler.x + v);
+      else if (key === 'ry') ed.setPosition('y', ed.ruler.y + v);
+    };
+    input.addEventListener('input', () => { touched = true; clearTimeout(timer); timer = setTimeout(apply, LIVE_MS); });
     this.editingLabel = key;
     it.el.textContent = '';
     it.el.append(input);
@@ -475,21 +554,14 @@ export class Gizmo {
     input.focus();
     input.select();
     let finished = false;
-    const finish = (apply, next) => {
+    const finish = (doApply, next) => {
       if (finished) return;
       finished = true;
       this.editingLabel = null;
       it.el.classList.remove('editing');
-      const v = parseLength(input.value, ed.units);
+      clearTimeout(timer);
+      if (doApply) apply();
       input.remove();
-      // untouched text (the rounded prefill) or a selection that changed meanwhile is not an edit
-      const edited = input.value.trim() !== initial.trim() && [...ed.selection].join(',') === selKey;
-      if (apply && edited && isFinite(v) && Math.abs(v - current) > 1e-9) {
-        if (key === 'x' || key === 'y' || key === 'z') { if (v > 0) ed.setSize(key, v); }
-        else if (key === 'e') ed.setPosition('z', v);
-        else if (key === 'rx') ed.setPosition('x', ed.ruler.x + v);
-        else if (key === 'ry') ed.setPosition('y', ed.ruler.y + v);
-      }
       this.refresh();
       if (next) setTimeout(() => this._editLabel(next), 0);
     };

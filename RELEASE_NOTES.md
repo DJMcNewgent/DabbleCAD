@@ -1,1 +1,3 @@
-- The face a shape is about to land on lights up in green while you drag.
+- Click a rotate arrow to type an angle (to 0.01°). It applies after a short pause and stays open until you click elsewhere.
+- Typed sizes and elevation apply after a short pause.
+- New Diamond Prism in More Shapes.

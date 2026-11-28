@@ -299,6 +299,12 @@ export const KINDS = {
     params: [R('sides', 'Sides', 4, 24, 1, 8)],
     build: (p) => revolve([[0, 0], [10, 13], [6, 18], [0, 18]], Math.round(p.sides)),
   },
+  rhombus: {
+    // a square block turned 45 degrees: width and length run point to point
+    name: 'Diamond Prism',
+    params: [R('bevel', 'Bevel', 0, 9, 0.1, 0), R('segments', 'Segments', 1, 12, 1, 3)],
+    build: (p) => revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), 4, false, 0),
+  },
   capsule: {
     name: 'Capsule',
     params: [R('steps', 'Steps', 6, 96, 1, 40)],
@@ -628,6 +634,7 @@ export const CATALOG = [
   C('tetrahedron', 'tetrahedron', 'Tetrahedron', 'basic', '#a3b34d'),
 
   C('capsule', 'capsule', 'Capsule', 'more', '#43a047'),
+  C('rhombus', 'rhombus', 'Diamond Prism', 'more', '#26a69a'),
   C('egg', 'egg', 'Egg', 'more', '#fff3e0'),
   C('bowl', 'bowl', 'Bowl', 'more', '#00acc1'),
   C('cup', 'cup', 'Cup', 'more', '#1e88e5'),

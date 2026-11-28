@@ -70,6 +70,48 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
     check('drop-on-top-face', top && near(ed.bounds([top]).min.z, bb.max.z, 0.05), top && ed.bounds([top]).min.z);
     ed.select([base.id]); app.gizmo.layout();
     check('height-bar-shown', app.gizmo.hbar.style.display !== 'none' && parseFloat(app.gizmo.hbar.style.width) > 14, [app.gizmo.hbar.style.display, app.gizmo.hbar.style.width]);
+    // clicking a rotate handle leaves an angle box; a typed angle (hundredths) applies after a pause
+    {
+      const gz = app.gizmo, h = document.querySelector('.gz-rot-z');
+      const r0 = h.getBoundingClientRect(), o = { clientX: r0.left + 5, clientY: r0.top + 5, bubbles: true, button: 0, pointerId: 1 };
+      h.dispatchEvent(new PointerEvent('pointerdown', o)); h.dispatchEvent(new PointerEvent('pointerup', o));
+      const box = document.querySelector('.gz-rotbox');
+      check('rotate-box-open', !!box && !!gz.rotEdit);
+      const angle = () => Math.atan2(base.matrix[1], base.matrix[0]) * 180 / Math.PI;
+      if (box) {
+        const inp = box.querySelector('input');
+        inp.value = '12.34'; inp.dispatchEvent(new Event('input'));
+        check('rotate-waits', Math.abs(angle()) < 1e-6, angle());
+        await wait(1300);
+        check('rotate-live', near(angle(), 12.34, 1e-6) && !!document.querySelector('.gz-rotbox'), angle());
+        inp.value = '-5.5'; inp.dispatchEvent(new Event('input')); await wait(1300);
+        check('rotate-replaces', near(angle(), -5.5, 1e-6), angle());
+        vp.canvas.dispatchEvent(new PointerEvent('pointerdown', { ...o, bubbles: true }));
+        window.dispatchEvent(new PointerEvent('pointerup', o));
+        check('rotate-box-closes', !document.querySelector('.gz-rotbox') && !gz.rotEdit);
+        ed.select([base.id]); ed.rotateSelection('z', 5.5);
+      }
+      // typed sizes apply after a pause, while the box is still open
+      ed.select([base.id]); gz.layout();
+      gz.labels.x.el.click();
+      const li = gz.labels.x.el.querySelector('input');
+      if (li) {
+        li.value = '25'; li.dispatchEvent(new Event('input')); await wait(1300);
+        const bx = ed.bounds([base]);
+        check('size-live', near(bx.max.x - bx.min.x, 25, 0.01) && !!gz.labels.x.el.querySelector('input'), bx.max.x - bx.min.x);
+        li.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      } else check('size-live', false, 'no input');
+      ed.select([base.id]); ed.setSize('x', 20);
+    }
+    // Diamond Prism: points on the X and Y axes, 20 mm point to point
+    {
+      const Geo = window.dabbleLib.geometry;
+      const Sh = window.dabbleLib.shapes; const g = Geo.getGeometry(Sh.nodeFromCatalog(Sh.CATALOG.find((c) => c.id === 'rhombus'))); g.computeBoundingBox();
+      const bb2 = g.boundingBox, pos = g.attributes.position;
+      let tip = false;
+      for (let i = 0; i < pos.count; i++) if (near(pos.getX(i), 10, 1e-4) && near(pos.getY(i), 0, 1e-4)) tip = true;
+      check('diamond-prism', tip && near(bb2.max.x - bb2.min.x, 20, 1e-4) && near(bb2.max.y - bb2.min.y, 20, 1e-4), [bb2.min.toArray(), bb2.max.toArray()]);
+    }
     // Ctrl keeps a drop on the workplane even over a shape
     const n2 = S.makeShape('box', { w: 10, d: 10, h: 10 });
     ed.clearSelection(); app.gizmo.layout();
