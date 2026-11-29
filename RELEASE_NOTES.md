@@ -1,3 +1,2 @@
-- Click a rotate arrow to type an angle (to 0.01°). It applies after a short pause and stays open until you click elsewhere.
-- Typed sizes and elevation apply after a short pause.
-- New Diamond Prism in More Shapes.
+- Bevel segments on shapes now go up to 120.
+- New Segments setting in the Edges panel (1 to 120) for smoother rounded edges and inside corners. High values on detailed shapes can take a minute.

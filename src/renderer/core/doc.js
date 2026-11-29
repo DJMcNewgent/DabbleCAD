@@ -57,7 +57,7 @@ function paramKey(params) {
 }
 
 // A string that fully determines the geometry of a node (not its own transform / colour).
-const styleKey = (node) => (node.roundStyle === 'bevel' ? 'b' : 'r');
+const styleKey = (node) => (node.roundStyle === 'bevel' ? 'b' : 'r' + (node.roundSegs > 0 ? Math.round(node.roundSegs) : ''));
 const roundKey = (node) => (node.round > 0 ? '~' + styleKey(node) + round5(node.round) + (node.roundEdges && node.roundEdges !== 'all' ? ':' + node.roundEdges : '') : '')
   + (node.fillet > 0 ? '~f' + styleKey(node) + round5(node.fillet) : '');
 

@@ -1,6 +1,6 @@
 // Shape inspector: Solid / Hole, colour, shape parameters, numeric position / size / rotation.
 import { h, clear, button, icon, toast } from './dom.js';
-import { stats as geoStats, EDGE_SETS } from '../core/geometry.js';
+import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS } from '../core/geometry.js';
 import { KINDS, kindName } from '../core/shapes.js';
 import { PALETTE } from '../core/doc.js';
 import { listFontNames, ensureFont } from '../core/fonts.js';
@@ -92,15 +92,15 @@ export class Inspector {
       await ed._busy(() => ed.patchSelection(patch));
       if (changed && geoStats.roundSkipped) toast(why(geoStats.roundSkipped), 'warn', 4000);
     };
-    const slider = (key, label, title) => {
-      const value = first[key] || 0;
-      const range = h('input', { type: 'range', min: 0, max: 5, step: 0.1, value, 'aria-label': label });
-      const num = h('input', { class: 'input', type: 'number', min: 0, max: 5, step: 0.1, value, 'aria-label': label });
+    const slider = (key, label, title, { min = 0, max = 5, step = 0.1, def = 0, live = (v) => v > 0 } = {}) => {
+      const value = first[key] || def;
+      const range = h('input', { type: 'range', min, max, step, value, 'aria-label': label });
+      const num = h('input', { class: 'input', type: 'number', min, max, step, value, 'aria-label': label });
       const apply = (v) => {
-        v = Math.min(5, Math.max(0, v));
+        v = Math.min(max, Math.max(min, step >= 1 ? Math.round(v) : v));
         if (!isFinite(v)) return;
         range.value = v; num.value = v;
-        return run({ [key]: v }, v > 0);
+        return run({ [key]: v }, live(v));
       };
       range.addEventListener('input', () => { num.value = range.value; });
       range.addEventListener('change', () => { apply(parseFloat(range.value)); range.blur(); });
@@ -119,7 +119,9 @@ export class Inspector {
       pick('roundEdges', 'Which outside edges', [['all', 'All'], ['upper', 'All but the bottom'], ['top', 'Top only'], ['bottom', 'Bottom only'], ['sides', 'Sides only']], EDGE_SETS.includes(first.roundEdges) ? first.roundEdges : 'all'),
       slider('fillet', 'Inside corners (mm)', 'Fills the corners where two faces meet, which makes a part stronger'),
       pick('roundStyle', 'Style', [['round', 'Round'], ['bevel', 'Bevel']], first.roundStyle === 'bevel' ? 'bevel' : 'round'),
-      h('div', { class: 'insp-note' }, 'Overall size stays the same. Top and bottom follow the shape, so they turn with it. Holes and gaps can get slightly tighter, and inside corners close any slot narrower than twice their size. Detailed shapes can take a few seconds.'),
+      slider('roundSegs', 'Segments', 'How smooth a round is: steps around each quarter circle. High values look smoother but take longer',
+        { min: 1, max: MAX_ROUND_SEGS, step: 1, def: 2, live: () => first.round > 0 || first.fillet > 0 }),
+      h('div', { class: 'insp-note' }, 'Overall size stays the same. Top and bottom follow the shape, so they turn with it. Holes and gaps can get slightly tighter, and inside corners close any slot narrower than twice their size. Detailed shapes, and high segment counts, can take a while.'),
     ]);
   }
 

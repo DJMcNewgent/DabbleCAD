@@ -180,16 +180,20 @@ export const ROUND_LIMIT = 6000; // triangles; beyond this the operation takes t
 export const SLOW_ROUND_LIMIT = 1200; // the same, for the slower jobs: top-only, bottom-only and inside corners
 export const EDGE_SETS = ['all', 'upper', 'top', 'bottom', 'sides'];
 const edgeSet = (v) => (EDGE_SETS.includes(v) ? v : 'all');
+export const MAX_ROUND_SEGS = 120;
+/** Steps around a quarter round: the node's own setting, or `def` (the long-standing default) when unset. */
+const segsOf = (segs, def) => (segs > 0 ? Math.min(MAX_ROUND_SEGS, Math.max(1, Math.round(segs))) : def);
 
 /**
  * Round (or bevel) only the edges around the top, leaving upright edges sharp. Works down
  * through the top `r` mm in a few layers; in each one the solid is cut back from its own
  * outline by the distance a quarter circle (or a 45 degree slope) needs at that depth.
  */
-function roundTop(api, s, k, r, bevel) {
+function roundTop(api, s, k, r, bevel, segs) {
   const { Manifold } = api;
   const bb = s.boundingBox(), top = bb.max[2], pad = r + 1;
-  const layers = bevel ? 1 : 4, h = r / layers, eps = Math.min(0.02, h / 5);
+  // each layer is a slow pass, so the steps down the side stop at 12 however smooth the round
+  const n = segsOf(segs, 0), layers = bevel ? 1 : Math.min(12, n || 4), h = r / layers, eps = Math.min(0.02, h / 5);
   const inset = (depth) => (bevel ? r - depth : r - Math.sqrt(Math.max(0, r * r - (r - depth) * (r - depth))));
   const w = bb.max[0] - bb.min[0] + 2 * pad, d = bb.max[1] - bb.min[1] + 2 * pad;
   const cuts = [];
@@ -198,7 +202,7 @@ function roundTop(api, s, k, r, bevel) {
     const sheet = k(k(Manifold.cube([w, d, eps])).translate(bb.min[0] - pad, bb.min[1] - pad, top - (i + 1) * h));
     const outside = k(sheet.subtract(s));
     if (outside.isEmpty()) continue;
-    const cone = k(Manifold.cylinder(h, Math.max(1e-3, inset((i + 1) * h)), Math.max(1e-3, inset(i * h)), bevel ? 8 : 12));
+    const cone = k(Manifold.cylinder(h, Math.max(1e-3, inset((i + 1) * h)), Math.max(1e-3, inset(i * h)), bevel ? 8 : n ? Math.min(48, Math.max(12, 4 * n)) : 12));
     cuts.push(k(outside.minkowskiSum(cone)));
   }
   if (!cuts.length) return s;
@@ -212,7 +216,7 @@ function roundTop(api, s, k, r, bevel) {
  * All but top and bottom shrink the solid and grow it back with a rounded tool, so holes
  * and gaps end up slightly tighter. Returns the input when it cannot run.
  */
-function roundEdges(base, radius, style, edges) {
+function roundEdges(base, radius, style, edges, segs) {
   edges = edgeSet(edges);
   const bevel = style === 'bevel';
   const slow = edges === 'top' || edges === 'bottom';
@@ -228,13 +232,14 @@ function roundEdges(base, radius, style, edges) {
   const flat = base.index ? base.toNonIndexed() : base;
   const out = withSolid(flat, (api, s, k) => {
     const { Manifold } = api;
-    if (edges === 'top') return k(roundTop(api, s, k, r, bevel)).simplify(0.005);
-    if (edges === 'bottom') return k(k(roundTop(api, k(s.mirror([0, 0, 1])), k, r, bevel)).mirror([0, 0, 1])).simplify(0.005);
+    if (edges === 'top') return k(roundTop(api, s, k, r, bevel, segs)).simplify(0.005);
+    if (edges === 'bottom') return k(k(roundTop(api, k(s.mirror([0, 0, 1])), k, r, bevel, segs)).mirror([0, 0, 1])).simplify(0.005);
     // the tool that is swept around the shrunken solid, and how much height it adds
     let tool, anchorZ = c[2], grow = 2 * r;
-    if (edges === 'upper') { tool = k(k(Manifold.sphere(r, bevel ? 4 : 8)).trimByPlane([0, 0, 1], 0)); anchorZ = bb.min.z; grow = r; }
-    else if (edges === 'sides') { grow = 0.02; tool = k(Manifold.cylinder(grow, r, r, bevel ? 4 : 16)); anchorZ = bb.min.z; }
-    else tool = k(Manifold.sphere(r, bevel ? 4 : 8));
+    const ball = bevel ? 4 : 4 * segsOf(segs, 2);
+    if (edges === 'upper') { tool = k(k(Manifold.sphere(r, ball)).trimByPlane([0, 0, 1], 0)); anchorZ = bb.min.z; grow = r; }
+    else if (edges === 'sides') { grow = 0.02; tool = k(Manifold.cylinder(grow, r, r, bevel ? 4 : 4 * segsOf(segs, 4))); anchorZ = bb.min.z; }
+    else tool = k(Manifold.sphere(r, ball));
     const scale = [(size[0] - 2 * r) / size[0], (size[1] - 2 * r) / size[1], (size[2] - grow) / size[2]];
     const small = k(k(k(s.translate(-c[0], -c[1], -anchorZ)).scale(scale)).translate(c[0], c[1], anchorZ));
     return small.minkowskiSum(tool);
@@ -248,7 +253,7 @@ function roundEdges(base, radius, style, edges) {
  * ball and then cut back by the same ball, which leaves flat faces and outside edges where
  * they were. Slots and holes narrower than twice the radius close up.
  */
-function filletCorners(base, radius, style) {
+function filletCorners(base, radius, style, segs) {
   const bevel = style === 'bevel';
   const tris = triCount(base);
   if (tris < 4 || tris > SLOW_ROUND_LIMIT) { stats.roundSkipped = tris > SLOW_ROUND_LIMIT ? 'detail' : 'empty'; return base.clone(); }
@@ -256,7 +261,7 @@ function filletCorners(base, radius, style) {
   if (!(r > 0.01)) return base.clone();
   const flat = base.index ? base.toNonIndexed() : base;
   const out = withSolid(flat, (api, s, k) => {
-    const ball = k(api.Manifold.sphere(r, bevel ? 4 : 8));
+    const ball = k(api.Manifold.sphere(r, bevel ? 4 : 4 * segsOf(segs, 2)));
     // tidying the grown solid first makes cutting it back several times faster
     return k(k(k(s.minkowskiSum(ball)).simplify(0.005)).minkowskiDifference(ball)).simplify(0.005);
   });
@@ -280,9 +285,9 @@ export function getGeometry(node) {
   }
   if (node.round > 0) {
     // outside edges go last, on top of any filled inside corners
-    g = finalize(roundEdges(getGeometry({ ...node, round: 0 }), node.round, node.roundStyle, node.roundEdges));
+    g = finalize(roundEdges(getGeometry({ ...node, round: 0 }), node.round, node.roundStyle, node.roundEdges, node.roundSegs));
   } else if (node.fillet > 0) {
-    g = finalize(filletCorners(getGeometry({ ...node, fillet: 0 }), node.fillet, node.roundStyle));
+    g = finalize(filletCorners(getGeometry({ ...node, fillet: 0 }), node.fillet, node.roundStyle, node.roundSegs));
   } else if (node.type === 'group') {
     g = finalize(buildGroup(node));
   } else {

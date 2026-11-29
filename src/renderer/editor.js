@@ -914,7 +914,7 @@ export class Editor extends Emitter {
     const outside = new Set(this.doc.nodes.filter((n) => n.id !== node.id).map((n) => n.id));
     this.doc.nodes.splice(at, 1, ...kids);
     this.editing = { id: node.id, mode: node.mode, name: node.name, color: node.color, hole: node.hole, multicolor: node.multicolor, transparent: node.transparent, outside,
-      look: { round: node.round, roundEdges: node.roundEdges, roundStyle: node.roundStyle, fillet: node.fillet, shader: node.shader } };
+      look: { round: node.round, roundEdges: node.roundEdges, roundStyle: node.roundStyle, roundSegs: node.roundSegs, fillet: node.fillet, shader: node.shader } };
     this.selection = new Set();
     this.sync();
     this.commit();

@@ -112,6 +112,15 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
       for (let i = 0; i < pos.count; i++) if (near(pos.getX(i), 10, 1e-4) && near(pos.getY(i), 0, 1e-4)) tip = true;
       check('diamond-prism', tip && near(bb2.max.x - bb2.min.x, 20, 1e-4) && near(bb2.max.y - bb2.min.y, 20, 1e-4), [bb2.min.toArray(), bb2.max.toArray()]);
     }
+    // edge segments: more steps give a smoother, still closed round; shape bevel segments go to 120
+    {
+      const Geo = window.dabbleLib.geometry;
+      const tri = (segs) => { const g = Geo.getGeometry({ ...base, round: 2, roundSegs: segs }); return [g.attributes.position.count / 3, window.dabbleLib.solid.inspectSolid(g).closed]; };
+      const [t2, c2] = tri(2), [t24, c24] = tri(24);
+      check('edge-segments', c2 && c24 && t24 > t2 * 4, [t2, t24]);
+      const cyl = window.dabbleLib.shapes.KINDS.cylinder.params.find((q) => q.key === 'segments');
+      check('bevel-segments-120', cyl.max === 120, cyl.max);
+    }
     // Ctrl keeps a drop on the workplane even over a shape
     const n2 = S.makeShape('box', { w: 10, d: 10, h: 10 });
     ed.clearSelection(); app.gizmo.layout();
