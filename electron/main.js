@@ -24,7 +24,7 @@ if (SMOKE) {
 
 // ---------------------------------------------------------------- settings
 const DEFAULT_SETTINGS = {
-  theme: 'dark',
+  theme: 'system', // 'system' follows the desktop's light / dark setting
   gpu: 'auto', // 'auto' = use the GPU when present, 'off' = software rendering
   gpuAutoDisabled: false,
   antialias: true,
@@ -66,12 +66,13 @@ loadSettings();
 if (argValue('software')) settings.gpu = 'off';
 
 // GPU policy has to be decided before the app is ready.
+// Chromium only falls back to a software WebGL context (SwiftShader) when asked to; without
+// this, a machine with no usable GPU (a VM, a remote desktop, a blocklisted driver) cannot
+// start the app. The app renders its own bundled files, never remote content.
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 const hardwareAcceleration = settings.gpu !== 'off';
 if (!hardwareAcceleration) {
   app.disableHardwareAcceleration();
-  // Linux builds of Chromium only create a software WebGL context when asked to.
-  // The app renders its own bundled files, never remote content.
-  if (process.platform === 'linux') app.commandLine.appendSwitch('enable-unsafe-swiftshader');
 } else {
   // Prefer the discrete / high-performance adapter on multi-GPU machines.
   app.commandLine.appendSwitch('force_high_performance_gpu');

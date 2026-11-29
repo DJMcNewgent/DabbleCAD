@@ -151,7 +151,7 @@ jobs:
             `DabbleCAD-${version}-mac-arm64.zip`,
             `DabbleCAD-${version}-mac-x64.dmg`,
             `DabbleCAD-${version}-mac-x64.zip`,
-            `DabbleCAD-${version}-linux-x64.AppImage`,
+            `DabbleCAD-${version}-x86_64.AppImage`,
           ].sort();
           const actual = fs.readdirSync('release-assets').sort();
           if (JSON.stringify(actual) !== JSON.stringify(names)) {

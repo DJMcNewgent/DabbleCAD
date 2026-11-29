@@ -13,7 +13,7 @@ const LS = {
 };
 
 const BROWSER_DEFAULTS = {
-  theme: 'dark', gpu: 'auto', gpuAutoDisabled: false, antialias: true, shadows: true, edges: false,
+  theme: 'system', gpu: 'auto', gpuAutoDisabled: false, antialias: true, shadows: true, edges: false,
   zoomInvert: false, orbitSpeed: 1, zoomSpeed: 1, autosave: true, units: 'mm', snap: 1, showDims: true,
   projection: 'perspective', hardwareAcceleration: true, platform: 'browser', version: '1.0.0',
 };

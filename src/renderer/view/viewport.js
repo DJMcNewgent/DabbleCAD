@@ -1,5 +1,6 @@
 // 3D viewport: renderer, cameras, navigation, workplane and lighting. World space is Z-up, millimetres.
 import * as THREE from 'three';
+import { effectiveTheme } from '../ui/dom.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
@@ -63,7 +64,7 @@ export class Viewport {
   constructor(container, settings) {
     this.container = container;
     this.settings = settings;
-    this.theme = settings.theme === 'light' ? 'light' : 'dark';
+    this.theme = effectiveTheme(settings.theme);
     this.handlers = {}; // leftDown, hover, contextMenu, dblclick, leave
     this.renderListeners = [];
     this.navigating = false;

@@ -116,8 +116,8 @@ Each release provides:
 - **Mac, Intel:** `DabbleCAD-VERSION-mac-x64.dmg` and `.zip`.
   Open the DMG and drag DabbleCAD to Applications, or extract the ZIP and move the
   `.app` bundle to Applications. Choose the build matching **About This Mac**.
-- **Linux x64 AppImage:** `DabbleCAD-VERSION-linux-x64.AppImage`, starting with
-  the release after 1.0.0. Mark it executable (`chmod +x`), then run it. It passes
+- **Linux x64 AppImage:** `DabbleCAD-VERSION-x86_64.AppImage` (named
+  `DabbleCAD-VERSION-linux-x64.AppImage` up to 1.5.7). Mark it executable (`chmod +x`), then run it. It passes
   the automated suites with software rendering but has not yet been checked by hand
   on desktop Linux distributions; reports are welcome.
 - **Checksums:** `SHA256SUMS.txt` for verifying the downloads.

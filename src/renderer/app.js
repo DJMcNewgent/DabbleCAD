@@ -1,7 +1,7 @@
 // Application shell: layout, toolbars, keyboard shortcuts, auto-save and file handling.
 import * as THREE from 'three';
 import { initSolid } from './core/solid.js';
-import { h, clear, button, icon, toast, popupMenu, promptDialog, confirmDialog } from './ui/dom.js';
+import { h, clear, button, icon, toast, popupMenu, promptDialog, confirmDialog, effectiveTheme } from './ui/dom.js';
 import { platform } from './platform.js';
 import { Viewport, HOME_VIEW } from './view/viewport.js';
 import { ViewCube } from './view/viewcube.js';
@@ -30,7 +30,11 @@ const LOGO_SVG = '<svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.500
 export class App {
   async init() {
     this.settings = await platform.getSettings();
-    document.documentElement.dataset.theme = this.settings.theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = effectiveTheme(this.settings.theme);
+    // with 'system', follow the desktop when it switches between light and dark
+    if (typeof matchMedia === 'function') {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (this.settings.theme === 'system' && this.viewport) this._applyTheme(); });
+    }
     await initFonts();
     await initSolid();
     this.designId = null;
@@ -78,7 +82,7 @@ export class App {
       if (id === 'design') b.classList.add('active');
       this.modeSeg.append(b);
     }
-    this.themeBtn = button({ icon: 'sun', title: 'Switch between dark and light mode', onClick: () => this.setTheme(this.settings.theme === 'light' ? 'dark' : 'light') });
+    this.themeBtn = button({ icon: 'sun', title: 'Switch between dark and light mode', onClick: () => this.setTheme(effectiveTheme(this.settings.theme) === 'light' ? 'dark' : 'light') });
     const logo = h('button', { class: 'logo', type: 'button', title: 'Your designs' }, this.logoMark(), h('span', { class: 'logo-name' }, 'DabbleCAD'));
     logo.addEventListener('click', () => this.dashboard.show());
     const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': 'Design and file tools' }, logo, h('span', { class: 'sep' }), this.nameInput, this.saveState, h('span', { class: 'spacer' }),
@@ -546,16 +550,22 @@ export class App {
 
   setTheme(theme) {
     this.settings.theme = theme;
+    platform.setSettings({ theme });
+    this._applyTheme();
+  }
+
+  _applyTheme() {
+    const theme = effectiveTheme(this.settings.theme);
     document.documentElement.dataset.theme = theme;
     this.viewport.setTheme(theme);
-    platform.setSettings({ theme });
     this.cnc.themeChanged();
     this._syncThemeButton();
   }
 
   _syncThemeButton() {
-    clear(this.themeBtn).append(icon(this.settings.theme === 'light' ? 'moon' : 'sun'));
-    this.themeBtn.title = this.settings.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+    const light = effectiveTheme(this.settings.theme) === 'light';
+    clear(this.themeBtn).append(icon(light ? 'moon' : 'sun'));
+    this.themeBtn.title = light ? 'Switch to dark mode' : 'Switch to light mode';
   }
 
   toggleProjection() {

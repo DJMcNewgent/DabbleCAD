@@ -28,7 +28,8 @@ function pickAsset(version, { platform = process.platform, arch = process.arch, 
       : { name: `DabbleCAD-${version}-win-x64.zip`, mode: 'reveal' };
   }
   if (platform === 'darwin') return { name: `DabbleCAD-${version}-mac-${arch === 'arm64' ? 'arm64' : 'x64'}.dmg`, mode: 'open' };
-  if (platform === 'linux') return { name: `DabbleCAD-${version}-linux-x64.AppImage`, mode: env.APPIMAGE ? 'appimage' : 'reveal' };
+  // releases up to 1.5.7 named it ...-linux-x64.AppImage
+  if (platform === 'linux') return { name: `DabbleCAD-${version}-x86_64.AppImage`, alt: `DabbleCAD-${version}-linux-x64.AppImage`, mode: env.APPIMAGE ? 'appimage' : 'reveal' };
   return null;
 }
 
@@ -60,7 +61,7 @@ function registerUpdater({ ipcMain, app, net, shell, getWindow, getSettings, get
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('The latest release has an unexpected version name');
     const pick = pickAsset(version);
     const assets = Array.isArray(body.assets) ? body.assets : [];
-    const file = pick ? assets.find((a) => a.name === pick.name) : null;
+    const file = pick ? assets.find((a) => a.name === pick.name) || assets.find((a) => pick.alt && a.name === pick.alt) : null;
     const sums = assets.find((a) => a.name === 'SHA256SUMS.txt');
     const ok = (a) => a && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(DOWNLOAD_PREFIX);
     return {

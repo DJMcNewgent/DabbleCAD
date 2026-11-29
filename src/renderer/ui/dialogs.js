@@ -30,7 +30,7 @@ export async function settingsDialog(app) {
     const b = button({ label, cls: s.theme === id ? 'active' : '', onClick: () => { app.setTheme(id); [...themeSeg.children].forEach((c) => c.classList.toggle('active', c === b)); } });
     return b;
   };
-  themeSeg.append(themeBtn('dark', 'Dark'), themeBtn('light', 'Light'));
+  themeSeg.append(themeBtn('system', 'System'), themeBtn('dark', 'Dark'), themeBtn('light', 'Light'));
 
   const gpuSel = h('select', { class: 'select' },
     h('option', { value: 'auto' }, 'Use GPU when available (recommended)'),

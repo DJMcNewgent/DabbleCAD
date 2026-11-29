@@ -32,7 +32,14 @@ app.init().catch((err) => {
   if (!boot) return;
   const sub = boot.querySelector('.boot-sub');
   sub.textContent = 'DabbleCAD could not start: ' + (err && err.message ? err.message : err);
-  // Most start-up failures are graphics related, so offer the software renderer.
+  // Most start-up failures are graphics related: switch to the software renderer and
+  // restart once by itself; if that fails too, offer the button.
+  const graphics = /webgl|context/i.test(String(err && err.message));
+  if (window.dabbleNative && graphics && app.settings && app.settings.gpu !== 'off') {
+    sub.textContent = 'Graphics acceleration is not available here. Restarting with software rendering…';
+    window.dabbleNative.setSettings({ gpu: 'off', gpuAutoDisabled: true }).then(() => window.dabbleNative.relaunch());
+    return;
+  }
   if (window.dabbleNative) {
     const btn = document.createElement('button');
     btn.className = 'btn btn-primary';

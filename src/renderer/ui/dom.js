@@ -259,3 +259,10 @@ export function popupMenu(items, at) {
   }, 0);
   return close;
 }
+
+/** 'light' or 'dark' for a theme setting; 'system' follows the desktop's preference. */
+export function effectiveTheme(theme) {
+  if (theme === 'light' || theme === 'dark') return theme;
+  const dark = typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  return dark ? 'dark' : 'light';
+}
