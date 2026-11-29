@@ -1,2 +1,4 @@
-- On Linux, the app now follows the desktop's light or dark setting when Theme is set to System. 1.5.8 still opened dark.
-- The AppImage now carries update information, and a `.zsync` file is published next to it, so AppImageUpdate and similar tools can update it.
+- Box, Rounded Box, Cylinder, Rounded Cylinder, Polygon and Diamond Prism have Length, Width and Height in the Shape panel.
+- Their radius and bevel now stay the same size in millimetres when the shape is resized, so a 100 x 100 x 20 mm box with a 10 mm radius has 10 mm rounded edges.
+- Edges rounding works the same way: a 3 mm round stays 3 mm on a stretched shape. Outside edges now go up to 25 mm.
+- Bevel and edge segments go up to 120 again. Auto still picks just enough for a smooth print.

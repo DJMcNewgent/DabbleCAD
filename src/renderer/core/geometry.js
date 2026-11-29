@@ -180,14 +180,15 @@ export const ROUND_LIMIT = 6000; // triangles; beyond this the operation takes t
 export const SLOW_ROUND_LIMIT = 1200; // the same, for the slower jobs: top-only, bottom-only and inside corners
 export const EDGE_SETS = ['all', 'upper', 'top', 'bottom', 'sides'];
 const edgeSet = (v) => (EDGE_SETS.includes(v) ? v : 'all');
-export const MAX_ROUND_SEGS = 48; // past this a round looks and prints the same, only slower
+export const MAX_ROUND_SEGS = 120; // past about 48 a round looks and prints the same, only slower
+const AUTO_MAX = 48; // 'Auto' never goes past this
 const AUTO_TOLERANCE = 0.01; // mm: how far 'Auto' lets the flat steps stray from a true curve
 
 /** The fewest steps around a quarter round of this radius (mm) that stay within AUTO_TOLERANCE. */
 export function autoSegments(radius) {
   if (!(radius > AUTO_TOLERANCE)) return 2;
   const half = Math.acos(1 - AUTO_TOLERANCE / radius); // half the angle one step may cover
-  return Math.min(MAX_ROUND_SEGS, Math.max(2, Math.ceil(Math.PI / 4 / half)));
+  return Math.min(AUTO_MAX, Math.max(2, Math.ceil(Math.PI / 4 / half)));
 }
 
 /** The largest stretch the node's own transform applies, so 'Auto' follows the size on the plate. */
@@ -197,13 +198,47 @@ export function nodeScale(node) {
   return Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])) || 1;
 }
 
-/** Replace 'auto' segment settings with the count the current radius and size need. */
+/** The stretch the node's transform applies along each of its own axes. */
+export function axisScale(node) {
+  const m = node.matrix;
+  if (!m) return [1, 1, 1];
+  return [Math.hypot(m[0], m[1], m[2]) || 1, Math.hypot(m[4], m[5], m[6]) || 1, Math.hypot(m[8], m[9], m[10]) || 1];
+}
+const isUnit = (s) => s.every((v) => Math.abs(v - 1) < 1e-6);
+const scaleTag = (s) => (isUnit(s) ? '' : '#' + s.map((v) => Math.round(v * 1e5) / 1e5).join(','));
+
+/** Is this shape built at its real size (its radius or bevel is in millimetres on the plate)? */
+export const isSized = (node) => node.type === 'shape' && !!(KINDS[node.kind] && KINDS[node.kind].sized);
+
+/** The radius (mm on the plate) a shape parameter's 'Auto' works from. */
+export function autoRadius(node, def) {
+  return (Number(node.params[def.auto]) || 0) * (isSized(node) ? 1 : nodeScale(node));
+}
+
+/** Replace 'auto' segment settings with the count the current radius needs. */
 function resolveAuto(node) {
   let out = node;
-  if (node.roundSegs === 'auto') out = { ...out, roundSegs: autoSegments(Math.max(node.round || 0, node.fillet || 0) * nodeScale(node)) };
-  if (node.type === 'shape' && node.params && node.params.segments === 'auto') {
-    out = { ...out, params: { ...node.params, segments: autoSegments((node.params.bevel || 0) * nodeScale(node)) } };
+  if (node.roundSegs === 'auto') out = { ...out, roundSegs: autoSegments(Math.max(node.round || 0, node.fillet || 0)) };
+  const def = node.type === 'shape' && KINDS[node.kind];
+  if (def && node.params) {
+    for (const d of def.params) {
+      if (d.auto && node.params[d.key] === 'auto') out = { ...out, params: { ...out.params, [d.key]: autoSegments(autoRadius(node, d)) } };
+    }
   }
+  return out;
+}
+
+/**
+ * Run a rounding step at the size the shape has on the plate, so a 10 mm round is 10 mm
+ * however the shape was stretched, then hand back geometry in the node's own units.
+ */
+function atRealSize(base, s, fn) {
+  if (isUnit(s)) return fn(base);
+  const big = base.clone();
+  big.applyMatrix4(new THREE.Matrix4().makeScale(s[0], s[1], s[2]));
+  const out = fn(big);
+  big.dispose();
+  out.applyMatrix4(new THREE.Matrix4().makeScale(1 / s[0], 1 / s[1], 1 / s[2]));
   return out;
 }
 /** Steps around a quarter round: the node's own setting, or `def` (the long-standing default) when unset. */
@@ -302,7 +337,9 @@ function emptyGeometry() {
 
 export function getGeometry(node) {
   node = resolveAuto(node);
-  const key = geomKey(node);
+  // rounds and sized shapes depend on the stretch along each axis, so it is part of the key
+  const s = node.round > 0 || node.fillet > 0 || isSized(node) ? axisScale(node) : [1, 1, 1];
+  const key = geomKey(node) + scaleTag(s);
   let g = cache.get(key);
   if (g) {
     cache.delete(key); // refresh LRU position
@@ -311,21 +348,23 @@ export function getGeometry(node) {
   }
   if (node.round > 0) {
     // outside edges go last, on top of any filled inside corners
-    g = finalize(roundEdges(getGeometry({ ...node, round: 0 }), node.round, node.roundStyle, node.roundEdges, node.roundSegs));
+    g = finalize(atRealSize(getGeometry({ ...node, round: 0 }), s, (b) => roundEdges(b, node.round, node.roundStyle, node.roundEdges, node.roundSegs)));
   } else if (node.fillet > 0) {
-    g = finalize(filletCorners(getGeometry({ ...node, fillet: 0 }), node.fillet, node.roundStyle, node.roundSegs));
+    g = finalize(atRealSize(getGeometry({ ...node, fillet: 0 }), s, (b) => filletCorners(b, node.fillet, node.roundStyle, node.roundSegs)));
   } else if (node.type === 'group') {
     g = finalize(buildGroup(node));
   } else {
     const def = KINDS[node.kind];
     let raw;
     try {
-      raw = def.build(node.params);
+      raw = def.sized ? def.build(node.params, s) : def.build(node.params);
     } catch (err) {
       console.warn('Shape build failed', node.kind, err);
       raw = new THREE.BoxGeometry(20, 20, 20);
     }
     g = finishPrimitive(raw, node.kind, !!(node.params && node.params.mesh && node.params.mesh.smooth));
+    // built at its real size: bring it back to the node's own units (the matrix stretches it out again)
+    if (def.sized && !isUnit(s)) g = finalize(g.applyMatrix4(new THREE.Matrix4().makeScale(1 / s[0], 1 / s[1], 1 / s[2])));
   }
   cache.set(key, g);
   if (cache.size > CACHE_LIMIT) {

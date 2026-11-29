@@ -1,6 +1,6 @@
 // Shape inspector: Solid / Hole, colour, shape parameters, numeric position / size / rotation.
 import { h, clear, button, icon, toast } from './dom.js';
-import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, nodeScale } from '../core/geometry.js';
+import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, autoRadius, isSized } from '../core/geometry.js';
 
 /** A small 'Auto' tick box for a label row. */
 function autoBox(on, onChange, title) {
@@ -66,7 +66,7 @@ export class Inspector {
     const sameKind = nodes.every((n) => n.type === 'shape' && n.kind === first.kind);
     if (sameKind && KINDS[first.kind]) {
       const defs = KINDS[first.kind].params;
-      const rows = defs.map((def) => this._param(def, first));
+      const rows = [...(isSized(first) ? this._sizeRows(first) : []), ...defs.map((def) => this._param(def, first))];
       if (first.kind === 'extrusion' && first.params.sketch && nodes.length === 1) {
         rows.push(button({ label: 'Edit sketch', icon: 'pencil', cls: 'btn-outline', onClick: () => this.app.openSketch(first) }));
       }
@@ -128,13 +128,13 @@ export class Inspector {
       return h('div', { class: 'param' }, h('label', {}, label), sel);
     };
     return this._section('edges', 'Edges', [
-      slider('round', 'Outside edges (mm)', 'Rounds the edges that stick out'),
+      slider('round', 'Outside edges (mm)', 'Rounds the edges that stick out', { max: 25 }),
       pick('roundEdges', 'Which outside edges', [['all', 'All'], ['upper', 'All but the bottom'], ['top', 'Top only'], ['bottom', 'Bottom only'], ['sides', 'Sides only']], EDGE_SETS.includes(first.roundEdges) ? first.roundEdges : 'all'),
       slider('fillet', 'Inside corners (mm)', 'Fills the corners where two faces meet, which makes a part stronger'),
       pick('roundStyle', 'Style', [['round', 'Round'], ['bevel', 'Bevel']], first.roundStyle === 'bevel' ? 'bevel' : 'round'),
       slider('roundSegs', 'Segments', 'How smooth a round is: steps around each quarter circle. High values look smoother but take longer',
         { min: 1, max: MAX_ROUND_SEGS, step: 1, def: 2, live: () => first.round > 0 || first.fillet > 0,
-          auto: () => autoSegments(Math.max(first.round || 0, first.fillet || 0) * nodeScale(first)) }),
+          auto: () => autoSegments(Math.max(first.round || 0, first.fillet || 0)) }),
       h('div', { class: 'insp-note' }, 'Overall size stays the same. Top and bottom follow the shape, so they turn with it. Holes and gaps can get slightly tighter, and inside corners close any slot narrower than twice their size. Detailed shapes, and high segment counts, can take a while.'),
     ]);
   }
@@ -145,10 +145,37 @@ export class Inspector {
     return d;
   }
 
+  /** Length, width and height sliders for shapes whose radius or bevel keeps its size. */
+  _sizeRows(node) {
+    const ed = this.editor;
+    const size = ed.shapeSize(node);
+    const live = !(node.round > 0 || node.fillet > 0); // rounded edges are too slow to redo while dragging
+    const row = (axis, label, title) => {
+      const value = Math.round(size[axis] * 100) / 100;
+      const range = h('input', { type: 'range', min: 1, max: Math.max(300, Math.ceil(value)), step: 0.5, value, 'aria-label': label });
+      const num = h('input', { class: 'input', type: 'number', min: 0.1, step: 0.1, value, 'aria-label': label });
+      range.addEventListener('input', () => { num.value = range.value; if (live) ed.setShapeSize(axis, parseFloat(range.value), false); });
+      range.addEventListener('change', () => { ed.setShapeSize(axis, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      num.addEventListener('change', () => {
+        const v = parseFloat(num.value);
+        if (!(v >= 0.1)) { num.value = value; return; }
+        ed.setShapeSize(axis, v, true);
+        ed.emit('selection');
+      });
+      num.addEventListener('keydown', (e) => e.stopPropagation());
+      return h('div', { class: 'param', title }, h('label', {}, label), range, num);
+    };
+    return [
+      row(0, 'Length (mm)', 'Size along the shape\'s own X axis. The radius keeps its size'),
+      row(1, 'Width (mm)', 'Size along the shape\'s own Y axis. The radius keeps its size'),
+      row(2, 'Height (mm)', 'Size along the shape\'s own Z axis. The radius keeps its size'),
+    ];
+  }
+
   _param(def, node) {
     const ed = this.editor;
     const isAuto = !!def.auto && node.params[def.key] === 'auto';
-    const autoValue = () => autoSegments((node.params[def.auto] || 0) * nodeScale(node));
+    const autoValue = () => autoSegments(autoRadius(node, def));
     const value = isAuto ? autoValue() : node.params[def.key] ?? def.def;
     if (def.type === 'range') {
       const range = h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value });

@@ -48,6 +48,43 @@ function arc(cr, cz, rad, a0, a1, steps) {
   return out;
 }
 
+const AXIS = Infinity; // profile inset meaning 'on the axis'
+
+/**
+ * Revolve a profile of [inset, z] points around Z, where inset is the distance in from an
+ * outer wall with radii rx (along X) and ry (along Y). A bevel drawn as an inset stays the
+ * same size in millimetres however wide or narrow the shape is.
+ */
+function revolveInset(profile, rx, ry, sides, phase = 0) {
+  const pos = [];
+  const at = (d, a, z) => (d === AXIS ? [0, 0, z] : [(rx - d) * Math.cos(a), (ry - d) * Math.sin(a), z]);
+  for (let s = 0; s < profile.length - 1; s++) {
+    const [d0, z0] = profile[s], [d1, z1] = profile[s + 1];
+    if (d0 === AXIS && d1 === AXIS) continue;
+    for (let i = 0; i < sides; i++) {
+      const a0 = phase + (i / sides) * TAU, a1 = phase + ((i + 1) / sides) * TAU;
+      const p00 = at(d0, a0, z0), p01 = at(d0, a1, z0), p10 = at(d1, a0, z1), p11 = at(d1, a1, z1);
+      if (d0 !== AXIS) pos.push(...p00, ...p01, ...p11);
+      if (d1 !== AXIS) pos.push(...p00, ...p11, ...p10);
+    }
+  }
+  return fromTriangles(pos);
+}
+
+/** A flat-topped column of height h with a rounded bevel b (mm) top and bottom, as insets. */
+function bevelInsets(rmin, h, bevel, segs) {
+  const b = clamp(bevel, 0, Math.min(rmin, h / 2) - 0.01);
+  if (b <= 0.001) return [[AXIS, 0], [0, 0], [0, h], [AXIS, h]];
+  const flip = (pts) => pts.map(([x, z]) => [Math.max(0, -x), z]);
+  return [[AXIS, 0], ...flip(arc(-b, b, b, -Math.PI / 2, 0, segs)), ...flip(arc(-b, h - b, b, 0, Math.PI / 2, segs)), [AXIS, h]];
+}
+
+/** Column shapes (cylinder, polygon, prism) at size s = [x, y, z] scale of the 20 mm original. */
+function column(p, s, sides, phase) {
+  const rx = 10 * s[0], ry = 10 * s[1], h = 20 * s[2];
+  return revolveInset(bevelInsets(Math.min(rx, ry), h, p.bevel, Math.round(p.segments)), rx, ry, sides, phase);
+}
+
 function cylinderProfile(r, h, bevel, segs) {
   const b = clamp(bevel, 0, Math.min(r, h / 2) - 0.01);
   if (b <= 0.001) return [[0, 0], [r, 0], [r, h], [0, h]];
@@ -190,22 +227,27 @@ function squigglePts() {
 }
 
 const R = (key, label, min, max, step, def) => ({ key, label, type: 'range', min, max, step, def });
-// bevel smoothness: up to 48 steps, or 'auto' to pick from the bevel size
-const SEGS = (def) => ({ ...R('segments', 'Segments', 1, 48, 1, def), auto: 'bevel' });
+// bevel smoothness: up to 120 steps, or 'auto' to pick from the bevel size
+const SEGS = (def) => ({ ...R('segments', 'Segments', 1, 120, 1, def), auto: 'bevel' });
 
 // ------------------------------------------------------------------ builders
 export const KINDS = {
   box: {
     name: 'Box',
-    params: [R('radius', 'Radius', 0, 10, 0.1, 0), R('steps', 'Steps', 1, 20, 1, 10)],
-    build: (p) => (p.radius > 0.01
-      ? new RoundedBoxGeometry(20, 20, 20, Math.round(clamp(p.steps, 1, 20)), clamp(p.radius, 0, 9.99))
-      : new THREE.BoxGeometry(20, 20, 20)),
+    // sized: built at its real size, so the radius stays in millimetres when it is resized
+    sized: true,
+    params: [R('radius', 'Radius', 0, 50, 0.1, 0), { ...R('steps', 'Steps', 1, 120, 1, 10), auto: 'radius' }],
+    build: (p, s = [1, 1, 1]) => {
+      const w = 20 * s[0], d = 20 * s[1], h = 20 * s[2];
+      const r = clamp(p.radius, 0, Math.min(w, d, h) / 2 - 0.01);
+      return r > 0.01 ? new RoundedBoxGeometry(w, d, h, Math.round(clamp(p.steps, 1, 120)), r) : new THREE.BoxGeometry(w, d, h);
+    },
   },
   cylinder: {
     name: 'Cylinder',
-    params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(4)],
-    build: (p) => revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), Math.round(p.sides)),
+    sized: true,
+    params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(4)],
+    build: (p, s = [1, 1, 1]) => column(p, s, Math.round(p.sides), 0),
   },
   sphere: {
     name: 'Sphere',
@@ -239,10 +281,11 @@ export const KINDS = {
   },
   polygon: {
     name: 'Polygon',
-    params: [R('sides', 'Sides', 3, 24, 1, 6), R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(3)],
-    build: (p) => {
+    sized: true,
+    params: [R('sides', 'Sides', 3, 24, 1, 6), R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(3)],
+    build: (p, s = [1, 1, 1]) => {
       const n = Math.round(p.sides);
-      return revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), n, false, Math.PI / 2 - Math.PI / n);
+      return column(p, s, n, Math.PI / 2 - Math.PI / n);
     },
   },
   paraboloid: {
@@ -304,8 +347,9 @@ export const KINDS = {
   rhombus: {
     // a square block turned 45 degrees: width and length run point to point
     name: 'Diamond Prism',
-    params: [R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(3)],
-    build: (p) => revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), 4, false, 0),
+    sized: true,
+    params: [R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(3)],
+    build: (p, s = [1, 1, 1]) => column(p, s, 4, 0),
   },
   capsule: {
     name: 'Capsule',

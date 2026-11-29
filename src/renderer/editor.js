@@ -1079,6 +1079,34 @@ export class Editor extends Emitter {
     this.transformSelection(about(c, r), nodes);
   }
 
+  /** A shape's length, width and height (mm) along its own axes. */
+  shapeSize(node) {
+    const g = getGeometry(node);
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, m = node.matrix;
+    return [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].map((v, i) => v * Math.hypot(m[i * 4], m[i * 4 + 1], m[i * 4 + 2]));
+  }
+
+  /**
+   * Set the selected shapes' length (0), width (1) or height (2) in mm along their own axes,
+   * keeping them centred and on the same base. Radius and bevel stay the same size.
+   */
+  setShapeSize(axis, value, commit = true) {
+    if (!(value > 0)) return;
+    const nodes = this.movableNodes().filter((n) => n.type === 'shape');
+    for (const n of nodes) {
+      const cur = this.shapeSize(n)[axis];
+      if (!(cur > 1e-9)) continue;
+      const f = value / cur, m = n.matrix.slice();
+      for (let k = 0; k < 3; k++) m[axis * 4 + k] *= f;
+      n.matrix = m;
+    }
+    if (!nodes.length) return;
+    this.sync();
+    if (commit) this.commit();
+    this.emit('transform');
+  }
+
   /** Set an absolute size along an axis (frame coordinates), anchored at the minimum side. */
   setSize(axis, value, uniform = false) {
     const nodes = this.movableNodes();

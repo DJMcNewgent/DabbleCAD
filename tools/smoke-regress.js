@@ -119,12 +119,31 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
       const [t2, c2] = tri(2), [t24, c24] = tri(24);
       check('edge-segments', c2 && c24 && t24 > t2 * 4, [t2, t24]);
       const cyl = window.dabbleLib.shapes.KINDS.cylinder.params.find((q) => q.key === 'segments');
-      check('bevel-segments-48', cyl.max === 48 && !!cyl.auto, cyl.max);
+      check('bevel-segments-120', cyl.max === 120 && !!cyl.auto && Geo.MAX_ROUND_SEGS === 120, cyl.max);
       // Auto: within 0.01 mm of a true curve, and it follows the size on the plate
       check('auto-segments', Geo.autoSegments(2) === 8 && Geo.autoSegments(5) === 13 && Geo.autoSegments(0.5) >= 2, [Geo.autoSegments(2), Geo.autoSegments(5)]);
       const autoTris = (scale) => { const m = base.matrix.slice(); m[0] *= scale; m[5] *= scale; m[10] *= scale;
         return Geo.getGeometry({ ...base, matrix: m, round: 2, roundSegs: 'auto' }).attributes.position.count / 3; };
-      check('auto-edge-segments', autoTris(1) === Geo.getGeometry({ ...base, round: 2, roundSegs: Geo.autoSegments(2 * Geo.nodeScale(base)) }).attributes.position.count / 3 && autoTris(3) > autoTris(1), [autoTris(1), autoTris(3)]);
+      check('auto-edge-segments', autoTris(1) === Geo.getGeometry({ ...base, round: 2, roundSegs: Geo.autoSegments(2) }).attributes.position.count / 3, [autoTris(1), autoTris(3)]);
+      // a stretched box keeps a true 10 mm radius: 100 x 100 x 20 leaves an 80 mm flat top
+      const Sh = window.dabbleLib.shapes;
+      const topSpan = (node) => { const g = Geo.bakedWorldGeometry(node, false), p = g.attributes.position; let zt = -Infinity, x = 0;
+        for (let i = 0; i < p.count; i++) zt = Math.max(zt, p.getZ(i));
+        for (let i = 0; i < p.count; i++) if (p.getZ(i) > zt - 1e-3) x = Math.max(x, Math.abs(p.getX(i)));
+        g.computeBoundingBox(); return [2 * x, g.boundingBox.max.x - g.boundingBox.min.x, zt - g.boundingBox.min.z]; };
+      const rb = Sh.nodeFromCatalog(Sh.CATALOG.find((c) => c.id === 'box')); rb.params.radius = 10; rb.matrix = [5, 0, 0, 0, 0, 5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      const [flat, wide, tall] = topSpan(rb);
+      check('box-true-radius', near(flat, 80.02, 0.05) && near(wide, 100, 1e-3) && near(tall, 20, 1e-3), [flat, wide, tall]);
+      // rounded cylinder and Edges rounds keep their size too
+      const pc = Sh.nodeFromCatalog(Sh.CATALOG.find((c) => c.id === 'pill')); pc.matrix = [4, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      check('cylinder-true-bevel', near(topSpan(pc)[0], 80 - 6, 0.1), topSpan(pc));
+      const eb = Sh.nodeFromCatalog(Sh.CATALOG.find((c) => c.id === 'box')); eb.round = 3; eb.roundEdges = 'top'; eb.matrix = [3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+      check('edges-true-radius', near(topSpan(eb)[0], 60 - 6, 0.5), topSpan(eb));
+      // the Shape panel's Length / Width / Height
+      ed.select([base.id]); const before = ed.shapeSize(base); ed.setShapeSize(0, 37.5);
+      const after = ed.shapeSize(ed.node(base.id));
+      check('shape-size', near(after[0], 37.5, 1e-3) && near(after[1], before[1], 1e-3) && near(after[2], before[2], 1e-3), [before, after]);
+      ed.setShapeSize(0, before[0]);
       const cn = window.dabbleLib.shapes.nodeFromCatalog(window.dabbleLib.shapes.CATALOG.find((c) => c.id === 'pill'));
       const autoCyl = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: 'auto' } }), fixed = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: Geo.autoSegments(cn.params.bevel) } });
       check('auto-bevel-segments', autoCyl.attributes.position.count === fixed.attributes.position.count, [autoCyl.attributes.position.count, fixed.attributes.position.count]);
