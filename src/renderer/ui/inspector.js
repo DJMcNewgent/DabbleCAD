@@ -1,6 +1,15 @@
 // Shape inspector: Solid / Hole, colour, shape parameters, numeric position / size / rotation.
 import { h, clear, button, icon, toast } from './dom.js';
-import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS } from '../core/geometry.js';
+import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, nodeScale } from '../core/geometry.js';
+
+/** A small 'Auto' tick box for a label row. */
+function autoBox(on, onChange, title) {
+  const cb = h('input', { type: 'checkbox' });
+  cb.checked = on;
+  cb.addEventListener('change', () => onChange(cb.checked));
+  return h('span', { class: 'param-auto', title }, cb, 'Auto');
+}
+const AUTO_TIP = 'Use just enough segments for a curve that prints smooth (within 0.01 mm), based on its size';
 import { KINDS, kindName } from '../core/shapes.js';
 import { PALETTE } from '../core/doc.js';
 import { listFontNames, ensureFont } from '../core/fonts.js';
@@ -92,8 +101,9 @@ export class Inspector {
       await ed._busy(() => ed.patchSelection(patch));
       if (changed && geoStats.roundSkipped) toast(why(geoStats.roundSkipped), 'warn', 4000);
     };
-    const slider = (key, label, title, { min = 0, max = 5, step = 0.1, def = 0, live = (v) => v > 0 } = {}) => {
-      const value = first[key] || def;
+    const slider = (key, label, title, { min = 0, max = 5, step = 0.1, def = 0, live = (v) => v > 0, auto = null } = {}) => {
+      const isAuto = !!auto && first[key] === 'auto';
+      const value = isAuto ? auto() : first[key] || def;
       const range = h('input', { type: 'range', min, max, step, value, 'aria-label': label });
       const num = h('input', { class: 'input', type: 'number', min, max, step, value, 'aria-label': label });
       const apply = (v) => {
@@ -106,7 +116,10 @@ export class Inspector {
       range.addEventListener('change', () => { apply(parseFloat(range.value)); range.blur(); });
       num.addEventListener('change', () => apply(parseFloat(num.value)));
       num.addEventListener('keydown', (e) => e.stopPropagation());
-      return h('div', { class: 'param', title }, h('label', {}, label), range, num);
+      if (!auto) return h('div', { class: 'param', title }, h('label', {}, label), range, num);
+      range.disabled = isAuto; num.disabled = isAuto;
+      const toggle = autoBox(isAuto, (on) => run({ [key]: on ? 'auto' : auto() }, live()).then(() => this.render()), AUTO_TIP);
+      return h('div', { class: 'param', title }, h('label', {}, label, toggle), range, num);
     };
     const pick = (key, label, options, value) => {
       const sel = h('select', { class: 'input', 'aria-label': label, style: { gridColumn: '1 / 3', textAlign: 'left' } }, ...options.map(([v, text]) => h('option', { value: v }, text)));
@@ -120,7 +133,8 @@ export class Inspector {
       slider('fillet', 'Inside corners (mm)', 'Fills the corners where two faces meet, which makes a part stronger'),
       pick('roundStyle', 'Style', [['round', 'Round'], ['bevel', 'Bevel']], first.roundStyle === 'bevel' ? 'bevel' : 'round'),
       slider('roundSegs', 'Segments', 'How smooth a round is: steps around each quarter circle. High values look smoother but take longer',
-        { min: 1, max: MAX_ROUND_SEGS, step: 1, def: 2, live: () => first.round > 0 || first.fillet > 0 }),
+        { min: 1, max: MAX_ROUND_SEGS, step: 1, def: 2, live: () => first.round > 0 || first.fillet > 0,
+          auto: () => autoSegments(Math.max(first.round || 0, first.fillet || 0) * nodeScale(first)) }),
       h('div', { class: 'insp-note' }, 'Overall size stays the same. Top and bottom follow the shape, so they turn with it. Holes and gaps can get slightly tighter, and inside corners close any slot narrower than twice their size. Detailed shapes, and high segment counts, can take a while.'),
     ]);
   }
@@ -133,7 +147,9 @@ export class Inspector {
 
   _param(def, node) {
     const ed = this.editor;
-    const value = node.params[def.key] ?? def.def;
+    const isAuto = !!def.auto && node.params[def.key] === 'auto';
+    const autoValue = () => autoSegments((node.params[def.auto] || 0) * nodeScale(node));
+    const value = isAuto ? autoValue() : node.params[def.key] ?? def.def;
     if (def.type === 'range') {
       const range = h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value });
       const num = h('input', { class: 'input', type: 'number', min: def.min, max: def.max, step: def.step, value });
@@ -148,7 +164,10 @@ export class Inspector {
         ed.emit('selection');
       });
       num.addEventListener('keydown', (e) => e.stopPropagation());
-      return h('div', { class: 'param' }, h('label', {}, def.label), range, num);
+      if (!def.auto) return h('div', { class: 'param' }, h('label', {}, def.label), range, num);
+      range.disabled = isAuto; num.disabled = isAuto;
+      const toggle = autoBox(isAuto, (on) => { ed.setParam(def.key, on ? 'auto' : autoValue(), true); ed.emit('selection'); }, AUTO_TIP);
+      return h('div', { class: 'param' }, h('label', {}, def.label, toggle), range, num);
     }
     if (def.type === 'text') {
       const ta = h('textarea', { value, spellcheck: false, placeholder: 'Type here…' });

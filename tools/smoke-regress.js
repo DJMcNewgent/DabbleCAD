@@ -119,7 +119,15 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
       const [t2, c2] = tri(2), [t24, c24] = tri(24);
       check('edge-segments', c2 && c24 && t24 > t2 * 4, [t2, t24]);
       const cyl = window.dabbleLib.shapes.KINDS.cylinder.params.find((q) => q.key === 'segments');
-      check('bevel-segments-120', cyl.max === 120, cyl.max);
+      check('bevel-segments-48', cyl.max === 48 && !!cyl.auto, cyl.max);
+      // Auto: within 0.01 mm of a true curve, and it follows the size on the plate
+      check('auto-segments', Geo.autoSegments(2) === 8 && Geo.autoSegments(5) === 13 && Geo.autoSegments(0.5) >= 2, [Geo.autoSegments(2), Geo.autoSegments(5)]);
+      const autoTris = (scale) => { const m = base.matrix.slice(); m[0] *= scale; m[5] *= scale; m[10] *= scale;
+        return Geo.getGeometry({ ...base, matrix: m, round: 2, roundSegs: 'auto' }).attributes.position.count / 3; };
+      check('auto-edge-segments', autoTris(1) === Geo.getGeometry({ ...base, round: 2, roundSegs: Geo.autoSegments(2 * Geo.nodeScale(base)) }).attributes.position.count / 3 && autoTris(3) > autoTris(1), [autoTris(1), autoTris(3)]);
+      const cn = window.dabbleLib.shapes.nodeFromCatalog(window.dabbleLib.shapes.CATALOG.find((c) => c.id === 'pill'));
+      const autoCyl = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: 'auto' } }), fixed = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: Geo.autoSegments(cn.params.bevel) } });
+      check('auto-bevel-segments', autoCyl.attributes.position.count === fixed.attributes.position.count, [autoCyl.attributes.position.count, fixed.attributes.position.count]);
     }
     // Ctrl keeps a drop on the workplane even over a shape
     const n2 = S.makeShape('box', { w: 10, d: 10, h: 10 });

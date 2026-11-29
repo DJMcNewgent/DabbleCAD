@@ -1,2 +1,2 @@
-- Bevel segments on shapes now go up to 120.
-- New Segments setting in the Edges panel (1 to 120) for smoother rounded edges and inside corners. High values on detailed shapes can take a minute.
+- New Auto option for bevel and edge segments: it uses just enough for a smooth print, based on the curve's size.
+- Segments now go up to 48. Beyond that a curve looks and prints the same, only slower.

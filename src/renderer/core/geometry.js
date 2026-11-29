@@ -180,7 +180,32 @@ export const ROUND_LIMIT = 6000; // triangles; beyond this the operation takes t
 export const SLOW_ROUND_LIMIT = 1200; // the same, for the slower jobs: top-only, bottom-only and inside corners
 export const EDGE_SETS = ['all', 'upper', 'top', 'bottom', 'sides'];
 const edgeSet = (v) => (EDGE_SETS.includes(v) ? v : 'all');
-export const MAX_ROUND_SEGS = 120;
+export const MAX_ROUND_SEGS = 48; // past this a round looks and prints the same, only slower
+const AUTO_TOLERANCE = 0.01; // mm: how far 'Auto' lets the flat steps stray from a true curve
+
+/** The fewest steps around a quarter round of this radius (mm) that stay within AUTO_TOLERANCE. */
+export function autoSegments(radius) {
+  if (!(radius > AUTO_TOLERANCE)) return 2;
+  const half = Math.acos(1 - AUTO_TOLERANCE / radius); // half the angle one step may cover
+  return Math.min(MAX_ROUND_SEGS, Math.max(2, Math.ceil(Math.PI / 4 / half)));
+}
+
+/** The largest stretch the node's own transform applies, so 'Auto' follows the size on the plate. */
+export function nodeScale(node) {
+  const m = node.matrix;
+  if (!m) return 1;
+  return Math.max(Math.hypot(m[0], m[1], m[2]), Math.hypot(m[4], m[5], m[6]), Math.hypot(m[8], m[9], m[10])) || 1;
+}
+
+/** Replace 'auto' segment settings with the count the current radius and size need. */
+function resolveAuto(node) {
+  let out = node;
+  if (node.roundSegs === 'auto') out = { ...out, roundSegs: autoSegments(Math.max(node.round || 0, node.fillet || 0) * nodeScale(node)) };
+  if (node.type === 'shape' && node.params && node.params.segments === 'auto') {
+    out = { ...out, params: { ...node.params, segments: autoSegments((node.params.bevel || 0) * nodeScale(node)) } };
+  }
+  return out;
+}
 /** Steps around a quarter round: the node's own setting, or `def` (the long-standing default) when unset. */
 const segsOf = (segs, def) => (segs > 0 ? Math.min(MAX_ROUND_SEGS, Math.max(1, Math.round(segs))) : def);
 
@@ -276,6 +301,7 @@ function emptyGeometry() {
 }
 
 export function getGeometry(node) {
+  node = resolveAuto(node);
   const key = geomKey(node);
   let g = cache.get(key);
   if (g) {

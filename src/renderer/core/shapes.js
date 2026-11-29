@@ -190,6 +190,8 @@ function squigglePts() {
 }
 
 const R = (key, label, min, max, step, def) => ({ key, label, type: 'range', min, max, step, def });
+// bevel smoothness: up to 48 steps, or 'auto' to pick from the bevel size
+const SEGS = (def) => ({ ...R('segments', 'Segments', 1, 48, 1, def), auto: 'bevel' });
 
 // ------------------------------------------------------------------ builders
 export const KINDS = {
@@ -202,7 +204,7 @@ export const KINDS = {
   },
   cylinder: {
     name: 'Cylinder',
-    params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 9, 0.1, 0), R('segments', 'Segments', 1, 120, 1, 4)],
+    params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(4)],
     build: (p) => revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), Math.round(p.sides)),
   },
   sphere: {
@@ -237,7 +239,7 @@ export const KINDS = {
   },
   polygon: {
     name: 'Polygon',
-    params: [R('sides', 'Sides', 3, 24, 1, 6), R('bevel', 'Bevel', 0, 9, 0.1, 0), R('segments', 'Segments', 1, 120, 1, 3)],
+    params: [R('sides', 'Sides', 3, 24, 1, 6), R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(3)],
     build: (p) => {
       const n = Math.round(p.sides);
       return revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), n, false, Math.PI / 2 - Math.PI / n);
@@ -302,7 +304,7 @@ export const KINDS = {
   rhombus: {
     // a square block turned 45 degrees: width and length run point to point
     name: 'Diamond Prism',
-    params: [R('bevel', 'Bevel', 0, 9, 0.1, 0), R('segments', 'Segments', 1, 120, 1, 3)],
+    params: [R('bevel', 'Bevel', 0, 9, 0.1, 0), SEGS(3)],
     build: (p) => revolve(cylinderProfile(10, 20, p.bevel, Math.round(p.segments)), 4, false, 0),
   },
   capsule: {
@@ -458,7 +460,7 @@ export const KINDS = {
       { key: 'text', label: 'Text', type: 'text', def: 'TEXT' },
       { key: 'font', label: 'Font', type: 'font', def: 'Sans Bold' },
       { key: 'align', label: 'Align', type: 'select', options: ['left', 'center', 'right'], def: 'left' },
-      R('bevel', 'Bevel', 0, 1.5, 0.05, 0), R('segments', 'Segments', 1, 120, 1, 2),
+      R('bevel', 'Bevel', 0, 1.5, 0.05, 0), SEGS(2),
     ],
     build: (p) => {
       const shapes = textShapes(p.text && p.text.length ? p.text : ' ', p.font, 14, p.align);

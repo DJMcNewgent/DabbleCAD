@@ -177,6 +177,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .param input[type='range'] { width: 100%; accent-color: var(--accent); }
 .param .input { height: 26px; text-align: right; padding: 0 6px; }
 .param-wide { grid-template-columns: 1fr; }
+.param-auto { float: right; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.param-auto input { margin: 0; accent-color: var(--accent); }
+.param input:disabled { opacity: 0.55; }
 .param-wide textarea { width: 100%; min-height: 54px; resize: vertical; border-radius: 6px; border: 1px solid var(--border); background: var(--panel-2); padding: 6px 8px; outline: none; }
 .param-wide textarea:focus { border-color: var(--accent); }
 .param-wide .select { width: 100%; }
