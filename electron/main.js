@@ -78,6 +78,9 @@ if (!hardwareAcceleration) {
   app.commandLine.appendSwitch('force_high_performance_gpu');
 }
 
+// 'system' leaves light / dark to the desktop's own setting
+const themeSource = (theme) => (theme === 'light' || theme === 'dark' ? theme : 'system');
+
 // ---------------------------------------------------------------- designs
 const designsDir = () => path.join(app.getPath('userData'), 'designs');
 const safeId = (id) => String(id).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -137,7 +140,7 @@ let pendingOpenFile = argv.find((a) => /\.dabble$/i.test(a)) || null;
 
 function createWindow() {
   const w = settings.window || {};
-  nativeTheme.themeSource = settings.theme === 'light' ? 'light' : 'dark';
+  nativeTheme.themeSource = themeSource(settings.theme);
   win = new BrowserWindow({
     width: SMOKE ? 1500 : w.width || 1500,
     height: SMOKE ? 940 : w.height || 940,
@@ -146,7 +149,7 @@ function createWindow() {
     show: false,
     title: 'DabbleCAD',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    backgroundColor: settings.theme === 'light' ? '#f3f5f8' : '#16181d',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#16181d' : '#f3f5f8',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -286,7 +289,7 @@ ipcMain.handle('tcp:close', () => { tcpDrop('', false); return true; });
 ipcMain.handle('settings:get', () => ({ ...settings, hardwareAcceleration, platform: process.platform, version: app.getVersion(), smoke: !!SMOKE }));
 ipcMain.handle('settings:set', (_e, patch) => {
   settings = { ...settings, ...patch };
-  if (patch && patch.theme) nativeTheme.themeSource = settings.theme === 'light' ? 'light' : 'dark';
+  if (patch && patch.theme) nativeTheme.themeSource = themeSource(settings.theme);
   if (patch && patch.gpu === 'auto') settings.gpuAutoDisabled = false;
   saveSettings();
   return { ...settings, hardwareAcceleration };

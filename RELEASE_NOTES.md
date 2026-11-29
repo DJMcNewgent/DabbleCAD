@@ -1,3 +1,2 @@
-- Starts on computers without a usable graphics card (virtual machines, remote desktops) by switching to software rendering.
-- New installs follow the system's light or dark setting. Settings now has a System option.
-- The Linux AppImage is now named `DabbleCAD-VERSION-x86_64.AppImage` and uses the newer AppImage runtime, which doesn't need libfuse2.
+- On Linux, the app now follows the desktop's light or dark setting when Theme is set to System. 1.5.8 still opened dark.
+- The AppImage now carries update information, and a `.zsync` file is published next to it, so AppImageUpdate and similar tools can update it.

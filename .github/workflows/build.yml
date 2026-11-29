@@ -102,6 +102,36 @@ jobs:
             "$($f.Name): $($s.Status) $($s.SignerCertificate.Subject)"
             if ($s.Status -ne 'Valid') { throw "$($f.Name) is not validly signed ($($s.Status))" }
           }
+      # AppImage tools (AppImageUpdate, AppImageLauncher, ...) read the update information from
+      # the runtime's reserved .upd_info section and fetch only the changed blocks via .zsync.
+      - name: Embed update information in the AppImage
+        if: github.event_name != 'pull_request' && runner.os == 'Linux'
+        working-directory: release/${{ steps.version.outputs.version }}
+        env:
+          APPIMAGE_FILE: DabbleCAD-${{ steps.version.outputs.version }}-x86_64.AppImage
+          UPDATE_INFO: gh-releases-zsync|DJMcNewgent|DabbleCAD|latest|DabbleCAD-*-x86_64.AppImage.zsync
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq zsync >/dev/null
+          python3 - <<'PY'
+          import os, re, subprocess
+          f, info = os.environ['APPIMAGE_FILE'], os.environ['UPDATE_INFO'].encode()
+          sections = subprocess.run(['readelf', '-S', '--wide', f], capture_output=True, text=True, check=True).stdout
+          m = re.search(r'\.upd_info\s+\S+\s+\S+\s+([0-9a-f]+)\s+([0-9a-f]+)', sections)
+          if not m:
+              raise SystemExit('The AppImage runtime has no .upd_info section')
+          off, size = int(m.group(1), 16), int(m.group(2), 16)
+          if len(info) >= size:
+              raise SystemExit('Update information is too long for the section')
+          with open(f, 'r+b') as fh:
+              fh.seek(off)
+              fh.write(info + b'\0' * (size - len(info)))
+          print(f'Wrote update information at {off:#x} ({size} bytes)')
+          PY
+          chmod +x "$APPIMAGE_FILE"
+          test "$(./"$APPIMAGE_FILE" --appimage-updateinformation)" = "$UPDATE_INFO"
+          zsyncmake -u "$APPIMAGE_FILE" -o "$APPIMAGE_FILE.zsync" "$APPIMAGE_FILE"
+          ls -l "$APPIMAGE_FILE" "$APPIMAGE_FILE.zsync"
       - name: Test packaged apps offline
         if: ${{ github.event_name != 'pull_request' && !matrix.skip_tests }}
         run: ${{ matrix.test_prefix }} npm run test:packaged
@@ -118,6 +148,7 @@ jobs:
             release/${{ steps.version.outputs.version }}/DabbleCAD-*.zip
             release/${{ steps.version.outputs.version }}/DabbleCAD-*.dmg
             release/${{ steps.version.outputs.version }}/DabbleCAD-*.AppImage
+            release/${{ steps.version.outputs.version }}/DabbleCAD-*.AppImage.zsync
 
   draft-release:
     name: Create draft release
@@ -137,7 +168,7 @@ jobs:
           pattern: DabbleCAD-*
           path: release-assets
           merge-multiple: true
-      - name: Verify all seven artifacts and generate checksums
+      - name: Verify all eight artifacts and generate checksums
         shell: node {0}
         run: |
           const fs = require('node:fs');
@@ -152,6 +183,7 @@ jobs:
             `DabbleCAD-${version}-mac-x64.dmg`,
             `DabbleCAD-${version}-mac-x64.zip`,
             `DabbleCAD-${version}-x86_64.AppImage`,
+            `DabbleCAD-${version}-x86_64.AppImage.zsync`,
           ].sort();
           const actual = fs.readdirSync('release-assets').sort();
           if (JSON.stringify(actual) !== JSON.stringify(names)) {
