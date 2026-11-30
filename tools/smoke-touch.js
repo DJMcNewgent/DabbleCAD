@@ -60,9 +60,11 @@ check('empty-spot-is-empty', !ed.pickNode({ clientX: empty[0], clientY: empty[1]
   finger('pointerup', 1, [c[0] - 100, c[1] + 60]);
   check('pinch-ends', vp.navigating === false);
   // the finger left behind does nothing until it is lifted
-  const t1 = vp.theta;
+  // (the first finger may have landed on a shape and selected it, depending on the window size)
+  const t1 = vp.theta, sel1 = [...ed.selection].join();
   finger('pointermove', 2, [c[0] + 180, c[1] + 120]); finger('pointerup', 2, [c[0] + 180, c[1] + 120]);
-  check('leftover-finger-ignored', vp.theta === t1 && ed.selection.size === 0);
+  check('leftover-finger-ignored', vp.theta === t1 && [...ed.selection].join() === sel1, [vp.theta - t1, [...ed.selection]]);
+  ed.clearSelection();
   vp.home(); await wait(700); vp.renderNow();
 }
 

@@ -3,4 +3,4 @@
 - Edges > Outside edges now works properly on a tube: it is instant and no longer closes up the hole.
 - In existing designs, a tube that was resized keeps its outer size but its wall returns to the thickness shown in the menu, and a bevelled tube becomes rounded.
 - Touch screens: drag one finger on empty space to orbit, two fingers to pan and pinch to zoom, press and hold a shape for its menu, press and hold empty space then drag to select with a box. Small windows and screens get a layout that fits.
-- Experimental Android app, built from the same editor (see the README). This release has no APK to download yet; it can be built from source with `npm run package:android`.
+- Experimental Android app, built from the same editor (see the README). Download `DabbleCAD-1.5.13-android.apk` below and open it on the device to install; Android will ask you to allow installing apps from this source.
