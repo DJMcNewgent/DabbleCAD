@@ -1,0 +1,45 @@
+name: Submit to winget
+
+# When a release is published, open a pull request against microsoft/winget-pkgs that
+# updates the DJMcNewgent.DabbleCAD package to the new version. The draft release made
+# by build.yml is published by hand, and that publish is what triggers this workflow.
+#
+# Needs the WINGET_TOKEN repository secret: a classic personal access token with the
+# public_repo scope, owned by an account that has a fork of microsoft/winget-pkgs.
+# Without the secret the job skips. See RELEASING.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to submit, for example v1.5.11
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    name: Open winget pull request
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Submit the new version with WingetCreate
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            Write-Host "::notice::WINGET_TOKEN is not set, so nothing was submitted to winget."
+            exit 0
+          }
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Unexpected release tag: $env:TAG" }
+          $version = $env:TAG.Substring(1)
+          $url = "https://github.com/DJMcNewgent/DabbleCAD/releases/download/$env:TAG/DabbleCAD-$version-win-x64-setup.exe"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update DJMcNewgent.DabbleCAD --version $version --urls $url --submit --token $env:WINGET_TOKEN
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate failed with exit code $LASTEXITCODE" }

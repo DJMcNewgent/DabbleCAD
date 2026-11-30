@@ -175,6 +175,22 @@ revisiting the Mac identity, hardened-runtime, entitlements, and notarization se
 and testing them; simply adding a secret does not turn these builds into notarized
 ones. Never commit signing credentials.
 
+## winget
+
+DabbleCAD is listed in the Windows Package Manager as `DJMcNewgent.DabbleCAD`
+(`winget install DJMcNewgent.DabbleCAD`). Publishing a release runs
+`.github/workflows/winget.yml`, which uses Microsoft's WingetCreate to open a pull
+request against [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs)
+for the new version. Microsoft's validation and moderators then merge it.
+
+Setup, once:
+
+1. The package must already exist in winget-pkgs (the first version is submitted by hand).
+2. Create a classic personal access token with only the `public_repo` scope on the
+   account that owns the winget-pkgs fork.
+3. Save it as the `WINGET_TOKEN` repository secret. Without it the workflow skips.
+
+To resubmit a version, run the workflow by hand from the Actions tab with the tag.
 ## Build references
 
 - [electron-builder](https://www.electron.build/) — this project pins stable 26.18.0;
