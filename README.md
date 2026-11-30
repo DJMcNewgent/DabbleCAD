@@ -9,36 +9,9 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-DabbleCAD puts four maker tools in a single desktop app, saved together in one design:
+## Update: 30 November 2026 (version 1.5.13)
 
-- **3D Design:** shape-based modeling inspired by Tinkercad. Drag shapes onto a
-  workplane, stretch and rotate them, turn some into holes, group them into one part,
-  and export an STL or 3MF for your slicer.
-- **Laser:** draw or import artwork, set up layers, preview the job, and export
-  G-code or send it to a GRBL-compatible laser over USB.
-- **CNC:** draw or import artwork, pick what to cut out, pocket, V-carve, or drill,
-  watch a 3D preview carve it, then save G-code or run a GRBL-compatible router.
-- **Depth Map Studio:** turn a 3D model or an image into a height map for relief
-  engraving.
-
-Model a part, bring its outline into the laser workspace, or turn it into a relief,
-without exporting and re-importing between apps. DabbleCAD runs locally, your designs
-stay on your computer, and it needs no account and no internet connection.
-
-**[Download the latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest)**
-for Windows, Mac, Linux or Android. It is free, and there is nothing to sign up for.
-See [first launch](#first-launch) for the one-time security prompt.
-
-[All releases](https://github.com/DJMcNewgent/DabbleCAD/releases) ·
-[Report a bug](https://github.com/DJMcNewgent/DabbleCAD/issues) ·
-[Ask a question](https://github.com/DJMcNewgent/DabbleCAD/discussions) ·
-[Contribute](CONTRIBUTING.md)
-
-![Resizing a box on the workplane and orbiting the view in DabbleCAD](docs/demo.gif)
-
-## What's new
-
-Since version 1.5.0:
+New since version 1.5.0:
 
 - **Android app (experimental):** the same editor on a tablet or phone. Get the `.apk` from the
   [latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest); see
@@ -63,6 +36,33 @@ Since version 1.5.0:
   and can be updated with AppImageUpdate.
 
 Every version is listed under [Releases](https://github.com/DJMcNewgent/DabbleCAD/releases).
+
+DabbleCAD puts four maker tools in a single desktop app, saved together in one design:
+
+- **3D Design:** shape-based modeling inspired by Tinkercad. Drag shapes onto a
+  workplane, stretch and rotate them, turn some into holes, group them into one part,
+  and export an STL or 3MF for your slicer.
+- **Laser:** draw or import artwork, set up layers, preview the job, and export
+  G-code or send it to a GRBL-compatible laser over USB.
+- **CNC:** draw or import artwork, pick what to cut out, pocket, V-carve, or drill,
+  watch a 3D preview carve it, then save G-code or run a GRBL-compatible router.
+- **Depth Map Studio:** turn a 3D model or an image into a height map for relief
+  engraving.
+
+Model a part, bring its outline into the laser workspace, or turn it into a relief,
+without exporting and re-importing between apps. DabbleCAD runs locally, your designs
+stay on your computer, and it needs no account and no internet connection.
+
+**[Download the latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest)**
+for Windows or Mac. It is free, and there is nothing to sign up for.
+See [first launch](#first-launch) for the one-time security prompt.
+
+[All releases](https://github.com/DJMcNewgent/DabbleCAD/releases) ·
+[Report a bug](https://github.com/DJMcNewgent/DabbleCAD/issues) ·
+[Ask a question](https://github.com/DJMcNewgent/DabbleCAD/discussions) ·
+[Contribute](CONTRIBUTING.md)
+
+![Resizing a box on the workplane and orbiting the view in DabbleCAD](docs/demo.gif)
 
 ## Screenshots
 
@@ -397,9 +397,7 @@ On a touch screen (an Android tablet or phone, or a Windows touch screen):
 - **Menu:** press and hold a shape.
 - **Select several shapes:** press and hold empty space, then drag a box over them.
 
-The Android app is experimental. Download `DabbleCAD-VERSION-android.apk` from the
-[latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest) and open it on the
-device; Android asks you to allow installing from that source. It is the same editor in a small native shell: designs are
+The Android app is experimental. It is the same editor in a small native shell: designs are
 kept inside the app, **Import** and **Export** use the Android file picker, and a tablet in
 landscape is the comfortable size (on a phone the shapes panel slides in from the right).
 Not available on Android yet: USB connections to lasers and CNC machines (network
