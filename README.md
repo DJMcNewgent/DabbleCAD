@@ -36,6 +36,20 @@ See [first launch](#first-launch) for the one-time security prompt.
 
 ![Resizing a box on the workplane and orbiting the view in DabbleCAD](docs/demo.gif)
 
+## What's new
+
+- **Android app (experimental):** the same editor on a tablet or phone. Get the `.apk` from the
+  [latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest); see
+  [Touch screens and Android](#touch-screens-and-android).
+- **Touch gestures:** one finger orbits, two fingers pan and zoom, press and hold opens the menu
+  or starts a selection box. Small windows and screens get a layout that fits.
+- **Tube:** starts shorter so you can see through it, with Diameter, Height, Wall Thickness,
+  Sides, Bevel and Segments in true millimetres. Rounding its edges is instant and keeps the hole open.
+- **Height handle:** the height shows as a dashed line through the middle of a shape, and the
+  handle moves to the underside when you look from below.
+
+Every version is listed under [Releases](https://github.com/DJMcNewgent/DabbleCAD/releases).
+
 ## Screenshots
 
 **3D Design** — drag shapes onto the workplane, resize them, and combine them into parts.
@@ -369,7 +383,9 @@ On a touch screen (an Android tablet or phone, or a Windows touch screen):
 - **Menu:** press and hold a shape.
 - **Select several shapes:** press and hold empty space, then drag a box over them.
 
-The Android app is experimental. It is the same editor in a small native shell: designs are
+The Android app is experimental. Download `DabbleCAD-VERSION-android.apk` from the
+[latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest) and open it on the
+device; Android asks you to allow installing from that source. It is the same editor in a small native shell: designs are
 kept inside the app, **Import** and **Export** use the Android file picker, and a tablet in
 landscape is the comfortable size (on a phone the shapes panel slides in from the right).
 Not available on Android yet: USB connections to lasers and CNC machines (network
