@@ -1,7 +1,7 @@
 // Editor: owns the document, selection, tools and every modelling command.
 import * as THREE from 'three';
 import { History, cloneNode, makeGroup, mat4, uid, newDoc, ownColors } from './core/doc.js';
-import { getGeometry, expandBox, getEdges, measure, stats as geoStats } from './core/geometry.js';
+import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized } from './core/geometry.js';
 import { toast } from './ui/dom.js';
 import { FaceHighlight } from './view/facehl.js';
 
@@ -422,7 +422,7 @@ export class Editor extends Emitter {
       return;
     }
     const hit = this.pickNode(e);
-    if (!hit) return this._marquee(e);
+    if (!hit) return e.pointerType === 'touch' ? this._touchOrbit(e) : this._marquee(e);
     const node = hit.node;
     if (this.tool === 'align' && this.selection.has(node.id) && !e.shiftKey) {
       this.alignAnchor = this.alignAnchor === node.id ? null : node.id;
@@ -554,7 +554,28 @@ export class Editor extends Emitter {
     });
   }
 
-  _marquee(e) {
+  /**
+   * A finger on empty space orbits the view. A tap clears the selection, and pressing
+   * and holding before dragging draws a selection box instead (added to the selection).
+   */
+  _touchOrbit(e) {
+    const el = this.viewport.canvas;
+    const onHold = (ev) => {
+      if (ev.detail.pointerId !== e.pointerId) return;
+      ev.preventDefault();
+      el.removeEventListener('dabble-longpress', onHold);
+      nav.cancel();
+      if (navigator.vibrate) { try { navigator.vibrate(12); } catch { /* not allowed yet */ } }
+      this._marquee(e, true);
+    };
+    const nav = this.viewport.navigate(e, 'orbit', (moved) => {
+      el.removeEventListener('dabble-longpress', onHold);
+      if (moved < 5) this.clearSelection();
+    });
+    el.addEventListener('dabble-longpress', onHold);
+  }
+
+  _marquee(e, add = e.shiftKey) {
     const sx = e.clientX, sy = e.clientY;
     const rect = this.viewport.canvas.getBoundingClientRect();
     let box = null;
@@ -571,7 +592,7 @@ export class Editor extends Emitter {
       box.style.height = Math.abs(ev.clientY - sy) + 'px';
     }, (ev) => {
       if (!box) {
-        if (!e.shiftKey) this.clearSelection();
+        if (!add) this.clearSelection();
         return;
       }
       box.remove();
@@ -579,7 +600,7 @@ export class Editor extends Emitter {
       const y0 = Math.min(sy, ev.clientY) - rect.top, y1 = Math.max(sy, ev.clientY) - rect.top;
       // anything the box touches is selected; a shape does not have to be fully enclosed
       const ids = this.doc.nodes.filter((n) => !n.hidden && this.touchesScreenRect(n, x0, y0, x1, y1)).map((n) => n.id);
-      this.select(ids, { add: e.shiftKey });
+      this.select(ids, { add });
     });
   }
 
@@ -1099,6 +1120,21 @@ export class Editor extends Emitter {
       if (!(cur > 1e-9)) continue;
       const f = value / cur, m = n.matrix.slice();
       for (let k = 0; k < 3; k++) m[axis * 4 + k] *= f;
+      n.matrix = m;
+    }
+    if (!nodes.length) return;
+    this.sync();
+    if (commit) this.commit();
+    this.emit('transform');
+  }
+
+  /** Set the diameter (mm, across the corners) of the selected round shapes that are built at their real size. */
+  setShapeDiameter(value, commit = true) {
+    if (!(value > 0)) return;
+    const nodes = this.movableNodes().filter((n) => isSized(n));
+    for (const n of nodes) {
+      const m = n.matrix.slice(), f = value / (20 * (Math.hypot(m[0], m[1], m[2]) || 1));
+      for (let k = 0; k < 8; k++) if (k % 4 < 3) m[k] *= f;
       n.matrix = m;
     }
     if (!nodes.length) return;

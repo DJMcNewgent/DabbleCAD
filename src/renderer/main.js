@@ -21,7 +21,9 @@ import * as cncWizards from './cnc/wizards.js';
 import * as cncDialogs from './cnc/dialogs.js';
 import * as cncTools from './cnc/tooldb.js';
 import { GrblSim } from './cnc/grblsim.js';
+import { installTouch } from './touch.js';
 
+installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;

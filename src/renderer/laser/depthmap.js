@@ -264,7 +264,7 @@ export function depthMapStudio(ws) {
     applyZoom();
   }, { passive: false });
   let pan = null;
-  stage.addEventListener('pointerdown', (e) => { if (tab === '3d' || zoom.s <= 1 || e.target === zoomBadge) return; pan = [e.clientX, e.clientY]; stage.setPointerCapture(e.pointerId); });
+  stage.addEventListener('pointerdown', (e) => { if (tab === '3d' || zoom.s <= 1 || e.target === zoomBadge) return; pan = [e.clientX, e.clientY]; try { stage.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } });
   stage.addEventListener('pointermove', (e) => { if (!pan) return; zoom.x += e.clientX - pan[0]; zoom.y += e.clientY - pan[1]; pan = [e.clientX, e.clientY]; applyZoom(); });
   for (const type of ['pointerup', 'pointercancel']) stage.addEventListener(type, () => { pan = null; });
   stage.addEventListener('dblclick', resetZoom);

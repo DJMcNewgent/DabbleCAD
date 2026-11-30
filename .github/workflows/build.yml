@@ -150,10 +150,63 @@ jobs:
             release/${{ steps.version.outputs.version }}/DabbleCAD-*.AppImage
             release/${{ steps.version.outputs.version }}/DabbleCAD-*.AppImage.zsync
 
+  # The Android app is the same web app inside a small native shell (android/). Every run
+  # builds a debug APK as a check. A release tag also builds a signed APK for the release
+  # once the keystore in RELEASING.md exists; without it the release simply has no APK.
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Use the runner's JDK 21
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      - run: npm ci
+      - name: Build the debug APK
+        run: node tools/android.js
+      - name: Upload the debug APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-debug-apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: release/*/DabbleCAD-*-android-debug.apk
+      - name: Build and check the signed release APK
+        if: startsWith(github.ref, 'refs/tags/v') && vars.ANDROID_SIGNING == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          DABBLECAD_KEYSTORE: ${{ runner.temp }}/dabblecad-release.jks
+          DABBLECAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DABBLECAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DABBLECAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$DABBLECAD_KEYSTORE"
+          node tools/android.js --release
+          rm -f "$DABBLECAD_KEYSTORE"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
+          "$apksigner" verify --verbose release/*/DabbleCAD-*-android.apk
+      - name: Upload the release APK
+        if: startsWith(github.ref, 'refs/tags/v') && vars.ANDROID_SIGNING == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: DabbleCAD-android
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+          path: release/*/DabbleCAD-*-android.apk
+
   draft-release:
     name: Create draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # the desktop builds decide whether there is a release; a failed Android build only leaves the APK out
+    if: ${{ !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [build, android]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -168,7 +221,7 @@ jobs:
           pattern: DabbleCAD-*
           path: release-assets
           merge-multiple: true
-      - name: Verify all eight artifacts and generate checksums
+      - name: Verify the artifacts and generate checksums
         shell: node {0}
         run: |
           const fs = require('node:fs');
@@ -184,7 +237,11 @@ jobs:
             `DabbleCAD-${version}-mac-x64.zip`,
             `DabbleCAD-${version}-x86_64.AppImage`,
             `DabbleCAD-${version}-x86_64.AppImage.zsync`,
-          ].sort();
+          ];
+          // the Android APK is only there when signing is set up and its build passed
+          const apk = `DabbleCAD-${version}-android.apk`;
+          if (fs.existsSync(path.join('release-assets', apk))) names.push(apk);
+          names.sort();
           const actual = fs.readdirSync('release-assets').sort();
           if (JSON.stringify(actual) !== JSON.stringify(names)) {
             throw new Error('Unexpected or missing release artifacts: ' + actual.join(', '));

@@ -1,7 +1,7 @@
 {
   "name": "dabblecad",
   "productName": "DabbleCAD",
-  "version": "1.5.11",
+  "version": "1.5.12",
   "description": "One offline, open-source app for 3D design, laser projects, and depth maps. Tinkercad-style modeling; runs locally, no account needed.",
   "main": "electron/main.js",
   "author": "DJMcNewgent",
@@ -15,6 +15,7 @@
     "package:win": "npm run build && electron-builder --win --x64 --publish never",
     "package:mac": "npm run build && electron-builder --mac --x64 --arm64 --publish never",
     "package:linux": "npm run build && electron-builder --linux --x64 --publish never",
+    "package:android": "node tools/android.js",
     "test": "vite build && node tools/run.js --smoke=tools/smoke3.js",
     "test:mesh": "vite build && node tools/run.js --smoke=tools/smoke-mesh.js",
     "test:laser": "vite build && node tools/run.js --smoke=tools/smoke-laser.js",
@@ -22,10 +23,14 @@
     "test:regress": "vite build && node tools/run.js --smoke=tools/smoke-regress.js",
     "test:depth": "vite build && node tools/run.js --smoke=tools/smoke-depth.js",
     "test:save": "vite build && node tools/run.js --smoke=tools/smoke-save.js",
+    "test:touch": "vite build && node tools/run.js --smoke=tools/smoke-touch.js",
     "test:all": "npm run build && node tools/test.js",
     "test:packaged": "node tools/test.js --packaged"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
     "@fontsource/roboto": "^5.3.0",
     "clipper-lib": "^6.4.2",
     "electron": "^45.3.2",

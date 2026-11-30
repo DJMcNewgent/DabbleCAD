@@ -41,6 +41,42 @@ source test fixtures, local designs, and credentials are not release content.
 `private: true` in package.json prevents accidental npm publication; it does not
 make the GitHub repository private.
 
+## Android
+
+The Android app wraps the same renderer with [Capacitor](https://capacitorjs.com). The native
+project is in `android/`; `src/renderer/platform.js` talks to its one plugin
+(`DabbleNativePlugin.java`) for design storage and the system "save as" screen, and
+`src/renderer/touch.js` turns finger gestures into the mouse input the editor already handles.
+
+To build it you need JDK 21 and the Android SDK (install Android Studio, or the command-line
+tools with `platforms;android-36` and `build-tools;36.0.0`). Set `ANDROID_HOME`, or put
+`sdk.dir=...` in `android/local.properties`.
+
+```sh
+npm ci
+npm run package:android            # release/<version>/DabbleCAD-<version>-android-debug.apk
+node tools/android.js --release    # signed when the DABBLECAD_KEYSTORE variables are set
+```
+
+A debug APK installs on any device that allows apps from unknown sources, but each machine
+signs it with its own debug key, so it cannot update an APK built elsewhere. Releases need one
+permanent key. Create it once and keep it and its passwords safe; if it is lost, existing
+installs can never be updated again:
+
+```sh
+keytool -genkeypair -v -keystore dabblecad-release.jks -alias dabblecad -keyalg RSA -keysize 4096 -validity 10000
+```
+
+For CI, add the repository variable `ANDROID_SIGNING` = `true` and the secrets
+`ANDROID_KEYSTORE_BASE64` (the output of `base64 -w0 dabblecad-release.jks`),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`. A release tag then
+builds, signs and verifies `DabbleCAD-<version>-android.apk` and adds it to the draft release.
+Without the variable the workflow only builds a debug APK as a check, and releases contain the
+desktop files alone. A failed Android build never blocks a desktop release.
+
+The touch gestures are covered by `npm run test:touch` in the desktop harness. The APK itself
+is not tested in CI; install it on a device or emulator before publishing a release with it.
+
 ## GitHub Actions
 
 `.github/workflows/build.yml` builds Windows x64, macOS Intel, macOS Apple Silicon,

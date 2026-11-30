@@ -1,6 +1,6 @@
 // Shape inspector: Solid / Hole, colour, shape parameters, numeric position / size / rotation.
 import { h, clear, button, icon, toast } from './dom.js';
-import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, autoRadius, isSized } from '../core/geometry.js';
+import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, autoRadius, isSized, axisScale } from '../core/geometry.js';
 
 /** A small 'Auto' tick box for a label row. */
 function autoBox(on, onChange, title) {
@@ -150,21 +150,30 @@ export class Inspector {
     const ed = this.editor;
     const size = ed.shapeSize(node);
     const live = !(node.round > 0 || node.fillet > 0); // rounded edges are too slow to redo while dragging
-    const row = (axis, label, title) => {
-      const value = Math.round(size[axis] * 100) / 100;
+    const row = (axis, label, title, set = (v, commit) => ed.setShapeSize(axis, v, commit), shown = size[axis]) => {
+      const value = Math.round(shown * 100) / 100;
       const range = h('input', { type: 'range', min: 1, max: Math.max(300, Math.ceil(value)), step: 0.5, value, 'aria-label': label });
       const num = h('input', { class: 'input', type: 'number', min: 0.1, step: 0.1, value, 'aria-label': label });
-      range.addEventListener('input', () => { num.value = range.value; if (live) ed.setShapeSize(axis, parseFloat(range.value), false); });
-      range.addEventListener('change', () => { ed.setShapeSize(axis, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      range.addEventListener('input', () => { num.value = range.value; if (live) set(parseFloat(range.value), false); });
+      range.addEventListener('change', () => { set(parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
       num.addEventListener('change', () => {
         const v = parseFloat(num.value);
         if (!(v >= 0.1)) { num.value = value; return; }
-        ed.setShapeSize(axis, v, true);
+        set(v, true);
         ed.emit('selection');
       });
       num.addEventListener('keydown', (e) => e.stopPropagation());
       return h('div', { class: 'param', title }, h('label', {}, label), range, num);
     };
+    // a round shape that has not been stretched into an oval has one diameter
+    // (measured across the corners, so it does not change with the number of sides)
+    const sc = axisScale(node);
+    if (KINDS[node.kind].round && Math.abs(sc[0] - sc[1]) < 1e-4) {
+      return [
+        row(0, 'Diameter (mm)', 'Size across the shape, corner to corner. The wall and bevel keep their size', (v, commit) => ed.setShapeDiameter(v, commit), 20 * sc[0]),
+        row(2, 'Height (mm)', 'Size along the shape\'s own Z axis. The wall and bevel keep their size'),
+      ];
+    }
     return [
       row(0, 'Length (mm)', 'Size along the shape\'s own X axis. The radius keeps its size'),
       row(1, 'Width (mm)', 'Size along the shape\'s own Y axis. The radius keeps its size'),

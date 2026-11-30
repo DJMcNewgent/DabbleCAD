@@ -166,6 +166,47 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
       const cn = window.dabbleLib.shapes.nodeFromCatalog(window.dabbleLib.shapes.CATALOG.find((c) => c.id === 'pill'));
       const autoCyl = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: 'auto' } }), fixed = Geo.getGeometry({ ...cn, params: { ...cn.params, segments: Geo.autoSegments(cn.params.bevel) } });
       check('auto-bevel-segments', autoCyl.attributes.position.count === fixed.attributes.position.count, [autoCyl.attributes.position.count, fixed.attributes.position.count]);
+      // tube: short by default, wall and bevel in millimetres, Diameter and Height, and edges that round without closing the hole
+      {
+        const Sol = window.dabbleLib.solid, tubeOf = () => Sh.nodeFromCatalog(Sh.CATALOG.find((c) => c.id === 'tube'));
+        const K = 24 * Math.sin(Math.PI / 24); // area of a 48-sided polygon over its radius squared
+        const tb = tubeOf(), plain = Sol.inspectSolid(Geo.getGeometry(tb)), real = (i) => i.volume * tb.matrix[10]; // geometry is in the node's own units
+        check('tube-default-size', ed.shapeSize(tb).every((v, i) => near(v, [20, 20, 6][i], 1e-3)), ed.shapeSize(tb));
+        check('tube-solid', plain.closed && plain.genus === 1 && near(real(plain), K * (100 - 56.25) * 6, 0.5), [plain, real(plain)]);
+        const wide = tubeOf(); wide.matrix = [3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+        const wi = Sol.inspectSolid(Geo.getGeometry(wide)), wv = wi.volume * 9;
+        check('tube-true-wall', wi.closed && near(wv, K * (900 - 27.5 * 27.5) * 20, 3), wv);
+        for (const edges of ['all', 'upper', 'top', 'bottom']) {
+          Geo.stats.roundSkipped = null;
+          const t0 = performance.now();
+          const rg = Geo.getGeometry({ ...tb, round: 1, roundEdges: edges }), ri = Sol.inspectSolid(rg);
+          rg.computeBoundingBox();
+          const sz = [rg.boundingBox.max.x - rg.boundingBox.min.x, (rg.boundingBox.max.z - rg.boundingBox.min.z) * tb.matrix[10]];
+          check('tube-edges-' + edges, !Geo.stats.roundSkipped && ri.closed && ri.genus === 1 && real(ri) < real(plain) - 1 && real(ri) > real(plain) * 0.9
+            && near(sz[0], 20, 1e-3) && near(sz[1], 6, 1e-3) && performance.now() - t0 < 500, [Geo.stats.roundSkipped, ri, sz, plain.volume]);
+        }
+        const bv = Sol.inspectSolid(Geo.getGeometry({ ...tb, params: { ...tb.params, bevel: 1, segments: 6 } }));
+        check('tube-bevel', bv.closed && bv.genus === 1 && real(bv) < real(plain) - 1, bv);
+        // the Shape panel: Diameter and Height first, then the wall, sides, bevel and its segments
+        ed.addNode(tb); ed.select([tb.id]);
+        const labels = () => [...document.querySelectorAll('.insp-section .param label')].map((l) => l.textContent.trim());
+        check('tube-panel-order', labels().slice(0, 6).join('|') === 'Diameter (mm)|Height (mm)|Wall Thickness|Sides|Bevel|SegmentsAuto', labels().slice(0, 7));
+        const dia = document.querySelector('.insp-section .param input[type=number][aria-label="Diameter (mm)"]');
+        dia.value = 32; dia.dispatchEvent(new Event('change'));
+        const sz = ed.shapeSize(ed.node(tb.id));
+        check('tube-diameter', near(sz[0], 32, 1e-3) && near(sz[1], 32, 1e-3) && near(sz[2], 6, 1e-3), sz);
+        // a six-sided tube still has one diameter, across its corners
+        ed.setParam('sides', 6, true); ed.emit('selection');
+        const hex = ed.shapeSize(ed.node(tb.id));
+        check('tube-hex-diameter', labels()[0] === 'Diameter (mm)' && +document.querySelector('.insp-section .param input[type=number][aria-label="Diameter (mm)"]').value === 32 && near(hex[0], 32, 1e-3) && near(hex[1], 32 * Math.sqrt(3) / 2, 1e-2), [labels()[0], hex]);
+        ed.setShapeDiameter(24);
+        const hex2 = ed.shapeSize(ed.node(tb.id));
+        check('tube-hex-resize', near(hex2[0], 24, 1e-3) && near(hex2[1], 24 * Math.sqrt(3) / 2, 1e-2) && near(hex2[2], 6, 1e-3), hex2);
+        ed.setShapeSize(0, 40);
+        ed.emit('selection');
+        check('tube-oval-shows-length-width', labels().slice(0, 3).join('|') === 'Length (mm)|Width (mm)|Height (mm)', labels().slice(0, 3));
+        ed.replaceNodes([tb.id], [], { select: false });
+      }
     }
     // Ctrl keeps a drop on the workplane even over a shape
     const n2 = S.makeShape('box', { w: 10, d: 10, h: 10 });
