@@ -141,11 +141,14 @@ let pendingOpenFile = argv.find((a) => /\.dabble$/i.test(a)) || null;
 function createWindow() {
   const w = settings.window || {};
   nativeTheme.themeSource = themeSource(settings.theme);
+  // the suites can ask for a window size (--size=800x1280) to check small-screen layouts
+  const size = SMOKE ? /^(\d+)x(\d+)$/.exec(argValue('size') || '') : null;
   win = new BrowserWindow({
-    width: SMOKE ? 1500 : w.width || 1500,
-    height: SMOKE ? 940 : w.height || 940,
-    minWidth: 980,
-    minHeight: 620,
+    width: size ? +size[1] : SMOKE ? 1500 : w.width || 1500,
+    height: size ? +size[2] : SMOKE ? 940 : w.height || 940,
+    useContentSize: !!size,
+    minWidth: size ? 200 : 980,
+    minHeight: size ? 200 : 620,
     show: false,
     title: 'DabbleCAD',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),

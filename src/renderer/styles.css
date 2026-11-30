@@ -82,7 +82,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .logo:hover { background: var(--panel-3); }
 .logo-mark { width: 30px; height: 30px; display: flex; }
 .logo-name { font-weight: 700; font-size: 15px; letter-spacing: -0.2px; }
-.design-name { height: 30px; width: 260px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 0 8px; font-size: 14px; font-weight: 600; outline: none; }
+.design-name { height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 0 8px; font-size: 14px; font-weight: 600; outline: none; }
 .design-name:hover { border-color: var(--border); }
 .design-name:focus { border-color: var(--accent); background: var(--panel-2); }
 .save-state { color: var(--muted); font-size: 12px; min-width: 120px; }
@@ -642,3 +642,51 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .cm-lamp.on { border-color: #40c057; }
 .cm-lamp.on i { background: #40c057; box-shadow: 0 0 6px #40c057; }
 .cm-checklist { margin: 0 0 10px; padding-left: 20px; line-height: 1.7; }
+
+/* ---------- small screens: tablets and phones ---------- */
+.topbar, .toolbar, .workspace-bar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.topbar::-webkit-scrollbar, .toolbar::-webkit-scrollbar, .workspace-bar::-webkit-scrollbar { display: none; }
+.topbar > .btn, .topbar > .segmented, .topbar > .logo, .topbar > .sep, .toolbar > .btn, .workspace-bar > * { flex: none; }
+.design-name { flex: 0 1 260px; min-width: 96px; }
+.save-state { flex: 0 1 120px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.side-toggle { display: none; }
+@media (max-width: 1020px) {
+  .topbar .btn-label, .toolbar .btn-label, .logo-name { display: none; }
+  .topbar .spacer, .toolbar .spacer { flex: 1 0 4px; }
+}
+@media (max-width: 860px) {
+  .side { width: 212px; }
+  .side .shape-grid, .side-tools { grid-template-columns: repeat(2, 1fr); }
+  .inspector { width: 236px; }
+  .laser-side, .cnc-side { width: 280px; }
+  .modal-backdrop { padding: 8px; }
+  .dash-head { padding: 10px 14px; }
+  .dash-body { padding: 16px 14px 28px; }
+}
+@media (max-width: 640px) {
+  .main { position: relative; }
+  .side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; width: min(292px, 84vw); transform: translateX(100%); transition: transform .18s ease; box-shadow: var(--shadow); }
+  .side .shape-grid, .side-tools { grid-template-columns: repeat(3, 1fr); }
+  .side-open .side { transform: none; }
+  .side-toggle { display: inline-flex; position: absolute; top: 10px; right: 10px; z-index: 21; width: 40px; height: 40px; background: var(--panel); border-color: var(--border); box-shadow: var(--shadow); transition: right .18s ease; }
+  .side-open .side-toggle { right: calc(min(292px, 84vw) + 8px); background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .inspector { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 44%; }
+  .statusbar { display: none; }
+  .save-state { display: none; }
+  .laser-side, .cnc-side { width: 232px; }
+}
+@media (max-height: 520px) {
+  .viewnav { flex-direction: row; align-items: flex-start; }
+  .inspector { max-height: calc(100% - 28px); }
+}
+/* fingers need a bigger target than a mouse pointer */
+@media (pointer: coarse) {
+  .gz-handle::after { content: ''; position: absolute; inset: -13px; }
+  .gz-lift::after { inset: -8px -20px -30px; }
+  .gz-lift.gz-lift-down::after { inset: -30px -20px -8px; }
+  .gz-rot::after { inset: -7px; }
+  .menu-item { height: 40px; }
+  .outliner-row { height: 36px; }
+  .toolbar { height: 50px; }
+  .toolbar .btn { height: 40px; min-width: 42px; }
+}

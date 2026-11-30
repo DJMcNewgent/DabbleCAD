@@ -1,8 +1,13 @@
 // Bridge to the desktop shell. When DabbleCAD runs in a plain browser (vite dev)
 // the same API is backed by localStorage / downloads so the editor still works.
+// The Android app is the browser version plus a small native plugin (android/) that
+// keeps designs as files and saves exports through the system file picker.
 
 const native = window.dabbleNative || null;
 export const isDesktop = !!native;
+const cap = window.Capacitor || null;
+export const isAndroid = !native && !!cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'android';
+const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
 
 const LS = {
   get(key, fallback) {
@@ -15,7 +20,7 @@ const LS = {
 const BROWSER_DEFAULTS = {
   theme: 'system', gpu: 'auto', gpuAutoDisabled: false, antialias: true, shadows: true, edges: false,
   zoomInvert: false, orbitSpeed: 1, zoomSpeed: 1, autosave: true, units: 'mm', snap: 1, showDims: true,
-  projection: 'perspective', hardwareAcceleration: true, platform: 'browser', version: '1.0.0',
+  projection: 'perspective', hardwareAcceleration: true, platform: isAndroid ? 'android' : 'browser', version: VERSION,
 };
 
 function pickFiles({ filters = [], multi = false } = {}) {
@@ -24,7 +29,8 @@ function pickFiles({ filters = [], multi = false } = {}) {
     input.type = 'file';
     input.multiple = multi;
     const exts = filters.flatMap((f) => f.extensions || []).filter((e) => e !== '*');
-    if (exts.length) input.accept = exts.map((e) => '.' + e).join(',');
+    // Android's picker only knows MIME types and would hide files such as .stl or .dabble
+    if (exts.length && !isAndroid) input.accept = exts.map((e) => '.' + e).join(',');
     input.onchange = async () => {
       const out = [];
       for (const f of input.files) out.push({ name: f.name, path: f.name, data: await f.arrayBuffer() });
@@ -46,7 +52,7 @@ function download({ defaultName = 'design', data }) {
 }
 
 const browser = {
-  getSettings: async () => ({ ...BROWSER_DEFAULTS, ...LS.get('dabble.settings', {}) }),
+  getSettings: async () => ({ ...BROWSER_DEFAULTS, ...LS.get('dabble.settings', {}), platform: BROWSER_DEFAULTS.platform, version: VERSION }),
   setSettings: async (patch) => {
     const next = { ...BROWSER_DEFAULTS, ...LS.get('dabble.settings', {}), ...patch };
     LS.set('dabble.settings', next);
@@ -98,4 +104,58 @@ const browser = {
   tcpConnect: null, // plain TCP needs the desktop app; the browser build falls back to WebSocket
 };
 
-export const platform = native || browser;
+// ---------------------------------------------------------------- Android
+const plugin = (method, options = {}) => cap.nativePromise('DabbleNative', method, options);
+
+function toBase64(data) {
+  const bytes = typeof data === 'string' ? new TextEncoder().encode(data)
+    : data instanceof ArrayBuffer ? new Uint8Array(data)
+      : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+function androidPlatform() {
+  const INDEX = 'designs/index.json';
+  const file = (id) => 'designs/' + String(id).replace(/[^A-Za-z0-9_-]/g, '_') + '.json';
+  const read = async (path) => (await plugin('readText', { path })).text;
+  const readIndex = async () => { try { const t = await read(INDEX); return t ? JSON.parse(t) : []; } catch { return []; } };
+  // index updates run one after another so two quick saves cannot overwrite each other
+  let queue = Promise.resolve();
+  const updateIndex = (fn) => {
+    const run = queue.then(async () => { await plugin('writeText', { path: INDEX, text: JSON.stringify(fn(await readIndex())) }); return true; });
+    queue = run.catch(() => {});
+    return run.catch(() => false);
+  };
+  // Back closes the top dialog or menu like Escape; with nothing open it leaves the app
+  window.addEventListener('dabbleBack', () => {
+    const open = document.querySelector('.modal-backdrop, .menu, .dashboard.open, .mode-banner:not(:empty)');
+    if (!open) { plugin('minimize').catch(() => {}); return; }
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  });
+  return {
+    ...browser,
+    listDesigns: async () => (await readIndex()).sort((a, b) => (b.modified || 0) - (a.modified || 0)),
+    loadDesign: async (id) => { try { return await read(file(id)); } catch { return null; } },
+    saveDesign: async (id, json, meta) => {
+      try { await plugin('writeText', { path: file(id), text: json }); } catch { return false; }
+      return updateIndex((list) => [...list.filter((m) => m.id !== id), { ...meta, id }]);
+    },
+    patchDesignMeta: (id, patch) => updateIndex((list) => list.map((m) => (m.id === id ? { ...m, ...patch } : m))),
+    deleteDesign: async (id) => {
+      try { await plugin('remove', { path: file(id) }); } catch { /* already gone */ }
+      return updateIndex((list) => list.filter((m) => m.id !== id));
+    },
+    // the system "save as" screen; resolves to the file name, or null when it is dismissed
+    saveDialog: async ({ defaultName = 'design', data }) => {
+      const res = await plugin('saveFile', { name: defaultName, data: toBase64(data) });
+      return res && res.name ? res.name : null;
+    },
+    openExternal: async (url) => { await plugin('openUrl', { url }); },
+    // Android gives no warning before it stops an app, so save whenever the app is left
+    onBeforeClose: (fn) => document.addEventListener('visibilitychange', () => { if (document.hidden) fn({ preventDefault() {} }); }),
+  };
+}
+
+export const platform = native || (isAndroid ? androidPlatform() : browser);

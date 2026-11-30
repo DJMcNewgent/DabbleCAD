@@ -346,7 +346,13 @@ export function getGeometry(node) {
     cache.set(key, g);
     return g;
   }
-  if (node.round > 0) {
+  const own = node.round > 0 && !(node.fillet > 0) && node.type === 'shape' && KINDS[node.kind] && KINDS[node.kind].rounded;
+  const exact = own ? own(node.params, s, { r: node.round, bevel: node.roundStyle === 'bevel', edges: edgeSet(node.roundEdges), segs: segsOf(node.roundSegs, 2) }) : null;
+  if (exact) {
+    // the shape rounds its own edges: exact, quick, and holes keep their size
+    g = finishPrimitive(exact, node.kind);
+    if (!isUnit(s)) g = finalize(g.applyMatrix4(new THREE.Matrix4().makeScale(1 / s[0], 1 / s[1], 1 / s[2])));
+  } else if (node.round > 0) {
     // outside edges go last, on top of any filled inside corners
     g = finalize(atRealSize(getGeometry({ ...node, round: 0 }), s, (b) => roundEdges(b, node.round, node.roundStyle, node.roundEdges, node.roundSegs)));
   } else if (node.fillet > 0) {

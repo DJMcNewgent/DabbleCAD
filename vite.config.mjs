@@ -1,10 +1,14 @@
 import { defineConfig } from 'vite';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+const { version } = JSON.parse(readFileSync(path.join(here, 'package.json'), 'utf8'));
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   root: path.join(here, 'src/renderer'),
   base: './',
   build: {

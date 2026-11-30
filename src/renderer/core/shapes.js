@@ -85,6 +85,35 @@ function column(p, s, sides, phase) {
   return revolveInset(bevelInsets(Math.min(rx, ry), h, p.bevel, Math.round(p.segments)), rx, ry, sides, phase);
 }
 
+/**
+ * A tube at size s = [x, y, z] scale of the 20 mm original, with its wall and bevel in
+ * millimetres. `round` ({ r, bevel, edges, segs }) rounds the top and/or bottom edges more.
+ */
+function tube(p, s, round = null) {
+  const rx = 10 * s[0], ry = 10 * s[1], h = 20 * s[2];
+  const w = clamp(Number(p.wall) || 0, 0.1, Math.max(0.1, Math.min(rx, ry) - 0.05));
+  const max = Math.max(0, Math.min(w, h) / 2 - 0.01);
+  const own = { c: clamp(Number(p.bevel) || 0, 0, max), n: Math.max(1, Math.round(Number(p.segments) || 4)) };
+  let top = own, bottom = own;
+  if (round) {
+    const extra = { c: clamp(round.r, 0, max), n: round.bevel ? 1 : Math.max(1, Math.round(round.segs)) };
+    if (round.edges !== 'bottom' && extra.c > top.c) top = extra;
+    if ((round.edges === 'all' || round.edges === 'bottom') && extra.c > bottom.c) bottom = extra;
+  }
+  // corners as [inset from the outer wall, z], walked outer bottom, outer top, inner top, inner bottom
+  const prof = [];
+  const corner = ({ c, n }, at) => {
+    if (c <= 0.001) { prof.push(at(0, 0, 0)); return; }
+    for (let i = 0; i <= n; i++) { const u = (i / n) * (Math.PI / 2); prof.push(at(c, c * Math.sin(u), c * Math.cos(u))); }
+  };
+  corner(bottom, (c, sn, cs) => [c - sn, c - cs]);
+  corner(top, (c, sn, cs) => [c - cs, h - c + sn]);
+  corner(top, (c, sn, cs) => [w - c + sn, h - c + cs]);
+  corner(bottom, (c, sn, cs) => [w - c + cs, c - sn]);
+  prof.push(prof[0]);
+  return revolveInset(prof, rx, ry, Math.round(clamp(Number(p.sides) || 48, 3, 96)));
+}
+
 function cylinderProfile(r, h, bevel, segs) {
   const b = clamp(bevel, 0, Math.min(r, h / 2) - 0.01);
   if (b <= 0.001) return [[0, 0], [r, 0], [r, h], [0, h]];
@@ -308,14 +337,14 @@ export const KINDS = {
   },
   tube: {
     name: 'Tube',
-    params: [R('wall', 'Wall Thickness', 0.2, 9.8, 0.1, 2.5), R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 2, 0.05, 0)],
-    build: (p) => {
-      const ri = 10 - clamp(p.wall, 0.1, 9.9), b = clamp(p.bevel, 0, Math.min((10 - ri) / 2 - 0.01, 9));
-      const prof = b > 0.001
-        ? [[ri + b, 0], [10 - b, 0], [10, b], [10, 20 - b], [10 - b, 20], [ri + b, 20], [ri, 20 - b], [ri, b]]
-        : [[ri, 0], [10, 0], [10, 20], [ri, 20]];
-      return revolve(prof, Math.round(p.sides), true);
-    },
+    sized: true,
+    // round: the inspector offers Diameter and Height instead of Length, Width and Height
+    round: true,
+    params: [R('wall', 'Wall Thickness', 0.2, 50, 0.1, 2.5), R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 25, 0.05, 0), SEGS(4)],
+    build: (p, s = [1, 1, 1]) => tube(p, s),
+    // Edges > Outside edges: rounded in the profile itself, which is exact and keeps the hole open
+    // (upright edges, which only a tube with few sides has, go the general way)
+    rounded: (p, s, o) => (o.edges === 'sides' ? null : tube(p, s, o)),
   },
   ring: {
     name: 'Ring',
@@ -669,7 +698,8 @@ export const CATALOG = [
   C('polygon', 'polygon', 'Polygon', 'basic', '#e2725b'),
   C('paraboloid', 'paraboloid', 'Paraboloid', 'basic', '#57a773'),
   C('torus', 'torus', 'Torus', 'basic', '#d4a017'),
-  C('tube', 'tube', 'Tube', 'basic', '#5f7adb'),
+  // short enough to see through the middle in the shapes panel
+  C('tube', 'tube', 'Tube', 'basic', '#5f7adb', {}, { size: [20, 20, 6] }),
   C('heart', 'heart', 'Heart', 'basic', '#cf5c78'),
   C('star', 'star', 'Star', 'basic', '#3aa6b9'),
   C('ring', 'ring', 'Ring', 'basic', '#b08d57'),
@@ -746,6 +776,8 @@ export function nodeFromCatalog(entry) {
     return cloneNode(entry.node, true);
   }
   const node = makeShape(entry.kind, { ...defaultParams(entry.kind), ...entry.params }, entry.color);
+  // size: the starting length, width and height (mm) of a shape that is built at its real size
+  if (entry.size) entry.size.forEach((v, i) => { node.matrix[i * 5] = v / 20; });
   if (entry.hole) node.hole = true;
   return node;
 }

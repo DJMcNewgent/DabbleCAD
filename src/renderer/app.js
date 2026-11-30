@@ -130,7 +130,9 @@ export class App {
     this.side = h('div', { class: 'side' });
     this.laserRoot = h('div', { class: 'laser-root' });
     this.cncRoot = h('div', { class: 'laser-root cnc-root' });
-    root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side), this.laserRoot, this.cncRoot);
+    // on a narrow screen the side panel slides in over the view; this button opens and closes it
+    this.sideToggle = button({ icon: 'cube', title: 'Shapes and tools', cls: 'side-toggle', onClick: () => root.classList.toggle('side-open') });
+    root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side, this.sideToggle), this.laserRoot, this.cncRoot);
 
     this.viewport = new Viewport(this.viewEl, this.settings);
     this.editor = new Editor(this.viewport, this.settings);
@@ -205,7 +207,7 @@ export class App {
     ed.on('selection', () => { this._updateButtons(); this._renderOutliner(); this._updateStatus(); if (ed.tool === 'align') this._updateBanner(); });
     ed.on('transform', () => this._updateStatus());
     ed.on('history', () => this._updateButtons());
-    ed.on('tool', () => { this._updateButtons(); this._updateBanner(); });
+    ed.on('tool', () => { this._updateButtons(); this._updateBanner(); if (ed.tool !== 'select') document.getElementById('app').classList.remove('side-open'); });
     ed.on('editing', () => { this._updateBanner(); this._updateButtons(); });
     ed.on('busy', (on) => this.viewEl.classList.toggle('busy', on));
     ed.on('contextmenu', (e) => this._contextMenu(e));

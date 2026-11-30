@@ -401,6 +401,15 @@ export class Viewport {
       if (e.button === 0 && this.handlers.leftDown) this.handlers.leftDown(e);
       return;
     }
+    this.navigate(e, mode);
+  }
+
+  /**
+   * Orbit or pan with the pointer that just went down, until it is released. Returns
+   * { cancel } to stop early; onEnd(moved, event) runs when the pointer is released.
+   */
+  navigate(e, mode, onEnd = null) {
+    const el = this.canvas;
     e.preventDefault();
     this._anim = null;
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
@@ -423,17 +432,22 @@ export class Viewport {
       }
       this.requestRender();
     };
-    const up = (ev) => {
+    const stop = () => {
       try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
       this.navigating = false;
+    };
+    const up = (ev) => {
+      stop();
       if (e.button === 2 && moved < 5 && this.handlers.contextMenu) this.handlers.contextMenu(ev);
+      if (onEnd) onEnd(moved, ev);
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+    return { cancel: stop };
   }
 
   _wheel(e) {
@@ -441,8 +455,10 @@ export class Viewport {
     this._anim = null;
     let delta = e.deltaY;
     if (e.deltaMode === 1) delta *= 32;
-    if (this.settings.zoomInvert) delta = -delta;
-    const k = (e.ctrlKey ? 0.012 : 0.0016) * (this.settings.zoomSpeed || 1);
+    // a pinch (sent by touch.js as an untrusted wheel event) follows the fingers exactly
+    const pinch = !e.isTrusted && !e.ctrlKey;
+    if (this.settings.zoomInvert && !pinch) delta = -delta;
+    const k = (e.ctrlKey ? 0.012 : 0.0016) * (pinch ? 1 : this.settings.zoomSpeed || 1);
     const f = Math.exp(Math.max(-1.2, Math.min(1.2, delta * k)));
     const next = Math.min(60000, Math.max(1, this.radius * f));
     const scale = next / this.radius;

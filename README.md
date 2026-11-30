@@ -359,6 +359,22 @@ chooses where exported models, G-code, and pictures are saved; turn off "Ask whe
 save each time" to save there without a prompt. If the graphics driver crashes
 repeatedly, the app can fall back to software rendering (Windows and Linux; a Mac needs a working GPU).
 
+### Touch screens and Android
+
+On a touch screen (an Android tablet or phone, or a Windows touch screen):
+
+- **Orbit:** drag one finger on empty space.
+- **Pan and zoom:** drag two fingers, pinch to zoom.
+- **Select and move:** tap a shape, drag it with one finger.
+- **Menu:** press and hold a shape.
+- **Select several shapes:** press and hold empty space, then drag a box over them.
+
+The Android app is experimental. It is the same editor in a small native shell: designs are
+kept inside the app, **Import** and **Export** use the Android file picker, and a tablet in
+landscape is the comfortable size (on a phone the shapes panel slides in from the right).
+Not available on Android yet: USB connections to lasers and CNC machines (network
+controllers with a WebSocket port work), opening a slicer, system fonts, and in-app updates.
+
 ## Run from source
 
 Requires **Node.js 24.x**, npm, and a desktop session. Node.js is not needed to run
@@ -377,6 +393,7 @@ npm start
 - `npm run package:win`: Windows installer and portable ZIP; run on Windows.
 - `npm run package:mac`: Intel and Apple Silicon DMG/ZIP builds; run on macOS.
 - `npm run package:linux`: x64 AppImage; run on Linux.
+- `npm run package:android`: debug APK; needs JDK 21 and the Android SDK (see [RELEASING.md](RELEASING.md)).
 - `npm run test:packaged`: run the same offline suites against the packaged app
   for the host architecture.
 

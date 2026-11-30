@@ -1,2 +1,6 @@
-- The height is now shown as a dashed line straight up through the middle of the shape.
-- Look at a shape from below the workplane and its height handle and lift arrow move to the underside, with the arrow pointing down. Drag the handle to make the shape deeper below the plate without changing its top.
+- The Tube in Basic Shapes starts shorter (20 mm across, 6 mm tall), so you can see through the middle.
+- The tube's Shape menu now reads Diameter, Height, Wall Thickness, Sides, Bevel, Segments. The wall and bevel stay the same size in millimetres when the tube is resized, and the bevel is a round with its own Segments (set it to 1 for a flat chamfer). The diameter is measured corner to corner.
+- Edges > Outside edges now works properly on a tube: it is instant and no longer closes up the hole.
+- In existing designs, a tube that was resized keeps its outer size but its wall returns to the thickness shown in the menu, and a bevelled tube becomes rounded.
+- Touch screens: drag one finger on empty space to orbit, two fingers to pan and pinch to zoom, press and hold a shape for its menu, press and hold empty space then drag to select with a box. Small windows and screens get a layout that fits.
+- Experimental Android app, built from the same editor (see the README). This release has no APK to download yet; it can be built from source with `npm run package:android`.
