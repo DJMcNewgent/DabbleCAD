@@ -54,7 +54,7 @@ without exporting and re-importing between apps. DabbleCAD runs locally, your de
 stay on your computer, and it needs no account and no internet connection.
 
 **[Download the latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest)**
-for Windows or Mac. It is free, and there is nothing to sign up for.
+for Windows, Mac, Linux or Android. It is free, and there is nothing to sign up for.
 See [first launch](#first-launch) for the one-time security prompt.
 
 [All releases](https://github.com/DJMcNewgent/DabbleCAD/releases) ·
