@@ -26,7 +26,7 @@ without exporting and re-importing between apps. DabbleCAD runs locally, your de
 stay on your computer, and it needs no account and no internet connection.
 
 **[Download the latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest)**
-for Windows or Mac. It is free, and there is nothing to sign up for.
+for Windows, Mac, Linux or Android. It is free, and there is nothing to sign up for.
 See [first launch](#first-launch) for the one-time security prompt.
 
 [All releases](https://github.com/DJMcNewgent/DabbleCAD/releases) ·
@@ -38,15 +38,29 @@ See [first launch](#first-launch) for the one-time security prompt.
 
 ## What's new
 
+Since version 1.5.0:
+
 - **Android app (experimental):** the same editor on a tablet or phone. Get the `.apk` from the
   [latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest); see
   [Touch screens and Android](#touch-screens-and-android).
 - **Touch gestures:** one finger orbits, two fingers pan and zoom, press and hold opens the menu
   or starts a selection box. Small windows and screens get a layout that fits.
-- **Tube:** starts shorter so you can see through it, with Diameter, Height, Wall Thickness,
-  Sides, Bevel and Segments in true millimetres. Rounding its edges is instant and keeps the hole open.
-- **Height handle:** the height shows as a dashed line through the middle of a shape, and the
-  handle moves to the underside when you look from below.
+- **Exact sizes in the Shape panel:** Length, Width and Height for boxes, cylinders and polygons;
+  Diameter and Height for the tube. Radius, bevel, wall thickness and rounded edges stay the same
+  size in millimetres when a shape is resized.
+- **Smoother curves:** bevel and edge Segments go up to 120, with an Auto option that picks just
+  enough for a smooth print.
+- **Tube:** starts shorter so you can see through it, and rounding its edges is instant and keeps
+  the hole open.
+- **Placing shapes:** a new shape lands on the face under the pointer, which lights up green
+  (hold Ctrl for the workplane). Align can now line shapes up to one shape that stays put.
+- **Handles:** a dashed height line through the middle of the shape, a height handle that moves
+  to the underside when you look from below, and a box to type a rotation angle.
+- **New shape:** Diamond Prism, in More Shapes.
+- **Starts on more computers:** falls back to software rendering without a usable graphics card,
+  and follows the system's light or dark setting.
+- **Installers:** Windows builds are code-signed. The Linux AppImage no longer needs libfuse2
+  and can be updated with AppImageUpdate.
 
 Every version is listed under [Releases](https://github.com/DJMcNewgent/DabbleCAD/releases).
 
