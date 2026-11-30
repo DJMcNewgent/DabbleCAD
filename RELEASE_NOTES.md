@@ -1,4 +1,2 @@
-- Box, Rounded Box, Cylinder, Rounded Cylinder, Polygon and Diamond Prism have Length, Width and Height in the Shape panel.
-- Their radius and bevel now stay the same size in millimetres when the shape is resized, so a 100 x 100 x 20 mm box with a 10 mm radius has 10 mm rounded edges.
-- Edges rounding works the same way: a 3 mm round stays 3 mm on a stretched shape. Outside edges now go up to 25 mm.
-- Bevel and edge segments go up to 120 again. Auto still picks just enough for a smooth print.
+- The height is now shown as a dashed line straight up through the middle of the shape.
+- Look at a shape from below the workplane and its height handle and lift arrow move to the underside, with the arrow pointing down. Drag the handle to make the shape deeper below the plate without changing its top.

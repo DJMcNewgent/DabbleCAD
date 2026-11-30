@@ -128,16 +128,15 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-edge { width: 8px; height: 8px; background: #20242c; border: 1.5px solid #fff; border-radius: 2px; cursor: ew-resize; }
 .gz-lift { width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 17px solid #20242c; cursor: ns-resize; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
 .gz-lift:hover { border-bottom-color: #ff5252; }
+.gz-lift.gz-lift-down { border-bottom: 0; border-top: 17px solid #20242c; }
+.gz-lift.gz-lift-down:hover { border-top-color: #ff5252; }
 .gz-rot { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: rgba(24, 28, 36, 0.82); border: 1px solid rgba(255,255,255,.55); cursor: grab; }
 .gz-rot:hover { background: var(--select); color: #06202b; }
 .gz-rot-x { color: #ff8a80; } .gz-rot-y { color: #b9f6ca; } .gz-rot-z { color: #82b1ff; }
 .gz-label { padding: 2px 6px; min-width: 26px; text-align: center; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: #ffffff; color: #1b2330; border: 1px solid #9aa7b8; cursor: text; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .gz-label:hover { border-color: var(--select); }
 .gz-label.editing { padding: 0; }
-.gz-hbar { height: 2px; margin-top: -1px; background: var(--select); transform-origin: 0 50%; pointer-events: none !important; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-.gz-hbar::before, .gz-hbar::after { content: ''; position: absolute; top: -5px; width: 2px; height: 12px; background: var(--select); }
-.gz-hbar::before { left: 0; }
-.gz-hbar::after { right: 0; }
+.gz-hbar { height: 2px; margin-top: -1px; background: repeating-linear-gradient(90deg, var(--select) 0 7px, transparent 7px 12px); transform-origin: 0 50%; pointer-events: none !important; filter: drop-shadow(0 0 1px rgba(0,0,0,.7)); }
 .gz-rotbox { display: flex; align-items: center; gap: 3px; padding: 2px 7px 2px 2px; border-color: var(--select); border-width: 1.5px; cursor: default; }
 .gz-rotbox .gz-input { width: 70px; }
 .gz-label-z { border-color: var(--select); border-width: 1.5px; }

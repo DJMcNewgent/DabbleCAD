@@ -100,11 +100,13 @@ export class Gizmo {
       add(ey, (b, c) => [c.x, i ? b.max.y : b.min.y, b.min.z]);
       ey.addEventListener('pointerdown', (e) => this._scaleDrag(e, { y: i }));
     }
+    // seen from below the shape, the height handle and lift arrow move to its bottom
+    const zEnd = (b) => (this.below ? b.min.z : b.max.z);
     const top = this._handle('gz-corner gz-top', 'Drag to change height');
-    add(top, (b, c) => [c.x, c.y, b.max.z]);
-    top.addEventListener('pointerdown', (e) => this._scaleDrag(e, { z: 1 }));
+    add(top, (b, c) => [c.x, c.y, zEnd(b)]);
+    top.addEventListener('pointerdown', (e) => this._scaleDrag(e, { z: this.below ? 0 : 1 }));
     const lift = this._handle('gz-lift', 'Drag to raise or lower');
-    add(lift, (b, c) => [c.x, c.y, b.max.z], { dy: -30 });
+    this.liftItem = add(lift, (b, c) => [c.x, c.y, zEnd(b)], { dy: -30 });
     lift.addEventListener('pointerdown', (e) => this._liftDrag(e));
     lift.addEventListener('pointerenter', () => { this.hoverLift = true; this.layout(); });
     lift.addEventListener('pointerleave', () => { this.hoverLift = false; this.layout(); });
@@ -120,7 +122,7 @@ export class Gizmo {
     rot('x', (b, c, o) => [c.x, b.max.y + o * 1.5, b.max.z], 'Rotate around X (Shift: 45° steps)');
     rot('y', (b, c, o) => [b.min.x - o * 1.5, c.y, b.max.z], 'Rotate around Y (Shift: 45° steps)');
 
-    // height bar: a dimension line up the vertical edge nearest the left of the screen
+    // height line: dashed, straight up through the middle of the shape
     this.hbar = h('div', { class: 'gz-hbar' });
     this.hbar.style.display = 'none';
     this.layer.append(this.hbar);
@@ -135,11 +137,12 @@ export class Gizmo {
       el.addEventListener('pointerdown', (e) => e.stopPropagation());
       el.addEventListener('click', () => this._editLabel(key));
       this.labels[key] = it;
+      return it;
     };
     label('x', (b, c, o) => [c.x, b.min.y - o * 0.75, b.min.z], { group: 'dims' });
     label('y', (b, c, o) => [b.max.x + o * 0.75, c.y, b.min.z], { group: 'dims' });
     label('z', (b, c) => [b.min.x, b.min.y, c.z], { group: 'dims', dx: -30 });
-    label('e', (b, c) => [c.x, c.y, b.max.z], { group: 'elev', dx: 44, dy: -30 });
+    this.elevItem = label('e', (b, c) => [c.x, c.y, zEnd(b)], { group: 'elev', dx: 44, dy: -30 });
     label('rx', (b, c) => [b.min.x, b.min.y, b.min.z], { group: 'ruler', dx: -4, dy: 22 });
     label('ry', (b, c) => [b.min.x, b.min.y, b.min.z], { group: 'ruler', dx: -44, dy: 2 });
     this.angleLabel = h('div', { class: 'gz-label gz-angle' });
@@ -226,6 +229,14 @@ export class Gizmo {
       ruler: !!b && !!ed.ruler,
     };
     if (this.dragKind === 'rotate') { show.dims = false; show.elev = false; }
+    if (b && !this.dragging) {
+      const cam = vp.camera.getWorldPosition(new THREE.Vector3()).applyMatrix4(ed.frameInv);
+      this.below = cam.z < Math.min(0, b.min.z);
+    }
+    if (this.liftItem) {
+      this.liftItem.dy = this.elevItem.dy = this.below ? 30 : -30;
+      this.liftItem.el.classList.toggle('gz-lift-down', !!this.below);
+    }
     const p = {};
     if (b) {
       const c = b.getCenter(new THREE.Vector3());
@@ -282,32 +293,24 @@ export class Gizmo {
     }
   }
 
-  /** Draw the height bar beside the leftmost vertical edge and centre the height label on it. */
+  /** Draw a dashed height line up through the middle of the shape, with the height beside it. */
   _layoutHeightBar(b, on) {
     const bar = this.hbar;
     const hide = () => { bar.style.display = 'none'; };
     if (!on || b.max.z - b.min.z < 1e-6) return hide();
     const ed = this.editor, vp = this.viewport;
-    const v = new THREE.Vector3(), lo = {}, hi = {};
-    let best = null;
-    for (const [x, y] of [[b.min.x, b.min.y], [b.max.x, b.min.y], [b.min.x, b.max.y], [b.max.x, b.max.y]]) {
-      vp.project(v.set(x, y, b.min.z).applyMatrix4(ed.frame), lo);
-      if (lo.behind) continue;
-      if (!best || lo.x < best.sx) best = { sx: lo.x, sy: lo.y, x, y };
-    }
-    if (!best) return hide();
-    vp.project(v.set(best.x, best.y, b.max.z).applyMatrix4(ed.frame), hi);
-    if (hi.behind) return hide();
-    const off = 26;
-    const x0 = best.sx - off, y0 = best.sy, x1 = hi.x - off, y1 = hi.y;
-    const len = Math.hypot(x1 - x0, y1 - y0);
-    // looking straight down the edge there is no bar to draw; the label keeps its default spot
+    const c = b.getCenter(new THREE.Vector3()), v = new THREE.Vector3(), lo = {}, hi = {};
+    vp.project(v.set(c.x, c.y, b.min.z).applyMatrix4(ed.frame), lo);
+    vp.project(v.set(c.x, c.y, b.max.z).applyMatrix4(ed.frame), hi);
+    if (lo.behind || hi.behind) return hide();
+    const len = Math.hypot(hi.x - lo.x, hi.y - lo.y);
+    // looking straight down the line there is nothing to draw; the label keeps its default spot
     if (len < 14) return hide();
     bar.style.display = '';
     bar.style.width = Math.round(len) + 'px';
-    bar.style.transform = `translate(${Math.round(x0)}px, ${Math.round(y0)}px) rotate(${Math.atan2(y1 - y0, x1 - x0)}rad)`;
+    bar.style.transform = `translate(${Math.round(lo.x)}px, ${Math.round(lo.y)}px) rotate(${Math.atan2(hi.y - lo.y, hi.x - lo.x)}rad)`;
     const z = this.labels.z.el;
-    z.style.transform = `translate(${Math.round((x0 + x1) / 2 - 8)}px, ${Math.round((y0 + y1) / 2)}px) translate(-100%, -50%)`;
+    z.style.transform = `translate(${Math.round((lo.x + hi.x) / 2 + 10)}px, ${Math.round((lo.y + hi.y) / 2)}px) translate(0, -50%)`;
   }
 
   // ---------------------------------------------------------------- drags
@@ -368,9 +371,9 @@ export class Gizmo {
       const alt = ev.altKey;
       let sx = 1, sy = 1, sz = 1;
       if (which.z != null) {
-        const p = this._verticalHit(ev, new THREE.Vector3(c0.x, c0.y, b0.max.z));
+        const p = this._verticalHit(ev, new THREE.Vector3(c0.x, c0.y, which.z ? b0.max.z : b0.min.z));
         if (!p) return;
-        const hNew = alt ? 2 * snapSize(Math.abs(p.z - c0.z)) : snapSize(p.z - b0.min.z);
+        const hNew = alt ? 2 * snapSize(Math.abs(p.z - c0.z)) : snapSize(which.z ? p.z - b0.min.z : b0.max.z - p.z);
         if (size0.z > 1e-9) sz = hNew / size0.z;
       } else {
         const p = ed.planePoint(ev, b0.min.z);
@@ -394,7 +397,7 @@ export class Gizmo {
       const pivot = new THREE.Vector3(
         alt ? c0.x : which.x === 1 ? b0.min.x : which.x === 0 ? b0.max.x : c0.x,
         alt ? c0.y : which.y === 1 ? b0.min.y : which.y === 0 ? b0.max.y : c0.y,
-        alt && which.z != null ? c0.z : b0.min.z);
+        alt && which.z != null ? c0.z : which.z === 0 ? b0.max.z : b0.min.z);
       if (which.x == null && !alt) pivot.x = ev.shiftKey ? c0.x : pivot.x;
       if (which.y == null && !alt) pivot.y = ev.shiftKey ? c0.y : pivot.y;
       ed.applyLocal(nodes, start, about(pivot, S(sx, sy, sz)));

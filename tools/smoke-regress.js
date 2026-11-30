@@ -70,6 +70,25 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
     check('drop-on-top-face', top && near(ed.bounds([top]).min.z, bb.max.z, 0.05), top && ed.bounds([top]).min.z);
     ed.select([base.id]); app.gizmo.layout();
     check('height-bar-shown', app.gizmo.hbar.style.display !== 'none' && parseFloat(app.gizmo.hbar.style.width) > 14, [app.gizmo.hbar.style.display, app.gizmo.hbar.style.width]);
+    // seen from below, the height handle sits on the underside and drags it down past the plate
+    {
+      const gz = app.gizmo, vp = app.viewport;
+      ed.select([base.id]); gz.refresh();
+      const cam = vp.camera, saved = cam.position.clone();
+      cam.position.z = -Math.abs(saved.z) - 50; cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true); gz.layout();
+      const below = gz.below && gz.liftItem.el.classList.contains('gz-lift-down');
+      const b0 = ed.bounds([base]), m0 = base.matrix.slice();
+      const handle = document.querySelector('.gz-top'), r = handle.getBoundingClientRect();
+      const o = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, bubbles: true, button: 0, pointerId: 1 };
+      handle.dispatchEvent(new PointerEvent('pointerdown', o));
+      handle.dispatchEvent(new PointerEvent('pointermove', { ...o, clientY: o.clientY + 60 }));
+      handle.dispatchEvent(new PointerEvent('pointerup', { ...o, clientY: o.clientY + 60 }));
+      const b1 = ed.bounds([base]);
+      check('height-from-below', below && near(b1.max.z, b0.max.z, 1e-3) && b1.min.z < b0.min.z - 1, [below, b0.min.z, b0.max.z, b1.min.z, b1.max.z]);
+      base.matrix = m0; ed.sync();
+      cam.position.copy(saved); cam.lookAt(0, 0, 0); cam.updateMatrixWorld(true); gz.layout();
+      check('height-from-above', !gz.below, gz.below);
+    }
     // clicking a rotate handle leaves an angle box; a typed angle (hundredths) applies after a pause
     {
       const gz = app.gizmo, h = document.querySelector('.gz-rot-z');
