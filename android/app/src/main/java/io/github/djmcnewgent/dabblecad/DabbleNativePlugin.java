@@ -33,8 +33,14 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "DabbleNative")
 public class DabbleNativePlugin extends Plugin {
 
-    /** The bytes of the export that is waiting for the user to choose where to save it. */
-    private byte[] pendingSave;
+    /**
+     * The export that is waiting for the user to choose where to save it. It is kept in a file,
+     * never in a plugin call: Capacitor stores the options of the call that opened another screen
+     * in the activity's saved state, and Android stops an app whose saved state is over about 1 MB.
+     */
+    private File stagedFile() {
+        return new File(getContext().getCacheDir(), "export.tmp");
+    }
 
     @Override
     public void load() {
@@ -117,19 +123,31 @@ public class DabbleNativePlugin extends Plugin {
         }
     }
 
-    /** Ask where to save a file ({ name, data: base64 }); resolves to { name }, or {} when dismissed. */
+    /** Add a piece ({ data: base64, first }) to the file that saveFile will save; "first" starts it afresh. */
     @PluginMethod
-    public void saveFile(PluginCall call) {
-        String name = call.getString("name", "design");
+    public void stageFile(PluginCall call) {
         String data = call.getString("data");
         if (data == null) {
             call.reject("No data given");
             return;
         }
-        try {
-            pendingSave = Base64.decode(data, Base64.DEFAULT);
+        boolean first = Boolean.TRUE.equals(call.getBoolean("first", false));
+        try (FileOutputStream out = new FileOutputStream(stagedFile(), !first)) {
+            out.write(Base64.decode(data, Base64.DEFAULT));
+            call.resolve();
         } catch (IllegalArgumentException e) {
             call.reject("The file data is not valid", e);
+        } catch (IOException e) {
+            call.reject("Could not prepare the file: " + e.getMessage(), e);
+        }
+    }
+
+    /** Ask where to save the staged file ({ name }); resolves to { name }, or {} when dismissed. */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String name = call.getString("name", "design");
+        if (!stagedFile().isFile()) {
+            call.reject("There is nothing to save");
             return;
         }
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -142,27 +160,27 @@ public class DabbleNativePlugin extends Plugin {
     @ActivityCallback
     private void saveFileResult(PluginCall call, ActivityResult result) {
         if (call == null) return;
-        final byte[] bytes = pendingSave;
-        pendingSave = null;
+        final File staged = stagedFile();
         Intent intent = result.getData();
         final Uri uri = intent == null ? null : intent.getData();
         if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            staged.delete();
             call.resolve(new JSObject());
             return;
         }
-        if (bytes == null) {
-            call.reject("The app was restarted while the file was being saved. Please export again.");
-            return;
-        }
         bridge.execute(() -> {
-            try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+            try (InputStream in = new FileInputStream(staged); OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
                 if (out == null) throw new IOException("Could not open the chosen file");
-                out.write(bytes);
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 JSObject ret = new JSObject();
                 ret.put("name", displayName(uri));
                 call.resolve(ret);
             } catch (IOException | SecurityException e) {
                 call.reject("Could not save the file: " + e.getMessage(), e);
+            } finally {
+                staged.delete();
             }
         });
     }

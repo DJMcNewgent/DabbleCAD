@@ -1,6 +1,3 @@
-- The Tube in Basic Shapes starts shorter (20 mm across, 6 mm tall), so you can see through the middle.
-- The tube's Shape menu now reads Diameter, Height, Wall Thickness, Sides, Bevel, Segments. The wall and bevel stay the same size in millimetres when the tube is resized, and the bevel is a round with its own Segments (set it to 1 for a flat chamfer). The diameter is measured corner to corner.
-- Edges > Outside edges now works properly on a tube: it is instant and no longer closes up the hole.
-- In existing designs, a tube that was resized keeps its outer size but its wall returns to the thickness shown in the menu, and a bevelled tube becomes rounded.
-- Touch screens: drag one finger on empty space to orbit, two fingers to pan and pinch to zoom, press and hold a shape for its menu, press and hold empty space then drag to select with a box. Small windows and screens get a layout that fits.
-- Experimental Android app, built from the same editor (see the README). Download `DabbleCAD-1.5.13-android.apk` below and open it on the device to install; Android will ask you to allow installing apps from this source.
+- Android: saving a file no longer shuts the app down. Any export larger than about 1 MB (a model, G-code, a picture or a .zip) closed the app as soon as the "save as" screen opened.
+- Phones held upright: the top bar, the workspace tabs and the toolbars can be slid sideways, so the buttons at the right-hand end (Download, settings and the rest) can be reached. In Laser and CNC the drawing gets the full width of the screen, with the settings panel underneath it.
+- Download `DabbleCAD-1.5.14-android.apk` below and open it on the device to update the Android app.

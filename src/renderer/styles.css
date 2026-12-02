@@ -690,3 +690,19 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .toolbar { height: 50px; }
   .toolbar .btn { height: 40px; min-width: 42px; }
 }
+
+/* phones held upright: every bar can be slid sideways so nothing is out of reach, the
+   workspace tabs fit, and the drawing gets the full width with its panel underneath */
+@media (max-width: 640px) {
+  .topbar, .workspace-bar, .toolbar, .laser-toolbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .topbar::-webkit-scrollbar, .workspace-bar::-webkit-scrollbar, .toolbar::-webkit-scrollbar { display: none; }
+  .topbar { gap: 4px; padding: 0 6px; }
+  .topbar > .sep { display: none; }
+  .design-name { flex: 0 0 96px; }
+  .workspace-bar { padding: 0 4px; gap: 0; }
+  .ws-tab { padding: 0 8px; }
+  .ws-tab .btn-label { font-size: 12px; }
+  .laser-main { display: grid; grid-template-columns: 46px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 44%; }
+  .cnc-toolbar > .cnc-mode, .cnc-toolbar > .cnc-mode .btn { flex: none; }
+  .laser-main > .laser-side { grid-column: 1 / -1; width: auto; min-height: 0; border-left: 0; border-top: 1px solid var(--border); }
+}

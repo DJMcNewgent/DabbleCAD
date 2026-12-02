@@ -107,10 +107,13 @@ const browser = {
 // ---------------------------------------------------------------- Android
 const plugin = (method, options = {}) => cap.nativePromise('DabbleNative', method, options);
 
-function toBase64(data) {
-  const bytes = typeof data === 'string' ? new TextEncoder().encode(data)
+function toBytes(data) {
+  return typeof data === 'string' ? new TextEncoder().encode(data)
     : data instanceof ArrayBuffer ? new Uint8Array(data)
       : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+}
+
+function toBase64(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
@@ -148,8 +151,13 @@ function androidPlatform() {
       return updateIndex((list) => list.filter((m) => m.id !== id));
     },
     // the system "save as" screen; resolves to the file name, or null when it is dismissed
+    // The file goes across in pieces first and the call that opens the screen carries only its
+    // name: Android stops an app that goes to the background holding more than about 1 MB in a call.
     saveDialog: async ({ defaultName = 'design', data }) => {
-      const res = await plugin('saveFile', { name: defaultName, data: toBase64(data) });
+      const bytes = toBytes(data);
+      const STEP = 384 * 1024; // a multiple of 3, so every piece is whole base64
+      for (let i = 0; i === 0 || i < bytes.length; i += STEP) await plugin('stageFile', { data: toBase64(bytes.subarray(i, i + STEP)), first: i === 0 });
+      const res = await plugin('saveFile', { name: defaultName });
       return res && res.name ? res.name : null;
     },
     openExternal: async (url) => { await plugin('openUrl', { url }); },
