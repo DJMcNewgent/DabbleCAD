@@ -238,6 +238,13 @@ jobs:
             `DabbleCAD-${version}-x86_64.AppImage`,
             `DabbleCAD-${version}-x86_64.AppImage.zsync`,
           ];
+          // the APK is uploaded with the folder it was built in (<version>/): bring it up beside the rest
+          for (const entry of fs.readdirSync('release-assets', { withFileTypes: true })) {
+            if (!entry.isDirectory()) continue;
+            const dir = path.join('release-assets', entry.name);
+            for (const file of fs.readdirSync(dir)) fs.renameSync(path.join(dir, file), path.join('release-assets', file));
+            fs.rmdirSync(dir);
+          }
           // the Android APK is only there when signing is set up and its build passed
           const apk = `DabbleCAD-${version}-android.apk`;
           if (fs.existsSync(path.join('release-assets', apk))) names.push(apk);
