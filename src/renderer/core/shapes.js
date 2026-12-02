@@ -682,6 +682,7 @@ export const CATEGORIES = [
 
 export const CATALOG = [
   C('box', 'box', 'Box', 'basic', '#3fa7a3'),
+  C('boxshell', 'boxshell', 'Box Shell', 'basic', '#26a69a', {}, { size: [20, 20, 10] }),
   C('cylinder', 'cylinder', 'Cylinder', 'basic', '#e07a5f'),
   C('box-hole', 'box', 'Box Hole', 'basic', '#b0bec5', {}, { hole: true }),
   C('cylinder-hole', 'cylinder', 'Cylinder Hole', 'basic', '#b0bec5', {}, { hole: true }),

@@ -1,3 +1,9 @@
-- Android: saving a file no longer shuts the app down. Any export larger than about 1 MB (a model, G-code, a picture or a .zip) closed the app as soon as the "save as" screen opened.
-- Phones held upright: the top bar, the workspace tabs and the toolbars can be slid sideways, so the buttons at the right-hand end (Download, settings and the rest) can be reached. In Laser and CNC the drawing gets the full width of the screen, with the settings panel underneath it.
-- Download `DabbleCAD-1.5.14-android.apk` below and open it on the device to update the Android app.
+- Rounding only the upright edges of a shape ("Sides only") no longer makes a tube's wall thicker or its hole smaller. On shapes with upright walls (tube, box, star, gear, text) only the outer corners are rounded or bevelled.
+- New shape in Basic Shapes: Box Shell, a box with just its walls (20 x 20 x 10 mm with 2 mm walls to start). It has a wall thickness, a corner radius and an optional bottom; the wall and corners keep their size in millimetres when it is resized.
+- Faint dashed lines join the corner handles of a selected shape.
+- A shape raised off the workplane shows a dashed line from the workplane up to its underside, with the height beside it.
+- The lift arrow is no longer hidden behind a rotate handle: it and the height handle are drawn in front, and the arrow sits a little further from the shape.
+- Touch screens: the shape list now scrolls with a finger. Tap a shape to pick it (it lights up), then tap the workplane or a face to place it. Dragging a shape out sideways still works.
+- Phones held sideways: the shape panel scrolls as a whole, so the shapes are no longer squeezed out of sight below the tools.
+- Your designs: right-click a design for its menu (Open, Duplicate, Rename, Delete). Right-clicking the name at the top of an open design selects it, ready to type a new one.
+- Download `DabbleCAD-1.5.15-android.apk` below and open it on the device to update the Android app.

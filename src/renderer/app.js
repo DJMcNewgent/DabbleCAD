@@ -65,7 +65,9 @@ export class App {
     const tb = (id, ic, title, onClick, label) => { const b = button({ icon: ic, title, onClick, label }); this.btn[id] = b; return b; };
     this.btn = {};
 
-    this.nameInput = h('input', { class: 'design-name', type: 'text', spellcheck: false, title: 'Design name' });
+    this.nameInput = h('input', { class: 'design-name', type: 'text', spellcheck: false, title: 'Design name: click or right-click to rename' });
+    // a right-click starts a rename: the whole name is selected, ready to type over
+    this.nameInput.addEventListener('contextmenu', (e) => { e.preventDefault(); this.nameInput.focus(); this.nameInput.select(); });
     this.nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') this.nameInput.blur(); });
     this.nameInput.addEventListener('change', () => {
       const name = this.nameInput.value.trim() || 'Untitled design';
@@ -707,7 +709,7 @@ export class App {
       workplane: 'Click a face to put the workplane on it (Shift flips it). Click empty space to reset.',
       ruler: 'Click the workplane to place the ruler.',
       note: 'Click a shape or the workplane to pin a note.',
-      place: 'Click on the workplane or on a shape\'s face to place the shape. Hold Ctrl to ignore shapes.',
+      place: 'Click or tap on the workplane or on a shape\'s face to place the shape. Hold Ctrl to ignore shapes.',
       align: ed.alignAnchor && ed.node(ed.alignAnchor)
         ? 'Aligning to the shape outlined in orange: it stays where it is and the others move to it. Click a dot to align; click that shape again to let everything move.'
         : ed.selection.size > 1 ? 'Click a dot to align. To line shapes up with one that stays put, click that shape first.' : 'Click a dot to align. Select two or more shapes to line them up with each other.',

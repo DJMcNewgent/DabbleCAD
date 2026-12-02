@@ -52,6 +52,25 @@ function roundedRect(api, k, w, d, r) {
 }
 
 export const GENERATOR_KINDS = {
+  boxshell: {
+    name: 'Box Shell',
+    // sized: built at its real size, so the wall and corners stay in millimetres when it is resized
+    sized: true,
+    params: [R('wall', 'Wall Thickness', 0.4, 50, 0.1, 2), R('radius', 'Corner Radius', 0, 50, 0.1, 0), R('floor', 'Bottom Thickness', 0, 50, 0.1, 0)],
+    build: (p, s = [1, 1, 1]) => {
+      const w = 20 * s[0], d = 20 * s[1], h = 20 * s[2];
+      return make((api, k) => {
+        const t = Math.max(0.1, Math.min(Number(p.wall) || 0, Math.min(w, d) / 2 - 0.05));
+        const r = Math.max(0, Math.min(Number(p.radius) || 0, Math.min(w, d) / 2 - 0.01));
+        const f = Math.max(0, Math.min(Number(p.floor) || 0, h - 0.05));
+        const outer = k(api.Manifold.extrude(roundedRect(api, k, w, d, r), h));
+        // open at both ends without a bottom; with one, the hole stops at its top face
+        const z0 = f > 0.001 ? f : -1;
+        const hole = k(k(api.Manifold.extrude(roundedRect(api, k, w - 2 * t, d - 2 * t, r - t), h + 1 - z0)).translate(0, 0, z0));
+        return outer.subtract(hole);
+      }, [w, d, h]);
+    },
+  },
   bolt: {
     name: 'Bolt',
     params: [R('diameter', 'Diameter (mm)', 3, 30, 0.5, 8), R('pitch', 'Thread pitch (mm)', 0.8, 5, 0.05, 1.5), R('length', 'Thread length (mm)', 4, 120, 1, 20), S('head', 'Head', ['hex', 'round', 'none'], 'hex')],

@@ -46,28 +46,28 @@ export class Dashboard {
     create.addEventListener('click', async () => { if (await this.app.newDesign()) this.hide(); });
     this.grid.append(create);
     for (const meta of list) {
-      const more = button({ icon: 'list', title: 'More', cls: 'btn-ghost', onClick: (e) => {
-        e.stopPropagation();
-        popupMenu([
-          { label: 'Open', icon: 'pencil', onClick: () => open() },
-          { label: 'Duplicate', icon: 'duplicate', onClick: async () => { await this.app.duplicateDesign(meta.id); this.refresh(); } },
-          { label: 'Rename', icon: 'pencil', onClick: async () => {
-            const name = await this.app.prompt('Rename design', 'Name', meta.name);
-            if (name) { await this.app.renameDesign(meta.id, name); this.refresh(); }
-          } },
-          'sep',
-          { label: 'Delete', icon: 'trash', onClick: async () => {
-            if (await confirmDialog('Delete design', `“${meta.name}” will be permanently deleted.`, 'Delete', true)) {
-              if (await this.app.deleteDesign(meta.id)) this.refresh();
-            }
-          } },
-        ], more);
-      } });
+      // one menu, from the button or from a right-click anywhere on the card
+      const menu = (at) => popupMenu([
+        { label: 'Open', icon: 'pencil', onClick: () => open() },
+        { label: 'Duplicate', icon: 'duplicate', onClick: async () => { await this.app.duplicateDesign(meta.id); this.refresh(); } },
+        { label: 'Rename', icon: 'pencil', onClick: async () => {
+          const name = await this.app.prompt('Rename design', 'Name', meta.name);
+          if (name) { await this.app.renameDesign(meta.id, name); this.refresh(); }
+        } },
+        'sep',
+        { label: 'Delete', icon: 'trash', onClick: async () => {
+          if (await confirmDialog('Delete design', `“${meta.name}” will be permanently deleted.`, 'Delete', true)) {
+            if (await this.app.deleteDesign(meta.id)) this.refresh();
+          }
+        } },
+      ], at);
+      const more = button({ icon: 'list', title: 'More', cls: 'btn-ghost', onClick: (e) => { e.stopPropagation(); menu(more); } });
       const open = async () => { if (await this.app.openDesign(meta.id)) this.hide(); };
       const card = h('div', { class: 'dash-card' + (meta.id === this.app.designId ? ' current' : '') },
         h('div', { class: 'dash-thumb', style: meta.thumb ? { backgroundImage: `url(${meta.thumb})` } : {} }),
         h('div', { class: 'dash-meta' }, h('div', {}, h('b', {}, meta.name || 'Untitled'), h('small', {}, `${ago(meta.modified)}${meta.shapes != null ? ' · ' + meta.shapes + ' shapes' : ''}`)), more));
       card.addEventListener('click', open);
+      card.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }); });
       this.grid.append(card);
     }
   }

@@ -137,6 +137,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-label:hover { border-color: var(--select); }
 .gz-label.editing { padding: 0; }
 .gz-hbar { height: 2px; margin-top: -1px; background: repeating-linear-gradient(90deg, var(--select) 0 7px, transparent 7px 12px); transform-origin: 0 50%; pointer-events: none !important; filter: drop-shadow(0 0 1px rgba(0,0,0,.7)); }
+.gz-ebar { background: repeating-linear-gradient(90deg, #ffb74d 0 5px, transparent 5px 10px); }
+/* the lift arrow and height handle stay in front of a rotate handle that lands on them */
+.gz-lift, .gz-top { z-index: 3; }
 .gz-rotbox { display: flex; align-items: center; gap: 3px; padding: 2px 7px 2px 2px; border-color: var(--select); border-width: 1.5px; cursor: default; }
 .gz-rotbox .gz-input { width: 70px; }
 .gz-label-z { border-color: var(--select); border-width: 1.5px; }
@@ -208,8 +211,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .side-search .input { width: 100%; padding-left: 28px; }
 .side-search .icon { position: absolute; left: 18px; top: 7px; color: var(--muted); }
 .shape-grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 10px 12px; align-content: start; }
-.shape-tile { position: relative; display: flex; flex-direction: column; align-items: center; border: 1px solid transparent; border-radius: 8px; background: var(--tile); cursor: grab; padding: 4px 2px 5px; touch-action: none; }
+.shape-tile { position: relative; display: flex; flex-direction: column; align-items: center; border: 1px solid transparent; border-radius: 8px; background: var(--tile); cursor: grab; padding: 4px 2px 5px; touch-action: pan-y; }
 .shape-tile:hover { border-color: var(--accent); }
+.shape-tile.armed { border-color: var(--accent); background: var(--accent-soft); }
 .shape-tile img, .shape-tile .thumb-ph { width: 72px; height: 72px; pointer-events: none; }
 .shape-tile span { font-size: 11px; text-align: center; line-height: 1.15; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
 .shape-tile:hover span { color: var(--text); }
@@ -677,6 +681,10 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 }
 @media (max-height: 520px) {
   .viewnav { flex-direction: row; align-items: flex-start; }
+  /* a phone on its side: the whole shape drawer scrolls, or the tools above it leave no room for the shapes */
+  .side-pane:not(.mesh-pane) { overflow-y: auto; }
+  .side-pane:not(.mesh-pane) > * { flex: none; }
+  .side-pane:not(.mesh-pane) .shape-grid { overflow: visible; }
   .inspector { max-height: calc(100% - 28px); }
 }
 /* fingers need a bigger target than a mouse pointer */

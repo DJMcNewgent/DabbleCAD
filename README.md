@@ -9,7 +9,7 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 30 November 2026 (version 1.5.13)
+## Update: 2 December 2026 (version 1.5.15)
 
 New since version 1.5.0:
 
@@ -24,12 +24,20 @@ New since version 1.5.0:
 - **Smoother curves:** bevel and edge Segments go up to 120, with an Auto option that picks just
   enough for a smooth print.
 - **Tube:** starts shorter so you can see through it, and rounding its edges is instant and keeps
-  the hole open.
+  the hole open. Rounding only the upright edges leaves the wall thickness exactly as set.
 - **Placing shapes:** a new shape lands on the face under the pointer, which lights up green
   (hold Ctrl for the workplane). Align can now line shapes up to one shape that stays put.
 - **Handles:** a dashed height line through the middle of the shape, a height handle that moves
-  to the underside when you look from below, and a box to type a rotation angle.
-- **New shape:** Diamond Prism, in More Shapes.
+  to the underside when you look from below, and a box to type a rotation angle. Faint dashed
+  lines join the corner handles, and a shape raised off the workplane shows a dashed line down
+  to it with its height.
+- **New shapes:** Box Shell in Basic Shapes (a box with just its walls, with a wall thickness
+  and corner radius that keep their size when it is resized, and an optional bottom), and
+  Diamond Prism in More Shapes.
+- **Touch screens:** the shape list scrolls with a finger. Tap a shape, then tap where it
+  should go; dragging it out sideways still works. On a phone held sideways the whole shape
+  panel scrolls, so the shapes can be reached.
+- **Your designs:** right-click a design for Open, Duplicate, Rename and Delete.
 - **Starts on more computers:** falls back to software rendering without a usable graphics card,
   and follows the system's light or dark setting.
 - **Installers:** Windows builds are code-signed. The Linux AppImage no longer needs libfuse2

@@ -270,6 +270,35 @@ function roundTop(api, s, k, r, bevel, segs) {
 }
 
 /**
+ * Round the upright outside edges of a shape with upright walls (a tube, a box, a star, text...)
+ * exactly: only the corners of its outline seen from above are cut away, so holes, wall
+ * thickness and every flat side stay as they were. Returns null for shapes that lean or
+ * taper (a pyramid, a wedge), which go the general way.
+ */
+function roundOutline(api, s, k, r, bevel, segs) {
+  const { CrossSection, Manifold } = api;
+  const bb = s.boundingBox(), height = bb.max[2] - bb.min[2];
+  const foot = k(s.project());
+  if (!(height > 0) || s.volume() < 0.8 * foot.area() * height) return null;
+  // the outline without its holes: counter-clockwise loops are the outsides
+  const area = (loop) => { let a = 0; for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) a += loop[j][0] * loop[i][1] - loop[i][0] * loop[j][1]; return a / 2; };
+  const outers = foot.toPolygons().filter((loop) => area(loop) > 0);
+  if (!outers.length) return null;
+  const outer = k(new CrossSection(outers, 'Positive'));
+  // shrink then grow: outside corners come back round, everything else comes back as it was.
+  // A bevel uses a flat-cornered grow, from further in so the flat is about as wide as the radius.
+  const d = bevel ? r * 1.7 : r, round = 4 * segsOf(segs, 4);
+  const opened = k(k(outer.offset(-d, 'Round', 2, round)).offset(d, bevel ? 'Square' : 'Round', 2, round));
+  // parts thinner than the round (fins, gear teeth) would vanish with it: keep those as they were
+  const lost = k(outer.subtract(opened)), t = 0.25 * d;
+  const thin = k(k(k(lost.offset(-t, 'Round', 2, 16)).offset(t * 1.05, 'Round', 2, 16)).intersect(lost));
+  const mask = thin.isEmpty() ? opened : k(opened.add(thin));
+  if (mask.isEmpty()) return null;
+  const prism = k(k(Manifold.extrude(mask, height + 2)).translate(0, 0, bb.min[2] - 1));
+  return s.intersect(prism);
+}
+
+/**
  * Round (or bevel) outside edges without changing the overall size. `edges` picks which:
  * 'all', 'upper' (everything but the bottom, so the part still sits flat), 'top',
  * 'bottom' or 'sides' (upright edges only). Up is the shape's own Z axis.
@@ -294,6 +323,7 @@ function roundEdges(base, radius, style, edges, segs) {
     const { Manifold } = api;
     if (edges === 'top') return k(roundTop(api, s, k, r, bevel, segs)).simplify(0.005);
     if (edges === 'bottom') return k(k(roundTop(api, k(s.mirror([0, 0, 1])), k, r, bevel, segs)).mirror([0, 0, 1])).simplify(0.005);
+    if (edges === 'sides') { const exact = roundOutline(api, s, k, r, bevel, segs); if (exact) return exact; }
     // the tool that is swept around the shrunken solid, and how much height it adds
     let tool, anchorZ = c[2], grow = 2 * r;
     const ball = bevel ? 4 : 4 * segsOf(segs, 2);

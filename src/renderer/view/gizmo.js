@@ -65,6 +65,16 @@ export class Gizmo {
     this.rulerLines.visible = false;
     this.rulerLines.raycast = () => {};
     viewport.helpers.add(this.rulerLines);
+    // faint dashed lines between the corner handles: the footprint of the selection
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
+    this.footprint = new THREE.LineSegments(fg, new THREE.LineDashedMaterial({ color: 0x29c5ff, depthTest: false, transparent: true, opacity: 0.6, dashSize: 1, gapSize: 1 }));
+    this.footprint.renderOrder = 8;
+    this.footprint.matrixAutoUpdate = false;
+    this.footprint.frustumCulled = false;
+    this.footprint.visible = false;
+    this.footprint.raycast = () => {};
+    viewport.helpers.add(this.footprint);
 
     this._build();
     editor.on('selection', () => this.refresh());
@@ -106,7 +116,7 @@ export class Gizmo {
     add(top, (b, c) => [c.x, c.y, zEnd(b)]);
     top.addEventListener('pointerdown', (e) => this._scaleDrag(e, { z: this.below ? 0 : 1 }));
     const lift = this._handle('gz-lift', 'Drag to raise or lower');
-    this.liftItem = add(lift, (b, c) => [c.x, c.y, zEnd(b)], { dy: -30 });
+    this.liftItem = add(lift, (b, c) => [c.x, c.y, zEnd(b)], { dy: -34 });
     lift.addEventListener('pointerdown', (e) => this._liftDrag(e));
     lift.addEventListener('pointerenter', () => { this.hoverLift = true; this.layout(); });
     lift.addEventListener('pointerleave', () => { this.hoverLift = false; this.layout(); });
@@ -125,7 +135,10 @@ export class Gizmo {
     // height line: dashed, straight up through the middle of the shape
     this.hbar = h('div', { class: 'gz-hbar' });
     this.hbar.style.display = 'none';
-    this.layer.append(this.hbar);
+    // and a second one from the workplane up to a shape that has been raised off it
+    this.ebar = h('div', { class: 'gz-hbar gz-ebar' });
+    this.ebar.style.display = 'none';
+    this.layer.append(this.hbar, this.ebar);
 
     // dimension labels
     this.labels = {};
@@ -234,7 +247,8 @@ export class Gizmo {
       this.below = cam.z < Math.min(0, b.min.z);
     }
     if (this.liftItem) {
-      this.liftItem.dy = this.elevItem.dy = this.below ? 30 : -30;
+      this.liftItem.dy = this.below ? 34 : -34;
+      this.elevItem.dy = this.below ? 30 : -30;
       this.liftItem.el.classList.toggle('gz-lift-down', !!this.below);
     }
     const p = {};
@@ -252,6 +266,8 @@ export class Gizmo {
         it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(p.y + (it.dy || 0))}px) translate(-50%, -50%)`;
       }
       this._layoutHeightBar(b, show.dims);
+      this._layoutElevBar(b, show.elev);
+      this._layoutFootprint(b, (show.edit || show.dims) && this.dragKind !== 'rotate', o);
       if (this.rotEdit) {
         const arr = this.rotPos[this.rotEdit.axis](b, c, o);
         v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
@@ -272,7 +288,8 @@ export class Gizmo {
       }
     } else {
       for (const it of this.items) it.el.style.display = 'none';
-      this.hbar.style.display = 'none';
+      this.hbar.style.display = this.ebar.style.display = 'none';
+      if (this.footprint.visible) { this.footprint.visible = false; }
       if (this.rotEdit) this._closeRotateBox(false);
     }
     // ruler origin button
@@ -311,6 +328,45 @@ export class Gizmo {
     bar.style.transform = `translate(${Math.round(lo.x)}px, ${Math.round(lo.y)}px) rotate(${Math.atan2(hi.y - lo.y, hi.x - lo.x)}rad)`;
     const z = this.labels.z.el;
     z.style.transform = `translate(${Math.round((lo.x + hi.x) / 2 + 10)}px, ${Math.round((lo.y + hi.y) / 2)}px) translate(0, -50%)`;
+  }
+
+  /** Dashed line from the workplane to the underside of a raised (or sunk) shape, with its height beside it. */
+  _layoutElevBar(b, on) {
+    const bar = this.ebar;
+    const hide = () => { bar.style.display = 'none'; };
+    if (!on || Math.abs(b.min.z) < 1e-6) return hide();
+    const ed = this.editor, vp = this.viewport;
+    const c = b.getCenter(new THREE.Vector3()), v = new THREE.Vector3(), lo = {}, hi = {};
+    vp.project(v.set(c.x, c.y, 0).applyMatrix4(ed.frame), lo);
+    vp.project(v.set(c.x, c.y, b.min.z).applyMatrix4(ed.frame), hi);
+    if (lo.behind || hi.behind) return hide();
+    const len = Math.hypot(hi.x - lo.x, hi.y - lo.y);
+    if (len < 14) return hide();
+    bar.style.display = '';
+    bar.style.width = Math.round(len) + 'px';
+    bar.style.transform = `translate(${Math.round(lo.x)}px, ${Math.round(lo.y)}px) rotate(${Math.atan2(hi.y - lo.y, hi.x - lo.x)}rad)`;
+    // the height above the workplane sits beside its line (not while it is being dragged by the arrow)
+    if (this.dragKind !== 'lift' && !this.hoverLift) {
+      this.labels.e.el.style.transform = `translate(${Math.round((lo.x + hi.x) / 2 + 10)}px, ${Math.round((lo.y + hi.y) / 2)}px) translate(0, -50%)`;
+    }
+  }
+
+  /** Faint dashed lines between the four corner handles, so length and width are easy to read. */
+  _layoutFootprint(b, on, o) {
+    const line = this.footprint;
+    if (!on) { line.visible = false; return; }
+    const z = b.min.z, x0 = b.min.x, x1 = b.max.x, y0 = b.min.y, y1 = b.max.y;
+    const pos = line.geometry.attributes.position;
+    // each side runs the same way round, so the dashes do not jump at a corner
+    pos.array.set([x0, y0, z, x1, y0, z, x1, y0, z, x1, y1, z, x1, y1, z, x0, y1, z, x0, y1, z, x0, y0, z]);
+    pos.needsUpdate = true;
+    line.computeLineDistances();
+    // dashes keep their size on screen: o is 30 pixels at the shape
+    line.material.dashSize = o * 0.14;
+    line.material.gapSize = o * 0.11;
+    line.matrix.copy(this.editor.frame);
+    line.updateMatrixWorld(true);
+    line.visible = true;
   }
 
   // ---------------------------------------------------------------- drags

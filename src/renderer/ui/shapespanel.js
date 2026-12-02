@@ -58,7 +58,11 @@ export class ShapesPanel {
       h('div', { class: 'side-foot' },
         button({ label: 'Import', icon: 'import', cls: 'btn-outline', title: 'Import STL, OBJ, GLB, 3MF, SVG or an image', onClick: () => app.importDialog() }),
         button({ label: 'Save shape', icon: 'star', cls: 'btn-outline', title: 'Save the selection to Your Creations', onClick: () => this.saveCreation() })));
-    editor.on('tool', () => { for (const [id, b] of Object.entries(this.tools)) b.classList.toggle('active', editor.tool === id); });
+    editor.on('tool', () => {
+      for (const [id, b] of Object.entries(this.tools)) b.classList.toggle('active', editor.tool === id);
+      // the shape that was picked stays lit until it has been placed
+      if (editor.tool !== 'place' && this.armed) { this.armed.classList.remove('armed'); this.armed = null; }
+    });
     this.render();
   }
 
@@ -114,21 +118,30 @@ export class ShapesPanel {
       if (entry.special === 'scribble' || entry.special === 'sketch') {
         const upOnce = () => { window.removeEventListener('pointerup', upOnce); if (entry.special === 'sketch') this.app.openSketch(null); else this.app.openScribble(null); };
         window.addEventListener('pointerup', upOnce);
+        // a finger that scrolls the list is taken over by the list: that was not a tap
+        window.addEventListener('pointercancel', () => window.removeEventListener('pointerup', upOnce), { once: true });
         return;
       }
-      const sx = e.clientX, sy = e.clientY;
+      const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch';
       const move = (ev) => {
-        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+        const dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (Math.hypot(dx, dy) < 6) return;
         stop();
+        // a finger moving up or down scrolls the list; sideways it drags the shape out
+        if (touch && Math.abs(dy) > Math.abs(dx)) return;
         this.editor.beginPlace(nodeFromCatalog(entry), { drag: true });
       };
+      // a click or a tap picks the shape; the next click or tap in the view places it
       const up = () => {
         stop();
         this.editor.beginPlace(nodeFromCatalog(entry), { drag: false });
+        this.armed = tile;
+        tile.classList.add('armed');
       };
-      const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+      const stop = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', stop); };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', stop);
     });
     return tile;
   }
