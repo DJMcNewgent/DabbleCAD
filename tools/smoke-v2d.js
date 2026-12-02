@@ -106,8 +106,24 @@ await wait(400);
 {
   const ni = app.nameInput, ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
   ni.dispatchEvent(ev);
-  check('name-right-click-selects', ev.defaultPrevented && document.activeElement === ni && ni.selectionEnd - ni.selectionStart === ni.value.length);
+  check('name-right-click-selects', !ev.defaultPrevented && document.activeElement === ni && ni.selectionEnd - ni.selectionStart === ni.value.length);
+  // a second right-click while editing keeps the part that is selected
+  ni.setSelectionRange(0, 3);
+  ni.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  check('name-right-click-keeps-selection', ni.selectionStart === 0 && ni.selectionEnd === 3);
   ni.blur();
+  // a real right-click on the name opens the text menu, with Copy, Cut and Delete ready
+  {
+    const r = ni.getBoundingClientRect();
+    const menu = await window.dabbleNative.smokeRightClick(r.left + r.width / 2, r.top + r.height / 2);
+    check('name-right-click-menu', Array.isArray(menu) && ['cut', 'copy', 'delete', 'selectAll'].every((k) => menu.includes(k)) && menu.some((k) => k.startsWith('paste')), JSON.stringify(menu));
+    ni.blur();
+    // nothing to offer on the empty toolbar
+    const bar = document.querySelector('.topbar') || ni.parentElement;
+    const b = bar.getBoundingClientRect();
+    const none = await window.dabbleNative.smokeRightClick(b.right - 4, b.bottom - 2);
+    check('no-menu-off-text', Array.isArray(none) ? none.length === 0 : none === null, JSON.stringify(none));
+  }
   add('box');
   await app.flushSave(true);
   await app.dashboard.show(); await wait(300);

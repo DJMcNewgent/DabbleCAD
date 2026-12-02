@@ -1,2 +1,3 @@
-- Align and Mirror now switch off when you click anywhere else: the empty workplane, or a shape that is not part of the selection. Clicking one of the selected shapes, or one of the tool's own handles, keeps the tool on, and Shift-click still adds or removes shapes. On a touch screen a tap on empty space ends the tool; dragging there still turns the view.
-- Download `DabbleCAD-1.5.16-android.apk` below and open it on the device to update the Android app.
+- Right-clicking a text box now opens the usual menu: Undo, Redo, Cut, Copy, Paste, Delete and Select all. This covers the design name at the top and every other box you can type in. Selected text that cannot be edited gets a Copy menu.
+- Right-clicking the design name still selects the whole name ready to type over; a second right-click while you are editing keeps whatever part you have selected.
+- Download `DabbleCAD-1.5.17-android.apk` below and open it on the device to update the Android app.

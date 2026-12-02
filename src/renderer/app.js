@@ -66,8 +66,21 @@ export class App {
     this.btn = {};
 
     this.nameInput = h('input', { class: 'design-name', type: 'text', spellcheck: false, title: 'Design name: click or right-click to rename' });
-    // a right-click starts a rename: the whole name is selected, ready to type over
-    this.nameInput.addEventListener('contextmenu', (e) => { e.preventDefault(); this.nameInput.focus(); this.nameInput.select(); });
+    // a right-click starts a rename: the whole name is selected, ready to type over, and the
+    // Cut / Copy / Paste menu opens. A right-click while already editing leaves the selection alone.
+    this.nameInput.addEventListener('contextmenu', () => {
+      if (document.activeElement === this.nameInput && this._nameMenuArmed) return;
+      this._nameMenuArmed = true;
+      this.nameInput.focus(); this.nameInput.select();
+    });
+    this.nameInput.addEventListener('blur', () => { this._nameMenuArmed = false; });
+    // the selection has to be there before the button comes up, or the menu opens with Cut and Copy greyed out
+    this.nameInput.addEventListener('mousedown', (e) => {
+      if (e.button !== 2 || document.activeElement === this.nameInput) return;
+      e.preventDefault();
+      this._nameMenuArmed = true;
+      this.nameInput.focus(); this.nameInput.select();
+    });
     this.nameInput.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') this.nameInput.blur(); });
     this.nameInput.addEventListener('change', () => {
       const name = this.nameInput.value.trim() || 'Untitled design';

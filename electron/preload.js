@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('dabbleNative', {
   closeHold: () => ipcRenderer.send('app:close-hold'),
   closeCancel: () => ipcRenderer.send('app:close-cancel'),
   smokeShot: call('smoke:shot'),
+  smokeRightClick: call('smoke:right-click'),
   onSerialPorts: (fn) => ipcRenderer.on('serial:ports', (_e, ports) => fn(ports)),
   chooseSerialPort: (id) => ipcRenderer.send('serial:choose', id),
   tcpConnect: call('tcp:connect'),

@@ -200,6 +200,15 @@ function createWindow() {
     win.webContents.send('serial:ports', portList.map((p) => ({ id: p.portId, name: p.portName, label: p.displayName || p.portName, vendorId: p.vendorId, productId: p.productId })));
   });
 
+  // Right-click in a text box: the usual Cut / Copy / Paste menu. (The app has no menu bar, so
+  // nothing else offers these by mouse.) Text that is only selected, not editable, gets Copy.
+  win.webContents.on('context-menu', (_event, params) => {
+    const template = textMenu(params);
+    lastTextMenu = template.filter((i) => i.role).map((i) => i.role + (i.enabled === false ? ':off' : ''));
+    if (!template.length || SMOKE) return;
+    Menu.buildFromTemplate(template).popup({ window: win });
+  });
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -230,6 +239,27 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 
   if (SMOKE) runSmoke();
+}
+
+/** The menu for a right-click at `params` (Electron's context-menu details): empty when there is nothing to offer. */
+let lastTextMenu = null;
+function textMenu(params) {
+  const f = params.editFlags || {};
+  if (params.isEditable) {
+    return [
+      { role: 'undo', enabled: !!f.canUndo },
+      { role: 'redo', enabled: !!f.canRedo },
+      { type: 'separator' },
+      { role: 'cut', enabled: !!f.canCut },
+      { role: 'copy', enabled: !!f.canCopy },
+      { role: 'paste', enabled: !!f.canPaste },
+      { role: 'delete', enabled: !!f.canDelete },
+      { type: 'separator' },
+      { role: 'selectAll', enabled: !!f.canSelectAll },
+    ];
+  }
+  if (params.selectionText && params.selectionText.trim()) return [{ role: 'copy' }];
+  return [];
 }
 
 // ---------------------------------------------------------------- GPU crash fallback
@@ -438,6 +468,17 @@ ipcMain.handle('smoke:shot', async (_e, file) => {
   const img = await win.webContents.capturePage();
   fs.writeFileSync(file, img.toPNG());
   return true;
+});
+
+// a real right-click at a point of the page; answers with the menu it would have opened
+ipcMain.handle('smoke:right-click', async (_e, x, y) => {
+  if (!SMOKE || !win) return null;
+  lastTextMenu = null;
+  const at = { x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 };
+  win.webContents.sendInputEvent({ type: 'mouseDown', ...at });
+  win.webContents.sendInputEvent({ type: 'mouseUp', ...at });
+  for (let i = 0; i < 20 && !lastTextMenu; i++) await new Promise((r) => setTimeout(r, 50));
+  return lastTextMenu;
 });
 
 function runSmoke() {
