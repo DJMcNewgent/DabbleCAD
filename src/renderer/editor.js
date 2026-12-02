@@ -422,6 +422,10 @@ export class Editor extends Emitter {
       return;
     }
     const hit = this.pickNode(e);
+    // Align and Mirror end with a click anywhere but their handles and the shapes they act on.
+    // A finger on empty space may be turning the view, so there the tool ends on a tap (_touchOrbit).
+    const sticky = this.tool === 'align' || this.tool === 'mirror';
+    if (sticky && !e.shiftKey && (hit ? !this.selection.has(hit.node.id) : e.pointerType !== 'touch')) this.setTool('select');
     if (!hit) return e.pointerType === 'touch' ? this._touchOrbit(e) : this._marquee(e);
     const node = hit.node;
     if (this.tool === 'align' && this.selection.has(node.id) && !e.shiftKey) {
@@ -570,7 +574,7 @@ export class Editor extends Emitter {
     };
     const nav = this.viewport.navigate(e, 'orbit', (moved) => {
       el.removeEventListener('dabble-longpress', onHold);
-      if (moved < 5) this.clearSelection();
+      if (moved < 5) { if (this.tool === 'align' || this.tool === 'mirror') this.setTool('select'); this.clearSelection(); }
     });
     el.addEventListener('dabble-longpress', onHold);
   }

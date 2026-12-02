@@ -42,6 +42,39 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
     check('align-anchor-outlined', ed.meshes.get(p.id).userData.line.material.color.getHex() === 0xff8f1f && /orange/.test(app.banner.textContent), app.banner.textContent);
     ed.align('x', 'min');
     check('align-to-anchor', near(ed.bounds([p]).min.x, px, 1e-6) && near(ed.bounds([q]).min.x, px, 1e-6), [ed.bounds([p]).min.x, ed.bounds([q]).min.x]);
+    // a click on one of the shapes keeps the tool; a click on anything else ends it
+    {
+      const vp = ed.viewport, rect = vp.canvas.getBoundingClientRect();
+      const click = (node, opts = {}) => {
+        let x = rect.left + 6, y = rect.top + rect.height - 6;
+        if (node) { const bb = ed.bounds([node]); const s = vp.project(bb.min.clone().add(bb.max).multiplyScalar(0.5).setZ(bb.max.z), {}); x = rect.left + s.x; y = rect.top + s.y; }
+        const o = { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', ...opts };
+        vp.canvas.dispatchEvent(new PointerEvent('pointerdown', { ...o, buttons: 1 }));
+        vp.canvas.dispatchEvent(new PointerEvent('pointerup', o));
+      };
+      const other = S.makeShape('box', { w: 10, d: 10, h: 10 });
+      other.matrix[12] = -65; other.matrix[13] = -30;
+      ed.addNode(other, { select: false });
+      const view = { theta: vp.theta, phi: vp.phi, radius: vp.radius, target: vp.target.clone() };
+      ed.fitView();
+      await new Promise((r) => setTimeout(r, 900)); vp._anim = null; vp.renderNow();
+      ed.select([p.id, q.id]); // the Align tool is still on
+      click(q);
+      check('align-click-shape-keeps-tool', ed.tool === 'align' && ed.alignAnchor === q.id, [ed.tool, ed.alignAnchor]);
+      click(null);
+      check('align-click-empty-ends-tool', ed.tool === 'select' && ed.alignAnchor === null, ed.tool);
+      ed.select([p.id, q.id]); ed.setTool('align');
+      click(other);
+      check('align-click-other-shape-ends-tool', ed.tool === 'select' && ed.selection.has(other.id) && ed.selection.size === 1, [ed.tool, [...ed.selection]]);
+      ed.select([p.id, q.id]); ed.setTool('mirror');
+      click(q);
+      check('mirror-click-shape-keeps-tool', ed.tool === 'mirror', ed.tool);
+      click(null);
+      check('mirror-click-empty-ends-tool', ed.tool === 'select', ed.tool);
+      ed.replaceNodes([other.id], [], { select: false });
+      vp._anim = null; vp.theta = view.theta; vp.phi = view.phi; vp.radius = view.radius; vp.target.copy(view.target); vp.renderNow();
+      ed.select([p.id, q.id]); ed.setTool('align'); ed.alignAnchor = p.id; ed.refreshOutlines();
+    }
     ed.setTool('select');
     check('align-anchor-cleared', ed.alignAnchor === null && ed.meshes.get(p.id).userData.line.material.color.getHex() !== 0xff8f1f);
     ed.replaceNodes([p.id, q.id], [], { select: false });
