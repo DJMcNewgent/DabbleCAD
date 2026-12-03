@@ -653,7 +653,7 @@ Bug reports, reproducible examples, documentation improvements, and feature idea
 are welcome. Please remove private designs and personal information before sharing
 files publicly. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## License and credits
+## License, credits and thanks
 
 Created by [DJMcNewgent](https://github.com/DJMcNewgent).
 Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
@@ -662,6 +662,9 @@ Version 1.0.0 was released under the MIT License.
 Built with Electron, Three.js, Manifold, three-mesh-bvh, three-bvh-csg, OpenType.js,
 Clipper, QR Code Generator, and Roboto. See
 [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses.
+
+**Special thanks** to Reddit user
+[u/3D-spaghetti-monster](https://www.reddit.com/user/3D-spaghetti-monster).
 
 ## Trademarks
 
