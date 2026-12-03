@@ -22,7 +22,7 @@ export async function settingsDialog(app) {
   const gpuOn = s.gpu !== 'off';
   let pendingRestart = false;
   const restartNote = h('div', { class: 'insp-note', style: { display: 'none' } }, 'Restart DabbleCAD to apply this change. ',
-    button({ label: 'Restart now', cls: 'btn-primary', onClick: async () => { if (await app.confirmLeave()) platform.relaunch(); } }));
+    button({ label: 'Restart now', cls: 'btn-primary', onClick: async () => { if (await app.confirmLeaveAll()) platform.relaunch(); } }));
   const needRestart = () => { pendingRestart = true; restartNote.style.display = ''; };
 
   const themeSeg = h('div', { class: 'segmented' });
@@ -180,6 +180,7 @@ const SHORTCUTS = [
   ['Tools', [['Workplane', 'W'], ['Workplane on selection', 'Shift + W'], ['Ruler', 'R'], ['Notes', 'N'], ['Section view', 'X'], ['Measure two points', 'U'], ['Align', 'L'], ['Mirror', 'M'], ['Cancel tool', 'Esc']]],
   ['Mesh tools (sculpt and select faces)', [['Sculpt / select', 'Drag on the shape'], ['Smooth while sculpting', 'Shift + drag'], ['Reverse the brush', 'Alt + drag'], ['Remove faces from the selection', 'Shift + drag'], ['Select a connected piece', 'Double-click'], ['Brush size', '[  ·  ]'], ['Undo / redo a stroke', 'Ctrl + Z / Ctrl + Y'], ['Delete selected faces', 'Del'], ['Done / Cancel', 'Enter / Esc']]],
   ['Commands', [['Search every command, shape and design', 'Ctrl + K'], ['Copy / Cut / Paste', 'Ctrl + C / X / V'], ['Paste in place', 'Ctrl + Shift + V'], ['Duplicate and repeat', 'Ctrl + D'], ['Delete', 'Del'], ['Undo / Redo', 'Ctrl + Z / Ctrl + Y'], ['Select all', 'Ctrl + A'],
+    ['New design in a new tab', 'Ctrl + N'], ['Next / previous open design', 'Ctrl + Tab / Ctrl + Shift + Tab'], ['Close the design\'s tab', 'Ctrl + W'],
     ['Group (union)', 'Ctrl + G'], ['Intersect group', 'Ctrl + I'], ['Bundle', 'Ctrl + B'], ['Ungroup', 'Ctrl + Shift + G'], ['Add to / remove from selection', 'Shift + click'], ['Box select', 'Drag on empty space']]],
 ];
 
@@ -242,7 +243,7 @@ export function updateDialog(app, known = null) {
     status.textContent = 'Downloaded and verified. Saving your work…';
     detail.textContent = '';
     // the installer restarts the app without the usual "save changes?" step, so settle unsaved work first
-    if (!(await app.confirmLeave())) {
+    if (!(await app.confirmLeaveAll())) {
       status.textContent = 'The update was not installed';
       detail.textContent = 'Your design has unsaved changes. Save it (Ctrl+S), then choose Update again.';
       setActions(closeBtn());

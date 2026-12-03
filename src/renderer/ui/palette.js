@@ -37,7 +37,12 @@ export function paletteCommands(app) {
   const add = (group, label, run, { shortcut = '', ic = '', ws = '', keywords = '' } = {}) => out.push({ group, label, run, shortcut, icon: ic, ws, keywords });
   const d3 = { ws: '3d' };
 
-  add('File', 'New design', () => app.newDesign(), { shortcut: 'Ctrl+N', ic: 'plus' });
+  add('File', 'New design', () => app.newDesign(), { shortcut: 'Ctrl+N', ic: 'plus', keywords: 'tab build plate another open' });
+  add('File', 'Close this design\'s tab', () => app.closeTab(), { shortcut: 'Ctrl+W', ic: 'close', keywords: 'tabs' });
+  if (app.tabs.length > 1) {
+    add('File', 'Next open design', () => app.cycleTab(1), { shortcut: 'Ctrl+Tab', ic: 'chevronRight', keywords: 'tab switch other' });
+    add('File', 'Close the other tabs', () => app.closeOtherTabs(), { ic: 'close', keywords: 'designs' });
+  }
   add('File', 'Your designs', () => app.dashboard.show(), { ic: 'folder', keywords: 'library dashboard open' });
   add('File', 'Open a design file…', () => app.openFile(), { shortcut: 'Ctrl+O', ic: 'folder' });
   add('File', 'Save', () => app.saveNow(), { shortcut: 'Ctrl+S', ic: 'check' });

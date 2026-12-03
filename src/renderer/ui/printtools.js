@@ -115,7 +115,7 @@ export function splitDialog(app) {
     if (!out) return;
     m.close();
     const pegs = out.places.length;
-    toast(state.style === 'none' ? 'Split into two pieces' : pegs ? `Split into two pieces with ${pegs} peg${pegs === 1 ? '' : 's'}` : 'Split into two pieces. There was no room for a peg of that size on the cut.', pegs || state.style === 'none' ? 'info' : 'warn', 5000);
+    toast(state.style === 'none' ? 'Split into two pieces' : pegs ? `Split into two pieces with ${pegs} peg${pegs === 1 ? '' : 's'}` : 'Split into two pieces. There was no room for a peg of that size: try a thinner or shorter peg.', pegs || state.style === 'none' ? 'info' : 'warn', 5000);
   };
   m.body.append(
     h('div', { class: 'row' },
@@ -327,8 +327,8 @@ export function arrangeDialog(app) {
 }
 
 // ------------------------------------------------------------------ turntable animation
-/** Spin the view once round the design and return the frames as an animated GIF (Uint8Array). */
-export async function turntableGif(app, { width = 480, frames = 36, seconds = 4, onProgress = null } = {}) {
+/** Spin the view once round the design and return the frames as an animated GIF (Uint8Array), or null when `stopped()` says to give up. */
+export async function turntableGif(app, { width = 480, frames = 36, seconds = 4, onProgress = null, stopped = null } = {}) {
   const vp = app.viewport;
   const sw = vp.canvas.width, sh = vp.canvas.height;
   // every frame is held in memory until the file is written: keep the whole run under about 150 MB
@@ -348,6 +348,7 @@ export async function turntableGif(app, { width = 480, frames = 36, seconds = 4,
       shots.push(ctx.getImageData(0, 0, w, hgt).data);
       if (onProgress) onProgress(i + 1, frames);
       if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0)); // let the window breathe
+      if (stopped && stopped()) return null; // cancelled: no file
     }
   } finally {
     vp.theta = start; vp._anim = anim;
@@ -358,7 +359,9 @@ export async function turntableGif(app, { width = 480, frames = 36, seconds = 4,
 
 export function turntableDialog(app) {
   const state = { width: 480, frames: 36, seconds: 4 };
-  const m = modal({ title: 'Turntable animation', width: 420 });
+  // closing the dialog (Cancel, the cross, Escape or a click outside) stops the drawing: nothing is saved
+  let closed = false;
+  const m = modal({ title: 'Turntable animation', width: 420, onClose: () => { closed = true; } });
   const status = h('div', { class: 'insp-note' }, 'The view turns once round the design and is saved as a looping GIF, ready to share. Set up the view you want first.');
   let busy = false;
   const run = async () => {
@@ -367,7 +370,8 @@ export function turntableDialog(app) {
     const ed = app.editor, sel = [...ed.selection];
     try {
       ed.clearSelection(); // no handles or outlines in the picture
-      const data = await turntableGif(app, { ...state, onProgress: (i, n) => { status.textContent = `Drawing frame ${i} of ${n}…`; } });
+      const data = await turntableGif(app, { ...state, stopped: () => closed, onProgress: (i, n) => { status.textContent = `Drawing frame ${i} of ${n}…`; } });
+      if (!data || closed) return;
       status.textContent = `Saving (${(data.length / 1048576).toFixed(1)} MB)…`;
       const path = await platform.saveDialog({ title: 'Save animation', defaultName: `${app._fileBase()} turntable.gif`, filters: [{ name: 'Animated GIF', extensions: ['gif'] }], data });
       if (path) { toast('Saved the animation to ' + path); m.close(); } else status.textContent = 'Not saved.';

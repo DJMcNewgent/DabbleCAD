@@ -23,7 +23,7 @@ import { layFlatTool, splitDialog, deformDialog, wrapDialog, sweepDialog, arrang
 import { commandPalette } from './ui/palette.js';
 import { versionsDialog, saveVersion, deleteVersions, AUTO_EVERY_MS } from './ui/versions.js';
 import { settingsDialog, gridDialog, exportDialog, shortcutsDialog, welcomeDialog, updateDialog, statsDialog, patternDialog, noteDialog, aboutDialog, saveChangesDialog } from './ui/dialogs.js';
-import { newDoc, serializeDoc, deserializeDoc, uid, walk, countShapes } from './core/doc.js';
+import { newDoc, serializeDoc, deserializeDoc, uid, walk, countShapes, History } from './core/doc.js';
 import { initFonts, ensureFont } from './core/fonts.js';
 import { kindName } from './core/shapes.js';
 import { importFiles, exportModel, exportParts, IMPORT_FILTERS, extrusionNode, dataUrlToBytes } from './core/io.js';
@@ -47,6 +47,9 @@ export class App {
     await initFonts();
     await initSolid();
     this.designId = null;
+    // the designs that are open, one tab each: { id, name, stash }. Only one is in the view; the
+    // others wait in `stash` just as they were left (shapes, undo steps, camera, unsaved changes).
+    this.tabs = [];
     this.dirty = false;
     this.saveTimer = null;
     this.viewMode = 'design';
@@ -100,6 +103,7 @@ export class App {
       this._title();
     });
     this.saveState = h('span', { class: 'save-state' });
+    this.tabBar = h('div', { class: 'design-tabs single', role: 'tablist', 'aria-label': 'Open designs' });
     this.modeSeg = h('div', { class: 'segmented', title: 'View mode' });
     for (const [id, label, ic, tip] of [['design', '3D Design', 'cube', 'Edit your design'], ['blocks', 'Blocks', 'blocks', 'See the design as blocks'], ['bricks', 'Bricks', 'bricks', 'See the design as building bricks']]) {
       const b = button({ label, icon: ic, title: tip, size: 16, onClick: () => this.setViewMode(id) });
@@ -126,7 +130,8 @@ export class App {
     const wsTab = (id, label, ic, tip) => { const b = button({ label, icon: ic, title: tip, size: 17, cls: 'ws-tab', onClick: () => this.setViewMode(id === '3d' ? this.last3d || 'design' : id) }); b.dataset.mode = id === '3d' ? 'workspace-3d' : id; this.wsTabs[id] = b; return b; };
     const workspaceBar = h('div', { class: 'workspace-bar', role: 'tablist', 'aria-label': 'Workspace' }, wsTab('3d', '3D Design', 'cube', '3D design workspace'), wsTab('laser', 'Laser', 'laser', 'Laser workspace: draw, set up cuts and engraves, and run your laser'),
       wsTab('cnc', 'CNC', 'cncMachine', 'CNC workspace: draw, choose what to cut, preview it in 3D and run your CNC router'),
-      wsTab('vcnc', 'Visual CNC', 'cncPocket', 'Visual CNC: give each shape a depth and watch the carved result beside the drawing as you work'));
+      wsTab('vcnc', 'Visual CNC', 'cncPocket', 'Visual CNC: give each shape a depth and watch the carved result beside the drawing as you work'),
+      this.tabBar); // the open designs, one tab each, at the far end of the same row
     this.wsTabs['3d'].classList.add('active');
     const toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Editing tools' },
       tb('outliner', 'list', 'Objects list', () => this.toggleOutliner()), h('span', { class: 'sep' }),
@@ -275,23 +280,204 @@ export class App {
     platform.onBeforeClose(async (unloadEvent) => {
       if (unloadEvent) {
         // browser tab: only synchronous work is possible, so let the browser ask instead of our dialog
-        if (this.dirty && this.settings.autosave === false) { unloadEvent.preventDefault(); unloadEvent.returnValue = ''; }
+        const waiting = this.dirty || this.tabs.some((t) => t.stash && t.stash.dirty);
+        if (waiting && this.settings.autosave === false) { unloadEvent.preventDefault(); unloadEvent.returnValue = ''; }
         else this.flushSave();
         return;
       }
       let ok = false;
-      try { ok = await this.confirmLeave(() => platform.closeHold()); } catch (err) { console.error(err); }
+      try { ok = await this.confirmLeaveAll(() => platform.closeHold()); } catch (err) { console.error(err); }
       if (ok) platform.closeReady(); else platform.closeCancel();
     });
     platform.onOpenFile((file) => this._openExternal(file));
   }
 
   async _openInitial() {
+    // the designs that were open last time come back as tabs; each is read when it is first shown
+    const list = await platform.listDesigns();
+    const last = this.settings.openTabs && Array.isArray(this.settings.openTabs.ids) ? this.settings.openTabs : { ids: [] };
+    for (const id of last.ids) {
+      const meta = list.find((m) => m.id === id);
+      if (meta && !this._tab(id)) this.tabs.push({ id, name: meta.name || 'Untitled design', stash: null });
+    }
     const pending = await platform.pendingFile();
     if (pending && (await this._openExternal(pending))) return;
-    const list = await platform.listDesigns();
-    if (list.length && (await this.openDesign(list[0].id))) return;
+    for (const id of [last.active, ...this.tabs.map((t) => t.id), list.length ? list[0].id : null]) {
+      if (id && (this._tab(id) || list.some((m) => m.id === id)) && (await this.openDesign(id))) return;
+    }
     await this.newDesign();
+  }
+
+  // ---------------------------------------------------------------- design tabs
+  _tab(id = this.designId) { return this.tabs.find((t) => t.id === id) || null; }
+
+  /** One thing at a time: a second click while a design is still opening is ignored. */
+  async _tabAction(fn) {
+    if (this._tabBusy) return false;
+    this._tabBusy = true;
+    try { return await fn(); } finally { this._tabBusy = false; }
+  }
+
+  _renderTabs() {
+    const bar = clear(this.tabBar), manual = this.settings.autosave === false;
+    for (const t of this.tabs) {
+      const active = t.id === this.designId;
+      if (active) t.name = this.editor.doc.name;
+      const name = t.name || 'Untitled design';
+      const dirty = manual && (active ? this.dirty : !!(t.stash && t.stash.dirty));
+      const close = h('button', { class: 'design-tab-close', type: 'button', title: 'Close this tab (the design stays in Your designs)', 'aria-label': 'Close ' + name }, icon('close', 13));
+      close.addEventListener('click', (e) => { e.stopPropagation(); this._tabAction(() => this.closeTab(t.id)); });
+      const el = h('div', { class: 'design-tab' + (active ? ' active' : '') + (dirty ? ' dirty' : ''), role: 'tab', tabindex: '0', 'aria-selected': active ? 'true' : 'false', title: name + (dirty ? ' (unsaved changes)' : '') },
+        h('span', { class: 'design-tab-name' }, name), close);
+      el.dataset.id = t.id;
+      const show = () => this._tabAction(() => this.openDesign(t.id));
+      el.addEventListener('click', show);
+      el.addEventListener('keydown', (e) => { if (e.target === el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); show(); } });
+      el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); this._tabAction(() => this.closeTab(t.id)); } });
+      el.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        popupMenu([
+          { label: 'Close', icon: 'close', shortcut: 'Ctrl+W', onClick: () => this._tabAction(() => this.closeTab(t.id)) },
+          { label: 'Close the other tabs', disabled: this.tabs.length < 2, onClick: () => this._tabAction(() => this.closeOtherTabs(t.id)) },
+          'sep',
+          { label: 'New design in a new tab', icon: 'plus', shortcut: 'Ctrl+N', onClick: () => this._tabAction(() => this.newDesign()) },
+          { label: 'Your designs…', icon: 'folder', onClick: () => this.dashboard.show() },
+        ], { x: e.clientX, y: e.clientY });
+      });
+      bar.append(el);
+    }
+    bar.append(button({ icon: 'plus', title: 'New design in a new tab (Ctrl+N). Copy in one design and paste in another.', cls: 'btn-ghost design-tab-new', onClick: () => this._tabAction(() => this.newDesign()) }));
+    bar.classList.toggle('single', this.tabs.length < 2);
+    const active = bar.querySelector('.design-tab.active');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // remembered for the next start
+    const open = { ids: this.tabs.map((t) => t.id), active: this.designId };
+    const key = JSON.stringify(open);
+    if (key !== this._tabsKey) { this._tabsKey = key; this.settings.openTabs = open; platform.setSettings({ openTabs: open }); }
+  }
+
+  /**
+   * Put the open design aside before another one takes the view. It stays open in its tab with
+   * its undo steps, camera and (with auto-save off) its unsaved changes.
+   */
+  async _leaveTab(keepUntouched = false) {
+    const tab = this._tab();
+    if (!tab) return;
+    if (this.meshMode.active) { this.meshMode.exit(true); this._updateBanner(); } // keep unfinished mesh edits rather than lose them
+    if (this.editor.editing) { try { await this.editor.exitGroup(); } catch (err) { console.error(err); } }
+    // a new design nobody touched gives its tab to the design that is opened next; when the
+    // next one is already open in a tab of its own, the empty one waits like any other
+    if (!keepUntouched && !this.dirty && !this._saved) return;
+    if (this.settings.autosave !== false) await this.flushSave();
+    clearTimeout(this.saveTimer);
+    const doc = this.editor.doc, vp = this.viewport;
+    doc.laser = this.laser.getDoc();
+    doc.cnc = this.cnc.getDoc();
+    doc.vcnc = this.vcnc.getDoc();
+    let thumb = '';
+    if (this.dirty) { try { thumb = vp.snapshot(480, 360); } catch (err) { console.warn(err); } }
+    tab.name = doc.name;
+    tab.stash = { doc, history: this.editor.history, dirty: this.dirty, saved: this._saved, versionAt: this._versionAt, thumb, view: { target: vp.target.clone(), radius: vp.radius, theta: vp.theta, phi: vp.phi } };
+    this.editor.history = new History(); // the steps stay with the design that was put aside
+    this.dirty = false;
+  }
+
+  /** Bring a design that was put aside back into the view, as it was left. */
+  async _restoreTab(tab) {
+    const s = tab.stash, vp = this.viewport;
+    tab.stash = null;
+    await this._loadDoc(s.doc, tab.id);
+    this.editor.history = s.history;
+    this.editor.emit('history');
+    this._saved = s.saved;
+    this._versionAt = s.versionAt;
+    vp.target.copy(s.view.target);
+    vp.radius = s.view.radius; vp.theta = s.view.theta; vp.phi = s.view.phi;
+    vp.requestRender();
+    if (s.dirty) this._markDirty();
+    this._renderTabs();
+  }
+
+  /** Save a design that is open in another tab, without bringing it into the view. */
+  async _saveStashed(tab) {
+    const s = tab.stash;
+    try {
+      const json = serializeDoc(s.doc);
+      const old = (await platform.listDesigns()).find((m) => m.id === tab.id) || {};
+      const meta = { name: s.doc.name, modified: Date.now(), thumb: s.thumb || old.thumb || '', shapes: countShapes(s.doc.nodes) };
+      if ((await platform.saveDesign(tab.id, json, meta)) === false) throw new Error('Not enough storage space');
+      s.saved = { id: tab.id, json, meta };
+      s.dirty = false;
+      return true;
+    } catch (err) {
+      console.error(err);
+      return false;
+    }
+  }
+
+  /** The open design's tab is gone: show the tab beside it, or a new design when it was the last. */
+  async _afterClose(index) {
+    this.designId = null;
+    while (this.tabs.length) {
+      if (await this.openDesign(this.tabs[Math.min(index, this.tabs.length - 1)].id)) return true;
+    }
+    return this.newDesign();
+  }
+
+  /** Close a tab. The design is saved first (with auto-save off you are asked) and stays in Your designs. */
+  async closeTab(id = this.designId) {
+    const tab = this._tab(id);
+    if (!tab) return false;
+    if (id !== this.designId) {
+      if (tab.stash && tab.stash.dirty) {
+        // unsaved: with auto-save it is saved quietly, otherwise it is shown and asked about
+        if (this.settings.autosave === false || !(await this._saveStashed(tab))) return (await this.openDesign(id)) && this.closeTab(id);
+      }
+      this.tabs.splice(this.tabs.indexOf(tab), 1);
+      this._renderTabs();
+      return true;
+    }
+    if (!(await this.confirmLeave())) return false;
+    this.dirty = false;
+    clearTimeout(this.saveTimer);
+    const index = this.tabs.indexOf(tab);
+    this.tabs.splice(index, 1);
+    return this._afterClose(index);
+  }
+
+  async closeOtherTabs(id = this.designId) {
+    for (const t of [...this.tabs]) {
+      if (t.id !== id && this._tab(t.id) && !(await this.closeTab(t.id))) return false;
+    }
+    return true;
+  }
+
+  /** The next (1) or previous (-1) open design. */
+  async cycleTab(dir = 1) {
+    const n = this.tabs.length, i = this.tabs.indexOf(this._tab());
+    if (n < 2 || i < 0) return false;
+    return this.openDesign(this.tabs[(i + dir + n) % n].id);
+  }
+
+  /**
+   * Before the app closes: every open design is saved. With auto-save off each design with
+   * unsaved changes is shown and asked about in turn; Cancel stops the app from closing.
+   */
+  async confirmLeaveAll(onPrompt) {
+    const asked = new Set();
+    for (;;) {
+      if (!(await this.confirmLeave(onPrompt))) return false;
+      asked.add(this.designId);
+      let next = null;
+      for (const t of this.tabs) {
+        if (asked.has(t.id) || !t.stash || !t.stash.dirty) continue;
+        if (this.settings.autosave !== false && (await this._saveStashed(t))) continue;
+        next = t;
+        break;
+      }
+      if (!next) return true;
+      if (!(await this.openDesign(next.id))) return false;
+    }
   }
 
   // ---------------------------------------------------------------- designs
@@ -314,6 +500,15 @@ export class App {
     doc.cnc = this.cnc.getDoc();
     this.vcnc.load(doc.vcnc);
     doc.vcnc = this.vcnc.getDoc();
+    // every design in the view has a tab. One that was put aside keeps its own; anything else
+    // (an untouched new design, or a design replaced where it stood) gives its place to this one.
+    const prev = this._tab();
+    if (prev && prev.id !== id && !prev.stash) {
+      if (this._tab(id)) this.tabs.splice(this.tabs.indexOf(prev), 1);
+      else this.tabs[this.tabs.indexOf(prev)] = { id, name: doc.name, stash: null };
+    } else if (!this._tab(id)) {
+      this.tabs.splice(prev ? this.tabs.indexOf(prev) + 1 : this.tabs.length, 0, { id, name: doc.name, stash: null });
+    }
     this.designId = id;
     this._trackVersions(id, null);
     this.editor.load(doc);
@@ -345,8 +540,9 @@ export class App {
     return choice === 'discard';
   }
 
+  /** A new design in a tab of its own; the design that was open stays open in its tab. */
   async newDesign() {
-    if (!(await this.confirmLeave())) return false;
+    await this._leaveTab();
     const doc = newDoc();
     doc.workplane.snap = this.settings.snap ?? 1;
     doc.workplane.units = this.settings.units || 'mm';
@@ -354,9 +550,15 @@ export class App {
     return true;
   }
 
+  /** Show a design: the tab it is already open in, or a new tab read from Your designs. */
   async openDesign(id) {
     if (id === this.designId) return true;
-    if (!(await this.confirmLeave())) return false;
+    const tab = this._tab(id);
+    if (tab && tab.stash) {
+      await this._leaveTab(true);
+      await this._restoreTab(tab);
+      return true;
+    }
     let doc, text;
     try {
       text = await platform.loadDesign(id);
@@ -365,8 +567,10 @@ export class App {
     } catch (err) {
       console.warn('Could not open design', id, err);
       toast('That design could not be opened: ' + (err.message || err), 'error', 5000);
+      if (tab) { this.tabs.splice(this.tabs.indexOf(tab), 1); this._renderTabs(); }
       return false;
     }
+    await this._leaveTab(!!tab);
     await this._loadDoc(doc, id);
     this._trackVersions(id, text);
     return true;
@@ -376,7 +580,7 @@ export class App {
     try {
       const doc = deserializeDoc(file.text);
       if (file.name) doc.name = doc.name || file.name.replace(/\.dabble$/i, '');
-      if (!(await this.confirmLeave())) return false;
+      await this._leaveTab();
       await this._loadDoc(doc, uid('d'));
       this._markDirty();
       return true;
@@ -403,6 +607,8 @@ export class App {
   }
 
   async renameDesign(id, name) {
+    const tab = this._tab(id);
+    if (tab && tab.stash) { tab.stash.doc.name = name; tab.name = name; this._renderTabs(); }
     if (id === this.designId) {
       this.editor.doc.name = name;
       this.nameInput.value = name;
@@ -424,16 +630,23 @@ export class App {
     if (id === this.designId && !(await this.confirmLeave())) return false;
     await deleteVersions(id).catch(() => {});
     await platform.deleteDesign(id);
+    const tab = this._tab(id), index = this.tabs.indexOf(tab);
+    if (tab) this.tabs.splice(index, 1);
     if (id === this.designId) {
       this.dirty = false;
       clearTimeout(this.saveTimer);
-      await this.newDesign();
-    }
+      await this._afterClose(index);
+    } else if (tab) this._renderTabs();
     return true;
   }
 
-  _title() { document.title = `${this.editor.doc.name} – DabbleCAD`; }
-  _setSaveState(text) { this.saveState.textContent = text; }
+  _title() { document.title = `${this.editor.doc.name} – DabbleCAD`; this._renderTabs(); }
+  _setSaveState(text) {
+    this.saveState.textContent = text;
+    // with auto-save off, the tab of a design with unsaved changes carries a dot
+    const el = this.tabBar.querySelector('.design-tab.active');
+    if (el) el.classList.toggle('dirty', this.dirty && this.settings.autosave === false);
+  }
 
   _markDirty() {
     this.dirty = true;
@@ -975,6 +1188,8 @@ export class App {
     if (document.querySelector('.modal-backdrop')) return;
     if (this.dashboard.isOpen) { if (e.key === 'Escape') this.dashboard.hide(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'k' || (e.shiftKey && e.key.toLowerCase() === 'p'))) { e.preventDefault(); e.stopPropagation(); commandPalette(this); return; }
+    // Ctrl+Tab steps through the open designs, in every workspace
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); this._tabAction(() => this.cycleTab(e.shiftKey ? -1 : 1)); return; }
     if (this._isFlat()) return; // these workspaces have their own shortcuts
     const ed = this.editor;
     const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey;
@@ -999,7 +1214,8 @@ export class App {
     // view + file shortcuts work in every mode
     if (ctrl && key === 's') { done(); this.saveNow(); return; }
     if (ctrl && key === 'o') { done(); this.openFile(); return; }
-    if (ctrl && key === 'n') { done(); this.newDesign(); return; }
+    if (ctrl && key === 'n') { done(); this._tabAction(() => this.newDesign()); return; }
+    if (ctrl && key === 'w') { done(); this._tabAction(() => this.closeTab()); return; }
     if (ctrl && key === 'e') { done(); exportDialog(this); return; }
     if (!ctrl && key === 'f') { done(); this.fit(); return; }
     if (!ctrl && key === 'o') { done(); this.toggleProjection(); return; }

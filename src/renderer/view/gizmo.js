@@ -16,6 +16,29 @@ const rotMatrix = (axis, deg) => {
   return axis === 'x' ? new THREE.Matrix4().makeRotationX(a) : axis === 'y' ? new THREE.Matrix4().makeRotationY(a) : new THREE.Matrix4().makeRotationZ(a);
 };
 
+// The two directions (workplane x, y, z) that span the plane a rotate handle turns the shape in:
+// its disc is drawn lying in that plane. The second one points down the screen in the usual views.
+const ROT_PLANE = { x: [[0, 1, 0], [0, 0, -1]], y: [[1, 0, 0], [0, 0, -1]], z: [[1, 0, 0], [0, -1, 0]] };
+const ROT_THIN = 0.45; // seen edge-on, a disc is still this wide, so it can be seen and grabbed
+
+/**
+ * The CSS transform that draws a flat disc the way its plane looks on screen. (ux, uy) and (vx, vy)
+ * are where the plane's two directions point on screen, in pixels. The long way across the disc
+ * keeps its full size; the short way is squashed, but never thinner than ROT_THIN.
+ */
+export function tiltTransform(ux, uy, vx, vy) {
+  const E = (ux + vy) / 2, F = (ux - vy) / 2, G = (uy + vx) / 2, H = (uy - vx) / 2;
+  const Q = Math.hypot(E, H), R = Math.hypot(F, G);
+  const s1 = Q + R, s2 = Q - R; // how much the plane is stretched each way (s2 < 0: seen from behind)
+  if (!(s1 > 1e-9)) return '';
+  const a1 = Math.atan2(G, F), a2 = Math.atan2(H, E);
+  const th = (a2 - a1) / 2, ph = (a2 + a1) / 2;
+  const s = (s2 < 0 ? -1 : 1) * Math.max(ROT_THIN, Math.abs(s2) / s1);
+  const ct = Math.cos(th), st = Math.sin(th), cp = Math.cos(ph), sp = Math.sin(ph);
+  const r = (x) => Math.round(x * 1000) / 1000;
+  return `matrix(${r(cp * ct - sp * s * st)}, ${r(sp * ct + cp * s * st)}, ${r(-cp * st - sp * s * ct)}, ${r(-sp * st + cp * s * ct)}, 0, 0)`;
+}
+
 export function formatLength(mm, units) {
   if (units === 'in') return (mm / 25.4).toFixed(3).replace(/\.?0+$/, '');
   if (units === 'brick') return (mm / 8).toFixed(2).replace(/\.?0+$/, '');
@@ -127,8 +150,10 @@ export class Gizmo {
     this.rotPos = {};
     const rot = (axis, pos, title) => {
       this.rotPos[axis] = pos;
-      const el = this._handle('gz-rot gz-rot-' + axis, title + '. Click to type an angle.', icon('rotate', 22));
-      add(el, pos);
+      // the disc is a child, so tilting it leaves the handle's own (finger-sized) target alone
+      const face = h('span', { class: 'gz-rot-face' }, icon('rotate', 24));
+      const el = this._handle('gz-rot gz-rot-' + axis, title + '. Click to type an angle.', face);
+      add(el, pos, { face, plane: ROT_PLANE[axis] });
       el.addEventListener('pointerdown', (e) => this._rotateDrag(e, axis));
     };
     rot('z', (b, c, o) => [b.max.x + o, b.min.y - o, b.min.z], 'Rotate around Z (Shift: 45° steps)');
@@ -267,6 +292,7 @@ export class Gizmo {
         if (p.behind) { it.el.style.display = 'none'; continue; }
         it.el.style.display = '';
         it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(p.y + (it.dy || 0))}px) translate(-50%, -50%)`;
+        if (it.face) this._tilt(it, arr, o, p);
       }
       this._layoutHeightBar(b, show.dims);
       this._layoutElevBar(b, show.elev);
@@ -311,6 +337,21 @@ export class Gizmo {
       el.style.display = p.behind || !this.showNotes ? 'none' : '';
       el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
     }
+  }
+
+  /**
+   * Lay a rotate handle's disc in the plane it turns the shape in, as that plane looks from here:
+   * the Z handle lies flat on the workplane, the X handle faces left and right, the Y handle faces
+   * front and back. `at` is the handle's place, `o` 30 pixels there and `p0` the place on screen.
+   */
+  _tilt(it, at, o, p0) {
+    const ed = this.editor, vp = this.viewport, v = new THREE.Vector3(), q = {};
+    const to = (d) => {
+      vp.project(v.set(at[0] + d[0] * o, at[1] + d[1] * o, at[2] + d[2] * o).applyMatrix4(ed.frame), q);
+      return q.behind ? null : [q.x - p0.x, q.y - p0.y];
+    };
+    const a = to(it.plane[0]), b = a && to(it.plane[1]);
+    it.face.style.transform = b ? tiltTransform(a[0], a[1], b[0], b[1]) : '';
   }
 
   /** Draw a dashed height line up through the middle of the shape, with the height beside it. */

@@ -1,34 +1,20 @@
-Version 2.0 is the biggest update so far. Your saved designs open as before.
+Version 2.1 adds two things testers asked for and fixes three loose ends from 2.0.
 
-**New workspace**
+**New**
 
-- **Visual CNC:** a new tab for quick carving. Draw or import shapes, give each one a cut and a depth, and watch the finished piece appear in 3D beside the drawing. Pick the material and bit from cards that show how they cut, then send the job to the Machine screen or save its G-code.
+- **Several designs open at once.** Each open design has a tab at the right of the workspace row (beside 3D Design, Laser, CNC and Visual CNC). Click **+** or press Ctrl+N for a new design in a tab of its own, or open more from Your designs. Copy in one design and paste in another. Each tab keeps its own undo steps and camera, and the tabs come back the next time you start DabbleCAD. Ctrl+Tab steps through them; Ctrl+W, the cross on a tab or a middle-click closes one (the design stays in Your designs).
+- **Rotate handles face their axes.** The Z handle lies flat on the workplane, the X handle faces left and right, and the Y handle faces front and back, so you can see which way each one turns the shape. They are a little bigger and never turn so thin that they are hard to grab.
 
-**3D design**
+**Fixed**
 
-- **Search (Ctrl+K):** type a few letters to find any command, shape or saved design.
-- **Version history:** DabbleCAD keeps earlier copies of a design as you work (the clock button beside the design name). Go back to one, or open it as a separate copy.
-- **Sums in size boxes:** type `25.4*2`, `(30-4)/2`, `1/4in` or `3 cm`.
-- **Sketch:** spin an outline round an axis like a lathe, or twist and taper it as it rises.
-- **New generators:** spur gears (straight or helical) and racks, Gridfinity bins and base plates, knobs, corner brackets, honeycomb panels, GT2 / GT3 timing pulleys, coil springs, a project box with screw posts, wall hooks, cable clips, and Loft / Vase.
-- **Screw holes** for M2 to M8: countersunk, counterbored, nut trap, heat-set insert, or undersized for a screw to bite into.
-- **Picture relief:** turn a photo into a lithophane or a drawing into a raised relief, flat or curved, with an optional frame.
-- **More tools** (new toolbar button): Lay flat, Split for printing with alignment pegs, Twist, Taper, Bend, Wrap round a cylinder, Sweep along an outline, and Arrange on the bed.
-- **Looking at a design:** Section view (X), Measure (U), an exploded view, and a turntable animation saved as a GIF.
-- **Objects list** with a search box; open a group to see its parts.
-- **Lessons:** three short walk-throughs that tick off each step as you do it.
-- **Export:** a separate file for each part in one .zip, and a dimensioned drawing (top, front and side views) as PDF or SVG.
-
-**Laser and CNC**
-
-- **Nesting by real outlines** in both tabs, so small parts sit in the hollows of big ones.
-- **Tiles:** a job bigger than the machine is saved as one G-code file per piece.
-- **CNC:** 26 materials, each in its own colour in the preview, a library of 34 bits, and optional arc moves (G2 / G3) for smaller files and smoother motion.
+- **Split for printing:** a peg hole can no longer break out through the far side of a thin piece. Where too little material would be left under a hole, no peg is put there.
+- **Loft / Vase:** the wall is now the thickness you type on flat sides and at corners alike. Before, square and star outlines came out thinner at the corners.
+- **Turntable animation:** Cancel (or closing the dialog) now stops the drawing straight away, and no save prompt appears.
 
 **Good to know**
 
-- Split, Twist, Taper, Bend, Wrap and Sweep apply when you press the button (no live preview) and make a plain mesh; Undo brings the original back.
-- The More tools, exploded view, turntable animation and lessons have been checked by automated tests on the desktop, not yet by hand on touch screens. Tiling and arc moves have been checked in software only: watch the first job.
-- The README lists every feature and its limits.
+- With auto-save off, switching tabs does not ask about unsaved changes: they wait in their tab, which is marked with a dot. You are asked when you close that tab or the app.
+- The Laser and CNC drawings start a fresh undo list when you switch tabs; the 3D design keeps its own.
+- The tabs and the new rotate handles have been checked by automated tests on the desktop, not yet by hand on touch screens.
 
-Download `DabbleCAD-2.0.0-android.apk` below and open it on the device to update the Android app.
+Download `DabbleCAD-2.1.0-android.apk` below and open it on the device to update the Android app.

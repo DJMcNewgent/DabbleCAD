@@ -130,8 +130,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-lift:hover { border-bottom-color: #ff5252; }
 .gz-lift.gz-lift-down { border-bottom: 0; border-top: 17px solid #20242c; }
 .gz-lift.gz-lift-down:hover { border-top-color: #ff5252; }
-.gz-rot { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; background: rgba(24, 28, 36, 0.82); border: 1px solid rgba(255,255,255,.55); cursor: grab; }
-.gz-rot:hover { background: var(--select); color: #06202b; }
+.gz-rot { width: 34px; height: 34px; cursor: grab; }
+.gz-rot-face { box-sizing: border-box; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; border-radius: 50%; color: inherit; background: rgba(24, 28, 36, 0.82); border: 1px solid rgba(255,255,255,.55); pointer-events: none; }
+.gz-rot:hover .gz-rot-face { background: var(--select); color: #06202b; }
 .gz-rot-x { color: #ff8a80; } .gz-rot-y { color: #b9f6ca; } .gz-rot-z { color: #82b1ff; }
 .gz-label { padding: 2px 6px; min-width: 26px; text-align: center; border-radius: 4px; font-size: 11.5px; font-weight: 600; background: #ffffff; color: #1b2330; border: 1px solid #9aa7b8; cursor: text; white-space: nowrap; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
 .gz-label:hover { border-color: var(--select); }
@@ -409,6 +410,33 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .about-link:hover { text-decoration: underline; }
 .about-third { margin-top: 4px; }
 .about-third summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+
+/* open designs, one tab each, at the far end of the workspace row */
+.workspace-bar > .design-tabs { flex: 0 1 auto; min-width: 0; }
+.design-tabs { margin-left: auto; align-self: stretch; display: flex; align-items: flex-end; gap: 2px; padding-left: 18px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.design-tabs::-webkit-scrollbar { display: none; }
+.design-tab { flex: 0 1 auto; max-width: 210px; min-width: 92px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: 7px 7px 0 0; color: var(--muted); font-size: 12.5px; cursor: pointer; user-select: none; outline: none; }
+.design-tab:hover { background: var(--panel-2); color: var(--text); }
+.design-tab:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.design-tab.active { background: var(--panel-2); color: var(--text); border-color: var(--border); font-weight: 600; cursor: default; }
+.design-tab-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.design-tab.dirty .design-tab-name::before { content: '2 a0'; color: var(--accent); }
+.design-tab-close { flex: none; width: 20px; height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 5px; background: transparent; color: inherit; opacity: .55; cursor: pointer; }
+.design-tab-close:hover { opacity: 1; background: var(--border); }
+.design-tab-new { flex: none; width: 26px; height: 26px; margin: 0 0 2px 2px; }
+.mesh-mode .design-tabs { pointer-events: none; opacity: 0.45; }
+/* on a small screen the tabs only appear once a second design is open */
+@media (max-width: 640px), (max-height: 520px) {
+  .design-tabs.single { display: none; }
+  .design-tabs { padding-left: 10px; overflow: visible; }
+  .workspace-bar > .design-tabs { flex: none; }
+  .design-tab { flex: none; max-width: 150px; }
+}
+@media (pointer: coarse) {
+  .design-tab { height: 32px; }
+  .design-tab-close { width: 28px; height: 28px; }
+  .design-tab-new { width: 32px; height: 32px; margin-bottom: 1px; }
+}
 
 /* workspace tabs (beneath the brand) */
 .workspace-bar { height: 36px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--border); }

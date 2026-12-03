@@ -147,11 +147,26 @@ function loftGeometry(p, inset = 0, z0 = 0, z1 = p.height) {
   const ring = (lvl) => {
     const t = lvl / K, z = z0 + (z1 - z0) * t, tz = p.height > 0 ? z / p.height : 0;
     const s = tz * tz * (3 - 2 * tz); // ease from the bottom outline into the top one
-    const pts = [];
+    const rad = [], pts = [];
     for (let i = 0; i < N; i++) {
       const a = (i / N) * 2 * Math.PI;
-      const r = ((1 - s) * (p.bottom / 2) * loftRadius(p.from, a) + s * (p.top / 2) * loftRadius(p.to, a)) * (1 + bulge * Math.sin(Math.PI * tz));
-      const rr = Math.max(0.05, r - inset), b = a + twist * tz;
+      rad.push(((1 - s) * (p.bottom / 2) * loftRadius(p.from, a) + s * (p.top / 2) * loftRadius(p.to, a)) * (1 + bulge * Math.sin(Math.PI * tz)));
+    }
+    const at = (i) => { const j = (i + N) % N, a = (j / N) * 2 * Math.PI; return [rad[j] * Math.cos(a), rad[j] * Math.sin(a)]; };
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * 2 * Math.PI, b = a + twist * tz;
+      let rr = rad[i];
+      if (inset > 0) {
+        // the wall is measured square to the side, so a slanting side is stepped in further along the
+        // line from the middle (at a corner, the more slanted of its two sides decides)
+        let square = 1;
+        for (const j of [i - 1, i]) {
+          const q0 = at(j), q1 = at(j + 1), ex = q1[0] - q0[0], ey = q1[1] - q0[1], len = Math.hypot(ex, ey);
+          if (len > 1e-9) square = Math.min(square, (ey * Math.cos(a) - ex * Math.sin(a)) / len);
+        }
+        rr -= inset / Math.max(0.25, square);
+      }
+      rr = Math.max(0.05, rr);
       pts.push([rr * Math.cos(b), rr * Math.sin(b), z]);
     }
     return pts;

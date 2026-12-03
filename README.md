@@ -9,7 +9,18 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 2 December 2026 (version 2.0.0)
+## Update: 3 December 2026 (version 2.1.0)
+
+New in version 2.1:
+
+- **Several designs open at once:** each open design has a tab at the right of the workspace
+  row. **+** (or `Ctrl+N`) starts a new design beside the others, and Copy in one design
+  pastes into another. See [Saving](#saving).
+- **Rotate handles face their axes:** the Z handle lies flat on the workplane, the X handle
+  faces left and right, and the Y handle faces front and back. They are a little bigger too.
+- **Fixes:** a peg hole can no longer break out through a thin piece, the Loft / Vase wall is
+  the thickness you type on flat sides and corners alike, and Cancel stops a turntable
+  animation that is being drawn.
 
 New in version 2.0:
 
@@ -477,6 +488,15 @@ Suggested material settings are starting points, not calibrated guarantees.
 `Ctrl+S` (or `Cmd+S` on Mac) saves the design and its laser and CNC workspaces, even with
 auto-save off.
 
+**Tabs:** every open design has a tab at the right of the workspace row (3D Design, Laser,
+CNC, Visual CNC). Click **+** or press `Ctrl+N` for a new design in a tab of its own, and
+open more from **Your designs**. `Ctrl+Tab` steps through them and `Ctrl+W`, the cross on a
+tab, or a middle-click closes one; the design stays in Your designs. Each tab keeps its own
+undo steps and camera while the app is open. Copy (`Ctrl+C`) in one design and Paste
+(`Ctrl+V`) in another to move shapes between them; the Laser and CNC drawings copy the same
+way. The tabs that were open come back the next time you start DabbleCAD. On a phone the
+tabs appear once a second design is open.
+
 **Version history:** while you work, DabbleCAD keeps an earlier copy of the design every
 ten minutes or so (the newest 15), plus any you name yourself with **Keep this version**.
 The clock button beside the design name lists them; go back to one, or open it as a
@@ -485,8 +505,10 @@ stored with your designs on your computer and can be switched off under
 **Settings → Files**.
 
 With auto-save off and unsaved changes, DabbleCAD asks **Save / Don't save / Cancel**
-before opening the dashboard, switching or creating designs, deleting the current
-design, restarting from Settings, or closing the desktop app. Cancel preserves your
+before opening the dashboard, closing a design's tab, deleting the current design,
+restarting from Settings, or closing the desktop app (once for each open design that has
+unsaved changes). Switching between tabs does not ask: the changes wait in their tab,
+which is marked with a dot. Cancel preserves your
 current edits; a failed save stops the transition. Don't save leaves the saved copy
 unchanged, except that deleting a design still removes that copy.
 

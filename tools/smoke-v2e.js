@@ -85,6 +85,14 @@ await wait(400);
   const res = PT.splitWithPegs(MO.nodeToMesh(box(4, 4, 20)), 'z', 10, { diameter: 6 });
   check('split-no-room', res.pieces.length === 2 && res.places.length === 0, res.places.length);
   check('split-miss', PT.splitWithPegs(MO.nodeToMesh(ed.doc.nodes[0]), 'z', 500).pieces.length === 0);
+  // a peg hole never breaks out through the far side: where too little would be left under it, no peg
+  const slab = MO.nodeToMesh(box(30, 30, 30, 60, 0));
+  const thin = PT.splitWithPegs(slab, 'z', 8.2, { diameter: 4, length: 8 });
+  check('split-thin-no-breakout', thin.pieces.length === 2 && thin.places.length === 0 && solidOf(thin.pieces[0]).genus === 0, thin.places.length);
+  const deep = PT.splitWithPegs(slab, 'z', 9.5, { diameter: 4, length: 8 });
+  check('split-floor-kept', deep.places.length > 0 && solidOf(deep.pieces[0]).closed && solidOf(deep.pieces[0]).genus === 0, [deep.places.length, solidOf(deep.pieces[0])]);
+  const onPiece = PT.splitWithPegs(slab, 'z', 4, { diameter: 4, length: 8, style: 'peg' });
+  check('split-peg-on-thin-base', onPiece.places.length > 0 && solidOf(onPiece.pieces[1]).genus === 0, onPiece.places.length);
   reset(); closeModals();
 }
 
@@ -207,6 +215,19 @@ await wait(400);
   ed.setParam('wall', 2);
   const vase = info(ed.node(loft.id));
   check('loft-vase', vase.closed && vase.volume < li.volume * 0.5 && vase.volume > 1000, vase);
+  // the wall is as thick as typed on the flat sides and at the corners alike
+  ed.setParam('to', 'square'); ed.setParam('top', 30);
+  {
+    const w = MO.nodeToMesh(ed.node(loft.id)), bb = ed.bounds([ed.node(loft.id)], true), cx = (bb.min.x + bb.max.x) / 2, cy = (bb.min.y + bb.max.y) / 2, flat = 15 * Math.SQRT1_2;
+    let inner = 0, off = 0;
+    for (let i = 0; i < w.v.length; i += 3) {
+      if (w.v[i + 2] < 59.99) continue;
+      const c = Math.max(Math.abs(w.v[i] - cx), Math.abs(w.v[i + 1] - cy));
+      if (near(c, flat - 2, 0.03)) inner++; else if (!near(c, flat, 0.03)) off++;
+    }
+    check('loft-wall-even', inner >= 4 && off === 0, [inner, off]);
+  }
+  ed.setParam('to', 'circle'); ed.setParam('top', 40);
   ed.setParam('twist', 90); ed.setParam('to', 'star'); ed.setParam('bulge', 30);
   check('loft-twisted-star', info(ed.node(loft.id)).closed, info(ed.node(loft.id)));
   await shot('loft');
@@ -288,6 +309,20 @@ await wait(400);
   out.gif = data.length;
   check('gif-header', String.fromCharCode(...data.subarray(0, 6)) === 'GIF89a' && data[data.length - 1] === 0x3b && data.length > 2000, data.length);
   check('gif-view-restored', near(app.viewport.theta, theta, 1e-9));
+  // cancelled part way: no file, and the view is put back
+  let drawn = 0;
+  const none = await UI.turntableGif(app, { width: 160, frames: 16, seconds: 2, onProgress: (i) => { drawn = i; }, stopped: () => drawn >= 4 });
+  check('gif-cancel', none === null && drawn === 4 && near(app.viewport.theta, theta, 1e-9), [none && none.length, drawn]);
+  {
+    const dlg = UI.turntableDialog(app), saveWas = lib.platform.saveDialog;
+    let asked = 0;
+    lib.platform.saveDialog = async () => { asked++; return null; };
+    const running = dlg.el.__tool.run();
+    dlg.close();
+    await running; await wait(50);
+    lib.platform.saveDialog = saveWas;
+    check('gif-cancel-no-save-prompt', asked === 0, asked);
+  }
   const bmp = await createImageBitmap(new Blob([data], { type: 'image/gif' }));
   check('gif-decodes', bmp.width === 160 && bmp.height > 40, [bmp.width, bmp.height]);
   if (typeof ImageDecoder !== 'undefined') {

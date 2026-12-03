@@ -33,8 +33,11 @@ function cylinderAlong(api, k, axis, radius, length, segments = 40) {
   return c;
 }
 
+/** The least material left under the bottom of a peg hole (mm). */
+export const PEG_FLOOR = 0.8;
+
 /** Spread-out places on the cut where a peg of the given size is surrounded by material on both sides. */
-function pegPlaces(api, solid, axis, pos, bb, { radius, length, count, margin }) {
+function pegPlaces(api, solid, axis, pos, bb, { radius, below, above, count, margin }) {
   const u = (axis + 1) % 3, v = (axis + 2) % 3;
   const need = radius + margin;
   const lo = [bb.min[u] + need, bb.min[v] + need], hi = [bb.max[u] - need, bb.max[v] - need];
@@ -48,7 +51,10 @@ function pegPlaces(api, solid, axis, pos, bb, { radius, length, count, margin })
     const made = [];
     const k = (x) => { made.push(x); return x; };
     try {
-      const probe = k(cylinderAlong(api, k, axis, need, 2 * length).translate(p[0], p[1], p[2]));
+      // solid all the way from the bottom of one hole to the bottom of the other, and a little beyond
+      const mid = [...p];
+      mid[axis] += (above - below) / 2;
+      const probe = k(cylinderAlong(api, k, axis, need, below + above).translate(mid[0], mid[1], mid[2]));
       const inside = k(probe.intersect(solid));
       if (inside.volume() >= probe.volume() * 0.995) ok.push(p);
     } catch { /* this place is no good */ } finally { free(made); }
@@ -95,9 +101,11 @@ export function splitWithPegs(M, axis = 'z', pos = 0, { style = 'dowel', diamete
     if (above.isEmpty() || below.isEmpty()) return { pieces: [], pegs: [], places: [] };
     const bbRaw = meshBounds(M);
     const r = diameter / 2;
-    const places = style === 'none' || count < 1 ? [] : pegPlaces(api, solid, a, pos, bbRaw, { radius: r, length, count: Math.round(count), margin });
-    const pegs = [];
     const depth = length + 0.5; // a little room at the bottom of each hole
+    // a hole needs a floor under it, or it breaks out through the far side of a thin piece
+    const reach = depth + PEG_FLOOR;
+    const places = style === 'none' || count < 1 ? [] : pegPlaces(api, solid, a, pos, bbRaw, { radius: r, below: style === 'peg' ? 1 : reach, above: reach, count: Math.round(count), margin });
+    const pegs = [];
     for (const p of places) {
       const at = (offset) => { const q = [...p]; q[a] += offset; return q; };
       if (style === 'peg') {
