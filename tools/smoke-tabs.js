@@ -185,4 +185,70 @@ await app.closeOtherTabs();
   app.viewport.home();
 }
 
+// ---------------------------------------------------------------- 9. the X rotate handle keeps clear of the height arrow
+{
+  const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
+  const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+  const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+  ed.doc.nodes = []; ed.selection = new Set(); ed.sync();
+  const small = lib.doc.makeShape('box', { ...lib.shapes.defaultParams('box') });
+  ed.addNode(small); ed.select([small.id]);
+  vp._anim = null;
+  let clash = 0, moved = 0, seen = 0;
+  for (const radius of [150, 400, 900]) for (const phi of [0.5, 0.9, 1.2, 1.45]) for (let k = 0; k < 16; k++) {
+    vp.radius = radius; vp.phi = phi; vp.theta = (k / 16) * 2 * Math.PI; vp.renderNow();
+    const x = rect('.gz-rot-x'), lift = rect('.gz-lift'), top = rect('.gz-top');
+    if (!x.width || !top.width) continue;
+    seen++;
+    if (!apart(x, lift) || !apart(x, top)) clash++;
+    // seen from the front it would sit on the arrow: there it is found above the arrow instead
+    if (Math.abs(mid(x)[0] - mid(top)[0]) < 8 && x.bottom <= lift.top + 0.5) moved++;
+  }
+  check('rot-x-clear-of-lift', seen > 100 && clash === 0 && moved > 0, [seen, clash, moved]);
+  // the Z handle stands further off the corner than the corner square's own reach
+  vp.radius = 300; vp.phi = 0.0001; vp.theta = 0; vp.renderNow();
+  const z = mid(rect('.gz-rot-z'));
+  const corner = [...document.querySelectorAll('.gz-corner:not(.gz-top)')].map((el) => mid(el.getBoundingClientRect())).map((c) => Math.hypot(c[0] - z[0], c[1] - z[1])).sort((a, b) => a - b)[0];
+  check('rot-z-off-corner', near(corner, 30 * 1.4 * Math.SQRT2, 2.5), corner);
+  await shot('rotate-handles-clear');
+  app.viewport.home(); await wait(900);
+}
+
+// ---------------------------------------------------------------- 10. Paste here: the front-left corner goes where the right-click was
+{
+  ed.select([ed.doc.nodes[0].id]);
+  const from = ed.bounds(ed.selectedNodes());
+  ed.copy();
+  ed.clearSelection();
+  ed.paste(false, { x: -41.3, y: 22.4 });
+  let b = ed.bounds(ed.selectedNodes());
+  check('paste-at-corner', ed.doc.nodes.length === 2 && near(b.min.x, ed.snapValue(-41.3)) && near(b.min.y, ed.snapValue(22.4)) && near(b.min.z, from.min.z) && near(b.max.z, from.max.z), [b.min.x, b.min.y, b.min.z]);
+  ed.undo();
+  check('paste-at-one-undo', ed.doc.nodes.length === 1);
+  // from the right-click menu on the empty workplane
+  vp.renderNow();
+  const cv = vp.canvas.getBoundingClientRect();
+  const e = { clientX: cv.left + cv.width * 0.3, clientY: cv.top + cv.height * 0.72 };
+  const spot = ed.planePoint(e);
+  check('paste-spot-is-empty', !!spot && !ed.pickNode(e), spot);
+  app._contextMenu(e);
+  const item = [...document.querySelectorAll('.menu .menu-item')].find((el) => el.querySelector('.menu-label').textContent === 'Paste here');
+  check('paste-here-in-menu', !!item && !item.classList.contains('disabled'));
+  if (item) item.click();
+  b = ed.bounds(ed.selectedNodes());
+  check('paste-here', ed.doc.nodes.length === 2 && near(b.min.x, ed.snapValue(spot.x)) && near(b.min.y, ed.snapValue(spot.y)), [b.min.x, b.min.y, spot && spot.x, spot && spot.y]);
+  await shot('paste-here');
+  // the keyboard and the toolbar still step each copy along from the original
+  ed.paste();
+  b = ed.bounds(ed.selectedNodes());
+  check('paste-key-unchanged', ed.doc.nodes.length === 3 && near(b.min.y, from.min.y) && b.min.x > from.min.x, [b.min.x, b.min.y]);
+  // on a shape, the menu keeps the ordinary Paste
+  vp.renderNow();
+  const t = document.querySelector('.gz-top').getBoundingClientRect(), on = { clientX: t.left + t.width / 2, clientY: t.top + t.height / 2 + 6 };
+  app._contextMenu(on);
+  const labels = [...document.querySelectorAll('.menu .menu-label')].map((el) => el.textContent);
+  check('paste-on-shape-plain', !!ed.pickNode(on) && labels.includes('Paste') && !labels.includes('Paste here'), labels.slice(0, 4));
+  document.querySelectorAll('.menu').forEach((m) => m.remove());
+}
+
 return { out, fails };

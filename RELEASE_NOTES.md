@@ -1,4 +1,16 @@
-Version 2.1 adds two things testers asked for and fixes three loose ends from 2.0.
+Version 2.1.1 is three small things a tester asked for after trying 2.1.
+
+- **Paste here.** Right-click an empty spot on the workplane and choose **Paste here**: the copied shapes are put with their front-left corner where you clicked, at the height they were copied from. Ctrl+V and the toolbar button paste as before.
+- **The X rotate handle no longer hides behind the height arrow.** When it would sit on top of the height square or the raise / lower arrow, it moves above the arrow (below it when you look from underneath).
+- **The Z rotate handle sits a little further off the corner,** so it is easier to pick apart from the corner square, especially on a tablet.
+
+These have been checked by automated tests on the desktop, not yet by hand on a touch screen.
+
+Download `DabbleCAD-2.1.1-android.apk` below and open it on the device to update the Android app.
+
+---
+
+Version 2.1 added two things testers asked for and fixed three loose ends from 2.0.
 
 **New**
 
@@ -17,4 +29,3 @@ Version 2.1 adds two things testers asked for and fixes three loose ends from 2.
 - The Laser and CNC drawings start a fresh undo list when you switch tabs; the 3D design keeps its own.
 - The tabs and the new rotate handles have been checked by automated tests on the desktop, not yet by hand on touch screens.
 
-Download `DabbleCAD-2.1.0-android.apk` below and open it on the device to update the Android app.

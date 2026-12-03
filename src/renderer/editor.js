@@ -834,11 +834,22 @@ export class Editor extends Emitter {
     this.deleteSelection();
   }
 
-  paste(inPlace = false) {
+  /**
+   * Paste the copied shapes. With `at` (a place on the workplane, e.g. where the right-click was) their
+   * front-left corner goes there, at the height they were copied from; otherwise each paste steps
+   * along a little (or stays put with inPlace).
+   */
+  paste(inPlace = false, at = null) {
     if (!this.clipboard || !this.clipboard.length) return;
-    this.pasteCount += 1;
-    const step = inPlace ? 0 : Math.max(this.snap, 1) * 10 * this.pasteCount;
-    const delta = this.frame.clone().multiply(T(step, 0, 0)).multiply(this.frameInv);
+    const b = at ? this.bounds(this.clipboard) : null;
+    let move;
+    if (b && !b.isEmpty()) {
+      move = T(this.snapValue(at.x) - b.min.x, this.snapValue(at.y) - b.min.y, 0);
+    } else {
+      this.pasteCount += 1;
+      move = T(inPlace ? 0 : Math.max(this.snap, 1) * 10 * this.pasteCount, 0, 0);
+    }
+    const delta = this.frame.clone().multiply(move).multiply(this.frameInv);
     const fresh = this.clipboard.map((n) => {
       const c = cloneNode(n, true);
       c.locked = false;

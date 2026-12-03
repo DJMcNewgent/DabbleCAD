@@ -19,6 +19,9 @@ const rotMatrix = (axis, deg) => {
 // The two directions (workplane x, y, z) that span the plane a rotate handle turns the shape in:
 // its disc is drawn lying in that plane. The second one points down the screen in the usual views.
 const ROT_PLANE = { x: [[0, 1, 0], [0, 0, -1]], y: [[1, 0, 0], [0, 0, -1]], z: [[1, 0, 0], [0, -1, 0]] };
+const ROT_Z_OFF = 1.4; // the Z rotate handle sits this many 30-pixel steps out from the front corner
+// the X rotate handle keeps this far (pixels) from the height square and the raise / lower arrow
+const LIFT_CLEAR = 36, LIFT_CLEAR_TOUCH = 50;
 const ROT_THIN = 0.45; // seen edge-on, a disc is still this wide, so it can be seen and grabbed
 
 /**
@@ -121,6 +124,7 @@ export class Gizmo {
 
   _build() {
     this.items = [];
+    this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const add = (el, pos, opts = {}) => { const it = { el, pos, group: 'edit', ...opts }; this.items.push(it); return it; };
     // corner + edge resize handles (bottom of the bounding box)
     for (const i of [0, 1]) for (const j of [0, 1]) {
@@ -139,7 +143,7 @@ export class Gizmo {
     // seen from below the shape, the height handle and lift arrow move to its bottom
     const zEnd = (b) => (this.below ? b.min.z : b.max.z);
     const top = this._handle('gz-corner gz-top', 'Drag to change height');
-    add(top, (b, c) => [c.x, c.y, zEnd(b)]);
+    this.topItem = add(top, (b, c) => [c.x, c.y, zEnd(b)]);
     top.addEventListener('pointerdown', (e) => this._scaleDrag(e, { z: this.below ? 0 : 1 }));
     const lift = this._handle('gz-lift', 'Drag to raise or lower');
     this.liftItem = add(lift, (b, c) => [c.x, c.y, zEnd(b)], { dy: -34 });
@@ -153,10 +157,11 @@ export class Gizmo {
       // the disc is a child, so tilting it leaves the handle's own (finger-sized) target alone
       const face = h('span', { class: 'gz-rot-face' }, icon('rotate', 24));
       const el = this._handle('gz-rot gz-rot-' + axis, title + '. Click to type an angle.', face);
-      add(el, pos, { face, plane: ROT_PLANE[axis] });
+      add(el, pos, { face, plane: ROT_PLANE[axis], rot: axis });
       el.addEventListener('pointerdown', (e) => this._rotateDrag(e, axis));
     };
-    rot('z', (b, c, o) => [b.max.x + o, b.min.y - o, b.min.z], 'Rotate around Z (Shift: 45° steps)');
+    // a little way off the corner, clear of the corner square and the two size labels
+    rot('z', (b, c, o) => [b.max.x + o * ROT_Z_OFF, b.min.y - o * ROT_Z_OFF, b.min.z], 'Rotate around Z (Shift: 45° steps)');
     rot('x', (b, c, o) => [c.x, b.max.y + o * 1.5, b.max.z], 'Rotate around X (Shift: 45° steps)');
     rot('y', (b, c, o) => [b.min.x - o * 1.5, c.y, b.max.z], 'Rotate around Y (Shift: 45° steps)');
 
@@ -284,6 +289,7 @@ export class Gizmo {
       const c = b.getCenter(new THREE.Vector3());
       const o = vp.unitsPerPixel(c.clone().applyMatrix4(ed.frame)) * 30;
       const v = new THREE.Vector3();
+      this.topAt = null;
       for (const it of this.items) {
         if (!show[it.group]) { it.el.style.display = 'none'; continue; }
         const arr = it.pos(b, c, o);
@@ -291,8 +297,10 @@ export class Gizmo {
         vp.project(v, p);
         if (p.behind) { it.el.style.display = 'none'; continue; }
         it.el.style.display = '';
-        it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(p.y + (it.dy || 0))}px) translate(-50%, -50%)`;
         if (it.face) this._tilt(it, arr, o, p);
+        if (it === this.topItem) this.topAt = { x: p.x, y: p.y };
+        const y = it.rot === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
+        it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(y + (it.dy || 0))}px) translate(-50%, -50%)`;
       }
       this._layoutHeightBar(b, show.dims);
       this._layoutElevBar(b, show.elev);
@@ -302,7 +310,8 @@ export class Gizmo {
         v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
         vp.project(v, p);
         this.rotEdit.el.style.display = p.behind ? 'none' : '';
-        this.rotEdit.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y + 34)}px) translate(-50%, -50%)`;
+        const ry = this.rotEdit.axis === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
+        this.rotEdit.el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(ry + 34)}px) translate(-50%, -50%)`;
       }
       if (!this.editingLabel) {
         const u = ed.units;
@@ -337,6 +346,21 @@ export class Gizmo {
       el.style.display = p.behind || !this.showNotes ? 'none' : '';
       el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
     }
+  }
+
+  /**
+   * Where the X rotate handle goes up the screen: its own place, unless that is on top of the height
+   * square or the raise / lower arrow. Then it moves beyond the tip of the arrow (above it, or below
+   * it when the shape is seen from underneath), so neither hides the other.
+   */
+  _clearOfLift(x, y) {
+    const t = this.topAt;
+    if (!t) return y;
+    const R = this.coarse ? LIFT_CLEAR_TOUCH : LIFT_CLEAR, dx = x - t.x;
+    if (Math.abs(dx) >= R) return y;
+    const reach = Math.sqrt(R * R - dx * dx), tip = t.y + this.liftItem.dy;
+    if (y <= Math.min(t.y, tip) - reach || y >= Math.max(t.y, tip) + reach) return y;
+    return this.liftItem.dy < 0 ? tip - reach : tip + reach;
   }
 
   /**

@@ -9,7 +9,14 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 3 December 2026 (version 2.1.0)
+## Update: 3 December 2026 (version 2.1.1)
+
+New in version 2.1.1:
+
+- **Paste here:** right-click an empty spot on the workplane and the copied shapes are put with
+  their front-left corner where you clicked.
+- **Rotate handles:** the X handle moves clear of the height arrow instead of hiding behind it,
+  and the Z handle sits a little further off the corner.
 
 New in version 2.1:
 

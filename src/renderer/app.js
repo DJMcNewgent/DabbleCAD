@@ -1135,8 +1135,10 @@ export class App {
     const hasGroup = movable.some((x) => x.type === 'group');
     const at = { x: e.clientX, y: e.clientY };
     if (!n) {
+      // on the empty workplane, the copied shapes go where the click was (front-left corner there)
+      const spot = ed.planePoint(e);
       popupMenu([
-        { label: 'Paste', icon: 'paste', shortcut: 'Ctrl+V', disabled: !ed.clipboard, onClick: () => ed.paste() },
+        { label: spot ? 'Paste here' : 'Paste', icon: 'paste', shortcut: spot ? undefined : 'Ctrl+V', disabled: !ed.clipboard, onClick: () => ed.paste(false, spot) },
         { label: 'Select all', icon: 'select', shortcut: 'Ctrl+A', onClick: () => ed.selectAll() },
         { label: 'Show all', icon: 'bulb', shortcut: 'Ctrl+Shift+H', disabled: !ed.doc.nodes.some((x) => x.hidden), onClick: () => ed.showAll() },
         'sep',
