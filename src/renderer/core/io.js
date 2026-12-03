@@ -386,6 +386,38 @@ export async function exportModel(editor, format, { selectedOnly = false, fuse =
   }
 }
 
+/**
+ * Every solid as a file of its own, saved together in one .zip. With `onPlate` each part is
+ * moved to the middle of the plate and set down on it, ready to open in a slicer by itself.
+ * Returns { data, extension, filterName, files }.
+ */
+export async function exportParts(editor, format = 'stl', { selectedOnly = false, onPlate = true } = {}) {
+  const nodes = exportNodes(editor, selectedOnly);
+  if (!nodes.length) throw new Error(selectedOnly ? 'Select at least one solid shape to export' : 'There is nothing to export yet');
+  const files = {}, names = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i];
+    let geo = bakedWorldGeometry(node, true);
+    if (onPlate) {
+      geo = geo.clone();
+      geo.computeBoundingBox();
+      const b = geo.boundingBox;
+      geo.translate(-(b.min.x + b.max.x) / 2, -(b.min.y + b.max.y) / 2, -b.min.z);
+    }
+    let data;
+    if (format === 'stl') data = writeSTL([geo]);
+    else if (format === 'obj') data = strToU8(writeOBJ([node], [geo]));
+    else if (format === '3mf') data = write3MF([node], [geo]);
+    else if (format === 'glb') data = await writeGLB([node], [geo]);
+    else throw new Error('Parts can be saved as STL, 3MF, OBJ or GLB');
+    // "Box_1", "Box_2": partName numbers by position, so two parts never share a name
+    const name = partName(node, i).replace(/\s+/g, '_') + '.' + format;
+    files[name] = data;
+    names.push(name);
+  }
+  return { data: zipSync(files), extension: 'zip', filterName: 'ZIP archive', files: names };
+}
+
 export function dataUrlToBytes(url) {
   const bin = atob(url.slice(url.indexOf(',') + 1));
   const bytes = new Uint8Array(bin.length);

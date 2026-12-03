@@ -82,6 +82,7 @@ export async function settingsDialog(app) {
       row('Invert zoom direction', null, toggle(!!s.zoomInvert, (v) => app.patchSettings({ zoomInvert: v })))),
     h('div', { class: 'set-group' }, h('h4', {}, 'Files'),
       row('Auto-save', 'Designs are saved to your library as you work.', toggle(s.autosave !== false, (v) => app.patchSettings({ autosave: v }))),
+      row('Version history', 'Keeps an earlier copy of a design every ten minutes or so while you work, so you can go back. Open it with the clock button beside the design name.', toggle(s.versions !== false, (v) => app.patchSettings({ versions: v }))),
       isDesktop ? row('Design library', 'Where DabbleCAD keeps your designs.', button({ label: 'Open folder', icon: 'folder', cls: 'btn-outline', onClick: () => platform.openDesignsFolder() })) : null,
       isDesktop ? downloadsRow : null,
       isDesktop ? row('Ask where to save each time', 'Off saves exports straight into the downloads folder without asking. Nothing is overwritten: a second "part.stl" becomes "part (2).stl".', toggle(s.askWhereToSave !== false, (v) => app.patchSettings({ askWhereToSave: v }))) : null),
@@ -138,6 +139,7 @@ export function exportDialog(app) {
   const m = modal({ title: 'Download', width: 520 });
   let selectedOnly = false;
   let fuse = true;
+  let parts = false;
   const seg = h('div', { class: 'segmented' });
   const all = button({ label: 'Everything in the design', cls: 'active', onClick: () => set(false) });
   const sel = button({ label: 'The selected shapes', cls: ed.selection.size ? '' : 'disabled', onClick: () => set(true) });
@@ -146,16 +148,24 @@ export function exportDialog(app) {
   const grid = h('div', { class: 'format-grid' });
   for (const f of EXPORT_FORMATS) {
     const b = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, '.' + f.id.toUpperCase()), h('small', {}, f.hint));
-    b.addEventListener('click', async () => { m.close(); await app.exportAs(f.id, selectedOnly, { fuse }); });
+    b.addEventListener('click', async () => {
+      if (parts && f.id === 'svg') { toast('The SVG outline is always one drawing. Untick “A separate file for each part” for SVG.', 'warn', 5000); return; }
+      m.close(); await app.exportAs(f.id, selectedOnly, { fuse, parts });
+    });
     grid.append(b);
   }
   const shot = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, '.PNG'), h('small', {}, 'Picture of the current view'));
   shot.addEventListener('click', async () => { m.close(); await app.exportScreenshot(); });
   const file = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, '.DABBLE'), h('small', {}, 'Editable DabbleCAD design file'));
   file.addEventListener('click', async () => { m.close(); await app.saveCopy(); });
-  grid.append(shot, file);
+  const drawPdf = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, 'Drawing .PDF'), h('small', {}, 'Top, front and side views with sizes, to print'));
+  drawPdf.addEventListener('click', async () => { m.close(); await app.exportDrawing('pdf', selectedOnly); });
+  const drawSvg = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, 'Drawing .SVG'), h('small', {}, 'The same drawing, for editing'));
+  drawSvg.addEventListener('click', async () => { m.close(); await app.exportDrawing('svg', selectedOnly); });
+  grid.append(shot, file, drawPdf, drawSvg);
   m.body.append(h('div', { class: 'field' }, h('span', {}, 'Include'), seg), h('div', { class: 'field' }, h('span', {}, 'Format'), grid),
     h('label', { class: 'check' }, (() => { const cb = h('input', { type: 'checkbox', checked: true }); cb.addEventListener('change', () => { fuse = cb.checked; }); return cb; })(), 'Fuse overlapping shapes into one solid (STL)'),
+    h('label', { class: 'check', title: 'Each shape or group is saved as its own file, moved to the middle of the plate and set down on it. The files come together in one .zip.' }, (() => { const cb = h('input', { type: 'checkbox' }); cb.addEventListener('change', () => { parts = cb.checked; }); return cb; })(), 'A separate file for each part (STL, 3MF, OBJ or GLB, in one .zip)'),
     h('div', { class: 'insp-note' }, 'Holes are never exported on their own. Hidden shapes are skipped. Sizes are in millimetres.'),
     h('div', { class: 'modal-actions' },
       button({ label: 'Print check', icon: 'stats', cls: 'btn-outline', title: 'Look for problems before you print', onClick: () => { m.close(); printCheckDialog(app, { selectedOnly }); } }),
@@ -165,11 +175,11 @@ export function exportDialog(app) {
 const SHORTCUTS = [
   ['Viewing', [['Orbit', 'Right-drag  ·  Ctrl + drag'], ['Pan', 'Middle-drag  ·  Shift + right-drag'], ['Zoom', 'Scroll  ·  + / −'], ['Fit view to selection', 'F'], ['Home view', 'Home'], ['Perspective / orthographic', 'O']]],
   ['Moving shapes', [['Move along X / Y', 'Arrow keys'], ['Move along Z', 'Ctrl + ↑ / ↓'], ['Move ×10', 'Shift + arrows'], ['Constrain to one axis', 'Shift + drag'], ['Drag a copy', 'Alt + drag'], ['Drop to workplane', 'D'], ['Cruise (snap onto shapes)', 'C']]],
-  ['Resizing and rotating', [['Uniform scale', 'Shift + handle'], ['Scale from centre', 'Alt + handle'], ['Rotate in 45° steps', 'Shift + rotate'], ['Type a size', 'Click a dimension']]],
+  ['Resizing and rotating', [['Uniform scale', 'Shift + handle'], ['Scale from centre', 'Alt + handle'], ['Rotate in 45° steps', 'Shift + rotate'], ['Type a size', 'Click a dimension'], ['Type a sum or a unit in any size box', '25.4*2  ·  1/4in']]],
   ['Shape properties', [['Solid', 'S'], ['Hole', 'H'], ['Transparent', 'T'], ['Lock / unlock', 'Ctrl + L'], ['Hide', 'Ctrl + H'], ['Show all', 'Ctrl + Shift + H']]],
-  ['Tools', [['Workplane', 'W'], ['Workplane on selection', 'Shift + W'], ['Ruler', 'R'], ['Notes', 'N'], ['Align', 'L'], ['Mirror', 'M'], ['Cancel tool', 'Esc']]],
+  ['Tools', [['Workplane', 'W'], ['Workplane on selection', 'Shift + W'], ['Ruler', 'R'], ['Notes', 'N'], ['Section view', 'X'], ['Measure two points', 'U'], ['Align', 'L'], ['Mirror', 'M'], ['Cancel tool', 'Esc']]],
   ['Mesh tools (sculpt and select faces)', [['Sculpt / select', 'Drag on the shape'], ['Smooth while sculpting', 'Shift + drag'], ['Reverse the brush', 'Alt + drag'], ['Remove faces from the selection', 'Shift + drag'], ['Select a connected piece', 'Double-click'], ['Brush size', '[  ·  ]'], ['Undo / redo a stroke', 'Ctrl + Z / Ctrl + Y'], ['Delete selected faces', 'Del'], ['Done / Cancel', 'Enter / Esc']]],
-  ['Commands', [['Copy / Cut / Paste', 'Ctrl + C / X / V'], ['Paste in place', 'Ctrl + Shift + V'], ['Duplicate and repeat', 'Ctrl + D'], ['Delete', 'Del'], ['Undo / Redo', 'Ctrl + Z / Ctrl + Y'], ['Select all', 'Ctrl + A'],
+  ['Commands', [['Search every command, shape and design', 'Ctrl + K'], ['Copy / Cut / Paste', 'Ctrl + C / X / V'], ['Paste in place', 'Ctrl + Shift + V'], ['Duplicate and repeat', 'Ctrl + D'], ['Delete', 'Del'], ['Undo / Redo', 'Ctrl + Z / Ctrl + Y'], ['Select all', 'Ctrl + A'],
     ['Group (union)', 'Ctrl + G'], ['Intersect group', 'Ctrl + I'], ['Bundle', 'Ctrl + B'], ['Ungroup', 'Ctrl + Shift + G'], ['Add to / remove from selection', 'Shift + click'], ['Box select', 'Drag on empty space']]],
 ];
 

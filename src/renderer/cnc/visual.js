@@ -1,0 +1,592 @@
+// Visual CNC: draw on the left, watch the carved result on the right. Every shape carries its
+// own cut (clear it out, or follow its outline) and depth; the toolpaths are worked out from
+// those without being shown, and the 3D view is carved again after every change.
+import { h, clear, button, icon, toast, modal, popupMenu, confirmDialog } from '../ui/dom.js';
+import { platform } from '../platform.js';
+import { calcInput } from '../core/expr.js';
+import { LaserWorkspace } from '../laser/workspace.js';
+import { deep, flatten } from '../laser/model.js';
+import * as tools from '../laser/tools.js';
+import { CncWorkspace } from './workspace.js';
+import { PathView3D } from './view3d.js';
+import { MATERIALS, MATERIAL_GROUPS, TOOL_TYPES, recommend } from './tooldb.js';
+import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure } from './gcode.js';
+import { numRow, selectRow, checkRow } from './ui.js';
+import * as dialogs from './dialogs.js';
+import { tileDialog } from '../ui/tiledialog.js';
+
+export const CUT_MODES = [
+  ['fill', 'Clear out', 'Remove everything inside the shape, down to the depth (a pocket)'],
+  ['outside', 'Outside', 'Cut around the outside of the outline. At full depth this frees the shape as a part'],
+  ['inside', 'Inside', 'Cut just inside the outline. At full depth this makes a hole the size of the shape'],
+  ['on', 'On the line', 'Run the middle of the bit along the outline'],
+  ['none', 'Do not cut', 'Leave this shape out of the job'],
+];
+const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close' };
+const ORDER = { fill: 0, on: 1, inside: 2, outside: 3 }; // parts are cut free last
+const FEED_KEYS = ['feed', 'plunge', 'rpm', 'passDepth', 'stepover'];
+
+/** A small side view of a bit's tip, for the bit list. */
+function bitPicture(tool) {
+  const tip = { end: 'M9 2h10v17H9z', ball: 'M9 2h10v12a5 5 0 0 1-10 0z', drill: 'M9 2h10v13l-5 5-5-5z' }[tool.type]
+    || (() => { const rise = Math.min(16, Math.max(3, 5 / Math.tan((((tool.angle || 60) / 2) * Math.PI) / 180))); return `M9 2h10v${(18 - rise).toFixed(1)}L14 20 9 ${(20 - rise).toFixed(1)}z`; })();
+  return h('span', { class: 'vc-bit-pic', html: `<svg viewBox="0 0 28 22" width="34" height="27"><path d="${tip}" fill="currentColor" opacity="0.85"/></svg>` });
+}
+
+export class VisualCncWorkspace extends CncWorkspace {
+  // ---------------------------------------------------------------- layout
+  _build() {
+    this._initCnc();
+    this.mode = 'design';
+    const tb = (ic, title, onClick, label) => button({ icon: ic, title, onClick, label });
+    const menuBtn = (label, ic, items) => { const b = button({ icon: ic, label, title: label, onClick: () => popupMenu(items(), b) }); return b; };
+    const chip = (title, onClick) => { const b = h('button', { class: 'vc-chip', type: 'button', title }); b.addEventListener('click', onClick); return b; };
+    this.matBtn = chip('The material you are cutting, and its size', () => materialDialog(this));
+    this.bitBtn = chip('The bit in the machine', () => bitDialog(this));
+    this.cutBtn = chip('Speeds and how much is cut in each pass', () => cutSettingsDialog(this));
+    this.estimate = h('span', { class: 'vc-estimate' });
+    this.modeSeg = h('div'); // the parent expects one; this tab has no Machine screen of its own
+    this.toolbar = h('div', { class: 'toolbar laser-toolbar vc-toolbar', role: 'toolbar', 'aria-label': 'Visual CNC tools' },
+      this.matBtn, this.bitBtn, this.cutBtn, h('span', { class: 'sep' }),
+      tb('import', 'Import SVG, DXF or pictures (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('cube', 'Bring the outline of the 3D design into the drawing', () => tools.from3D(this), 'From 3D'),
+      menuBtn('Shapes', 'star', () => dialogs.SHAPES.map(([id, label]) => ({ label, onClick: () => dialogs.insertShape(this, id) }))),
+      h('span', { class: 'sep' }),
+      tb('undo', 'Undo (Ctrl+Z)', () => this.undo()), tb('redo', 'Redo (Ctrl+Y)', () => this.redo()),
+      tb('duplicate', 'Duplicate (Ctrl+D)', () => this.duplicate()), tb('trash', 'Delete (Del)', () => this.remove()),
+      menuBtn('Arrange', 'align', () => [
+        { label: 'Align left', onClick: () => this.align('x', 0) }, { label: 'Align centres (vertical axis)', onClick: () => this.align('x', 0.5) }, { label: 'Align right', onClick: () => this.align('x', 1) },
+        { label: 'Align top', onClick: () => this.align('y', 0) }, { label: 'Align centres (horizontal axis)', onClick: () => this.align('y', 0.5) }, { label: 'Align bottom', onClick: () => this.align('y', 1) },
+        'sep',
+        { label: 'Move to the centre of the material', shortcut: 'P', onClick: () => this.moveToBed(4) },
+        { label: 'Fit parts onto the material (nest)', onClick: () => dialogs.nestSelection(this) },
+        'sep',
+        { label: 'Group', shortcut: 'Ctrl+G', onClick: () => this.group() }, { label: 'Ungroup', shortcut: 'Ctrl+U', onClick: () => this.ungroup() },
+        { label: 'Weld (union)', shortcut: 'Ctrl+W', onClick: () => tools.boolean(this, 'union') },
+        { label: 'Subtract (first minus the rest)', onClick: () => tools.boolean(this, 'subtract') },
+        { label: 'Round corners…', onClick: () => dialogs.roundCornersDialog(this) },
+        { label: 'Offset shapes…', onClick: () => tools.offsetDialog(this) },
+        'sep',
+        { label: 'Flip horizontal', onClick: () => this.flip('x') }, { label: 'Flip vertical', onClick: () => this.flip('y') },
+        { label: 'Rotate 90° clockwise', shortcut: '.', onClick: () => this.rotate(90) },
+        { label: 'Bring to front', shortcut: 'PgUp', onClick: () => this.order(1) }, { label: 'Send to back', shortcut: 'PgDn', onClick: () => this.order(-1) },
+      ]),
+      h('span', { class: 'spacer' }), this.estimate,
+      menuBtn('More', 'list', () => [
+        { label: 'Save G-code…', icon: 'export', shortcut: 'Ctrl+Shift+S', onClick: () => this.saveGcode() },
+        { label: 'Save G-code as tiles (piece bigger than the machine)…', onClick: () => tileDialog(this, 'cnc') },
+        { label: 'Edit as toolpaths in the CNC tab…', icon: 'cncMachine', onClick: () => this.openInCnc() },
+        { label: 'Export drawing as SVG…', onClick: () => tools.exportVector(this, 'svg') },
+        'sep',
+        { label: 'Bits…', onClick: () => dialogs.settingsDialog(this, 'bits') },
+        { label: 'Machine and G-code settings…', icon: 'settings', onClick: () => dialogs.settingsDialog(this) },
+      ]),
+      button({ label: 'Carve…', icon: 'play', cls: 'btn-primary vc-carve', title: 'Check the job over, then send it to the machine or save its G-code', onClick: () => carveDialog(this) }));
+
+    this.propBar = h('div', { class: 'laser-props' });
+    this.toolBtns = {};
+    const toolBtn = (id, ic, title) => { const b = button({ icon: ic, title, onClick: () => this.setTool(id) }); this.toolBtns[id] = b; return b; };
+    this.toolCol = h('div', { class: 'laser-tools' },
+      toolBtn('select', 'select', 'Select (Esc)'), toolBtn('node', 'lnode', 'Edit nodes (`)'),
+      toolBtn('line', 'lline', 'Draw lines and curves (Ctrl+L). Click for corners, drag for curves, double-click to finish.'),
+      toolBtn('rect', 'lrect', 'Rectangle (Ctrl+R). Shift for a square.'), toolBtn('ellipse', 'lellipse', 'Circle or ellipse (Ctrl+E). Shift for a circle.'),
+      toolBtn('polygon', 'lpolygon', 'Polygon'), toolBtn('text', 'ltext', 'Text (Ctrl+T)'),
+      toolBtn('measure', 'ruler', 'Measure (Alt+M)'));
+
+    this.canvas = h('canvas', { class: 'laser-canvas', 'aria-label': 'Material drawing area' });
+    this.ctx = this.canvas.getContext('2d');
+    this.coords = h('div', { class: 'laser-coords' });
+    this.cutPanel = h('div', { class: 'vc-cut', role: 'group', 'aria-label': 'How the selected shape is cut' });
+    this.wrap = h('div', { class: 'laser-canvas-wrap' }, this.canvas, this.coords, this.cutPanel);
+    this.previewEl = h('div', { class: 'vc-preview' });
+    // not shown in this tab, but the shared editor and the CNC code expect them to exist
+    this.jobPanel = h('div'); this.tpPanel = h('div'); this.outPanel = h('div');
+    this.layerList = h('div'); this.layerEditor = h('div'); this.palette = h('div');
+    this.side = this.cutPanel;
+    for (const el of [this.cutPanel]) {
+      el.addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') e.stopPropagation(); });
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); this._panelDown = true; });
+      el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    }
+    const up = () => { if (this._panelDown) setTimeout(() => { this._panelDown = false; if (this._panelPending) { this._panelPending = false; this._renderVisual(); } }, 60); };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    this.statusBar = h('div', { class: 'laser-status' });
+    this.designRoot = h('div', { class: 'cnc-design' }, this.propBar, h('div', { class: 'laser-main vc-main' }, this.toolCol, this.wrap, this.previewEl));
+    this.machineRoot = h('div');
+    this.machinePanel = { setActive() {}, view: null, key() {}, loadProgram: (program) => this._toMachine(program) };
+    this.root.append(this.toolbar, this.designRoot, h('div', { class: 'laser-bottom' }, this.statusBar));
+
+    const cv = this.canvas;
+    cv.addEventListener('pointerdown', (e) => this._down(e));
+    cv.addEventListener('pointermove', (e) => this._move(e));
+    cv.addEventListener('pointerup', (e) => this._up(e));
+    cv.addEventListener('pointercancel', (e) => this._up(e));
+    cv.addEventListener('dblclick', (e) => this._dblclick(e));
+    cv.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
+    cv.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  setMode() {}
+  _syncMode() {}
+  openPreview() {}
+  closePreview() {}
+
+  setActive(on) {
+    super.setActive(on);
+    if (!on) return;
+    this._ensurePreview();
+    this.preview.view.resize();
+    this._compute();
+  }
+
+  /** The 3D view is made the first time the tab is opened, and then stays up to date. */
+  _ensurePreview() {
+    if (this.preview) return;
+    const bar = h('div', { class: 'cnc-preview-bar' });
+    const host = h('div', { class: 'cnc-preview-view' });
+    this.previewEl.append(bar, host);
+    const view = new PathView3D(host, { antialias: this.app.settings.antialias !== false });
+    view.setPathVisible(false);
+    const slider = h('input', { type: 'range', min: 0, max: 1000, value: 1000, class: 'cnc-scrub', title: 'Drag to step through the job', 'aria-label': 'Step through the job' });
+    const info = h('span', { class: 'cnc-preview-info' });
+    const paths = h('input', { type: 'checkbox' });
+    paths.addEventListener('change', () => view.setPathVisible(paths.checked));
+    slider.addEventListener('input', () => this._scrub(+slider.value / 1000));
+    bar.append(button({ icon: 'play', title: 'Watch the job being cut from the start', onClick: () => this._play() }), slider,
+      h('label', { class: 'check', title: 'Show the route the bit takes' }, paths, 'Path'),
+      button({ label: 'Top', cls: 'btn-ghost', onClick: () => view.view('top') }), button({ label: '3D', cls: 'btn-ghost', onClick: () => view.view('iso') }));
+    this.previewEl.append(info);
+    this.preview = { open: true, view, slider, info };
+    this._startPreview(true);
+  }
+
+  // ---------------------------------------------------------------- the cut on each shape
+  /** The bit every cut in this job is made with. */
+  bit() {
+    const b = this.job.bit;
+    if (b && b.dia > 0) return b;
+    const ends = this.bits().filter((x) => x.type === 'end');
+    return [...(ends.length ? ends : this.bits())].sort((p, q) => Math.abs(p.dia - 3.175) - Math.abs(q.dia - 3.175))[0];
+  }
+
+  _closed(s) { return flatten(s).some((p) => p.closed && p.shape.type !== 'image'); }
+
+  /** How a top-level shape is cut: { mode, depth (mm, never more than the material), tabs }. */
+  cutOf(s) {
+    const t = this.job.t;
+    if (s.type === 'image') return { mode: 'none', depth: 0, tabs: false };
+    const c = s.cut || {}, closed = this._closed(s);
+    let mode = CUT_MODES.some((m) => m[0] === c.mode) ? c.mode : closed ? 'fill' : 'on';
+    if (!closed && mode !== 'none') mode = 'on'; // an open line has no inside or outside
+    const depth = Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth()));
+    return { mode, depth, tabs: c.tabs !== false };
+  }
+
+  defaultDepth() { const d = this.job.defaultDepth; return Math.min(this.job.t, d > 0 ? d : Math.min(3, this.job.t / 2)); }
+
+  /** Change the cut of the selected shapes. `live` leaves the undo history alone (while a slider is dragged). */
+  setCut(patch, live = false) {
+    const list = this.selected().filter((s) => s.type !== 'image');
+    if (!list.length) return;
+    for (const s of list) {
+      const now = this.cutOf(s);
+      s.cut = { mode: now.mode, depth: now.depth, tabs: now.tabs, ...patch };
+      if ('depth' in patch) s.cut.depth = Math.min(this.job.t, Math.max(0, +patch.depth || 0));
+    }
+    if (live) { this._scheduleCompute(); this.redraw(); } else this.commit();
+  }
+
+  /** The feeds and depths in use: the suggested ones, or the user's own. */
+  feeds() {
+    const rec = recommend(this.bit(), this.job.material, { strength: this.cfg.strength, maxFeed: this.cfg.maxFeed, maxRpm: this.cfg.maxRpm });
+    const cs = this.job.cutSettings || {};
+    if (cs.auto !== false) return { ...rec, auto: true };
+    const out = { auto: false };
+    for (const k of FEED_KEYS) out[k] = cs[k] > 0 ? cs[k] : rec[k];
+    return out;
+  }
+
+  /** Turn the cuts on the shapes into toolpaths: shapes cut the same way share one. */
+  _derive() {
+    const j = this.job, bit = this.bit(), feeds = this.feeds();
+    const groups = new Map();
+    for (const s of this.doc.shapes) {
+      const c = this.cutOf(s);
+      if (c.mode === 'none' || !(c.depth > 0.001)) continue;
+      const through = c.depth >= j.t - 1e-6;
+      const tabs = c.mode !== 'fill' && through && c.tabs;
+      const key = [c.mode, c.depth.toFixed(3), tabs ? 1 : 0].join('|');
+      if (!groups.has(key)) groups.set(key, { mode: c.mode, depth: c.depth, through, tabs, ids: [] });
+      groups.get(key).ids.push(s.id);
+    }
+    const u = this.u;
+    this.doc.toolpaths = [...groups.entries()].sort((a, b) => ORDER[a[1].mode] - ORDER[b[1].mode] || a[1].depth - b[1].depth).map(([key, g]) => {
+      const type = g.mode === 'fill' ? (bit.type === 'vbit' ? 'vcarve' : 'pocket') : 'profile';
+      const tp = this.newToolpath(type, g.ids);
+      tp.id = 'v:' + key;
+      tp.tool = deep(bit);
+      tp.name = `${CUT_MODES.find((m) => m[0] === g.mode)[1]}, ${u.show(g.depth)} ${u.name}`;
+      tp.depth = g.depth;
+      if (type === 'vcarve') { tp.flatDepth = g.depth; tp.clearTool = null; }
+      if (type === 'profile') { tp.side = g.mode; tp.through = g.through; tp.tabs = { count: g.tabs ? 4 : 0, width: Math.max(6, bit.dia * 1.5), height: Math.min(2, j.t / 3) }; }
+      tp.auto = feeds.auto;
+      if (!feeds.auto) for (const k of FEED_KEYS) tp[k] = feeds[k];
+      return tp;
+    });
+  }
+
+  _compute() {
+    this._derive();
+    const changed = super._compute();
+    // a different piece of material is a different picture even when no cut changed
+    const stockKey = JSON.stringify([this.stock(), this.job.material]);
+    if (stockKey !== this._stockKey) { this._stockKey = stockKey; if (!changed && this.preview) this._startPreview(); }
+    // one estimate for the whole job, travel between cuts included, so every place that shows it agrees
+    if (changed || this._jobTime == null) {
+      const sections = this.doc.toolpaths.flatMap((tp) => (this.computed.get(tp.id) || { sections: [] }).sections);
+      this._jobTime = sections.length ? measure(expandMoves({ sections }, this.outOpts()), this.outOpts()).time : 0;
+    }
+    this._renderEstimate();
+    return changed;
+  }
+
+  load(doc) {
+    super.load(doc);
+    if (this.preview) { this._stockKey = null; this._compute(); this._startPreview(true); }
+  }
+
+  /** Total cutting time and anything that needs a look, from the worked-out toolpaths. */
+  summary() {
+    const warnings = [];
+    for (const tp of this.doc.toolpaths) { const c = this.computed.get(tp.id); if (c) warnings.push(...c.warnings); }
+    return { time: this._jobTime || 0, warnings: [...new Set(warnings)], cuts: this.doc.toolpaths.length };
+  }
+
+  // ---------------------------------------------------------------- panels
+  _renderLayers() {
+    if (this._visTimer) return;
+    this._visTimer = setTimeout(() => { this._visTimer = null; if (!this.active) return; if (this._panelDown) { this._panelPending = true; return; } this._renderVisual(); }, 0);
+  }
+
+  _renderEstimate() {
+    if (!this.estimate) return;
+    const s = this.summary();
+    clear(this.estimate).append(s.cuts ? `About ${formatTime(s.time)}` : 'Nothing to cut yet');
+    if (s.warnings.length) this.estimate.append(h('span', { class: 'cnc-warn', title: s.warnings.join('\n') }, '!'));
+  }
+
+  _renderVisual() {
+    const j = this.job, u = this.u, mat = MATERIALS[j.material] || MATERIALS.softwood, bit = this.bit(), feeds = this.feeds();
+    clear(this.matBtn).append(h('span', { class: 'vc-swatch', style: { background: mat.color } }), h('span', { class: 'vc-chip-text' }, h('b', {}, mat.name), h('small', {}, `${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`)));
+    clear(this.bitBtn).append(bitPicture(bit), h('span', { class: 'vc-chip-text' }, h('b', {}, 'Bit'), h('small', {}, toolLabel(bit, j.units))));
+    clear(this.cutBtn).append(icon('stats', 18), h('span', { class: 'vc-chip-text' }, h('b', {}, feeds.auto ? 'Automatic speeds' : 'Your own speeds'), h('small', {}, `${u.feed(feeds.feed)} ${u.feedName} · ${u.show(feeds.passDepth)} ${u.name} a pass`)));
+    this._renderEstimate();
+
+    // the card over the drawing: how the selected shapes are cut
+    const p = clear(this.cutPanel);
+    const list = this.selected().filter((s) => s.type !== 'image');
+    if (!list.length) {
+      p.classList.add('empty');
+      p.append(h('div', { class: 'vc-cut-hint' }, this.doc.shapes.length ? 'Select a shape to choose how deep it is cut.' : 'Draw a shape with the tools on the left, or import a drawing. The 3D view shows what will be carved.'));
+      return;
+    }
+    p.classList.remove('empty');
+    const cut = this.cutOf(list[0]), closed = list.some((s) => this._closed(s));
+    const modes = h('div', { class: 'vc-modes', role: 'radiogroup', 'aria-label': 'Kind of cut' });
+    for (const [id, label, tip] of CUT_MODES) {
+      if (!closed && id !== 'on' && id !== 'none') continue;
+      const b = h('button', { class: 'vc-mode' + (cut.mode === id ? ' on' : ''), type: 'button', title: tip, role: 'radio', 'aria-checked': cut.mode === id ? 'true' : 'false' }, icon(MODE_ICON[id], 18), h('span', {}, label));
+      b.dataset.mode = id;
+      b.addEventListener('click', () => this.setCut({ mode: id }));
+      modes.append(b);
+    }
+    p.append(h('div', { class: 'vc-cut-title' }, list.length === 1 ? 'Cut' : `Cut (${list.length} shapes)`), modes);
+    if (cut.mode === 'none') return;
+
+    const step = u.inch ? 0.005 * 25.4 : 0.1;
+    const range = h('input', { type: 'range', min: 0, max: j.t, step, value: cut.depth, 'aria-label': 'Depth of cut' });
+    const num = calcInput(h('input', { class: 'input', type: 'number', value: u.show(cut.depth), 'aria-label': `Depth of cut in ${u.name}` }));
+    num.dataset.key = 'vc-depth';
+    const fill = h('i', {});
+    const gauge = h('div', { class: 'vc-gauge', title: 'The material from the side: the dark part is cut away' }, fill);
+    const passes = h('div', { class: 'insp-note' });
+    const show = (d) => {
+      fill.style.height = Math.round((d / j.t) * 100) + '%';
+      const n = d > 0 ? Math.max(1, Math.ceil(d / feeds.passDepth - 1e-6)) : 0;
+      passes.textContent = !n ? 'Depth 0: this shape is not cut.' : d >= j.t - 1e-6 ? `All the way through, in ${n} pass${n === 1 ? '' : 'es'}.` : `${n} pass${n === 1 ? '' : 'es'} of up to ${u.show(feeds.passDepth)} ${u.name}.`;
+    };
+    range.addEventListener('input', () => { const d = +range.value; num.value = u.show(d); show(d); this.setCut({ depth: d }, true); });
+    range.addEventListener('change', () => this.setCut({ depth: +range.value }));
+    num.addEventListener('change', () => { const v = parseFloat(num.value); if (isFinite(v)) this.setCut({ depth: v / u.k }); else num.value = u.show(cut.depth); });
+    show(cut.depth);
+    p.append(h('div', { class: 'vc-depth' }, gauge, h('div', { class: 'vc-depth-main' },
+      h('div', { class: 'vc-depth-row' }, h('span', {}, 'Depth'), num, h('em', {}, u.name)), range,
+      h('div', { class: 'vc-depth-row' }, button({ label: 'Half', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t / 2 }) }), button({ label: 'All the way through', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t }) })))), passes);
+    if (cut.mode !== 'fill' && cut.depth >= j.t - 1e-6) p.append(checkRow('Leave tabs', cut.tabs, (v) => this.setCut({ tabs: v }), 'Four small bridges are left at the bottom of the cut so the piece cannot come loose and catch the bit. Snap them off afterwards.'));
+    if (cut.mode === 'fill' && bit.type === 'vbit') p.append(h('div', { class: 'insp-note' }, 'With a V-bit, a cleared shape is V-carved: sharp corners, sloping walls.'));
+  }
+
+  _renderStatus() {
+    const n = this.doc.shapes.length, j = this.job, u = this.u, s = this.summary();
+    this.statusBar.textContent = `${n} shape${n === 1 ? '' : 's'} · ${s.cuts} cut${s.cuts === 1 ? '' : 's'} · ${toolLabel(this.bit(), j.units)} in ${(MATERIALS[j.material] || MATERIALS.softwood).name} · material ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`;
+  }
+
+  // ---------------------------------------------------------------- drawing
+  _drawToolpaths() {}
+
+  /** Shapes are shaded by how deep they are cut: the darker, the deeper. */
+  _drawShape(ctx, s, selected, C, parent) {
+    if (!parent) this._cutNow = this.cutOf(s);
+    const cut = this._cutNow;
+    if (s.type !== 'group' && s.type !== 'image' && cut && cut.mode !== 'none' && cut.depth > 0.001) {
+      const f = Math.min(1, cut.depth / this.job.t), light = document.documentElement.dataset.theme === 'light';
+      const from = light ? [201, 206, 214] : [174, 182, 194], to = light ? [29, 33, 40] : [5, 6, 10];
+      const shade = `rgb(${from.map((v, i) => Math.round(v + (to[i] - v) * f)).join(',')})`;
+      ctx.beginPath();
+      for (const p of flatten(s, parent || undefined)) {
+        for (let i = 0; i < p.pts.length; i++) { const q = this.toScreen(p.pts[i]); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+        if (p.closed) ctx.closePath();
+      }
+      if (cut.mode === 'fill') { ctx.fillStyle = shade; ctx.fill('evenodd'); }
+      else { ctx.strokeStyle = shade; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(2, this.bit().dia * this.view.scale); ctx.stroke(); }
+    }
+    super._drawShape(ctx, s, selected, C, parent);
+  }
+
+  themeChanged() { if (this.preview) this.preview.view.setTheme(); this.redraw(); }
+
+  importData(files) { return tools.importFiles(this, files); }
+
+  // ---------------------------------------------------------------- output
+  gcode(silent = false) {
+    this._compute();
+    return super.gcode(silent);
+  }
+
+  /** Hand the job to the Machine screen of the CNC tab, which owns the connection to the router. */
+  _toMachine(program) {
+    const cnc = this.app.cnc;
+    cnc.machinePanel.loadProgram(program);
+    this.app.setViewMode('cnc');
+    cnc.setMode('machine');
+  }
+
+  /** Copy the drawing and its worked-out toolpaths into the CNC tab, for the settings this tab does not show. */
+  async openInCnc() {
+    const cnc = this.app.cnc;
+    const has = cnc.doc.shapes.length || cnc.doc.toolpaths.length;
+    if (has && !(await confirmDialog('Replace the CNC drawing?', 'The CNC tab already has a drawing. It will be replaced by this one, with a toolpath for each kind of cut. You can undo this from Version history.', 'Replace'))) return;
+    this._derive();
+    const copy = deep(this.doc);
+    copy.toolpaths.forEach((tp, i) => { tp.id = 'tp' + Date.now().toString(36) + i; });
+    cnc.load(copy);
+    this.app._markDirty();
+    this.app.setViewMode('cnc');
+    toast('Copied to the CNC tab. Changes made there stay there.');
+  }
+
+  // ---------------------------------------------------------------- menus and keys
+  _contextMenu(e) {
+    const raw = this.toBed(e), s = this.hit(raw);
+    if (s && !this.sel.includes(s.id)) this.select([s.id]);
+    const n = this.sel.length, cut = n ? this.cutOf(this.selected()[0]) : null;
+    popupMenu([
+      ...CUT_MODES.map(([id, label]) => ({ label, icon: MODE_ICON[id], disabled: !n, checked: !!cut && cut.mode === id, onClick: () => this.setCut({ mode: id }) })), 'sep',
+      { label: 'Cut all the way through', disabled: !n, onClick: () => this.setCut({ depth: this.job.t }) }, 'sep',
+      { label: 'Copy', shortcut: 'Ctrl+C', disabled: !n, onClick: () => this.copy() }, { label: 'Paste', shortcut: 'Ctrl+V', disabled: !this.clipboard, onClick: () => this.paste() },
+      { label: 'Duplicate', shortcut: 'Ctrl+D', disabled: !n, onClick: () => this.duplicate() }, { label: 'Delete', shortcut: 'Del', disabled: !n, onClick: () => this.remove() }, 'sep',
+      { label: 'Edit nodes', disabled: n !== 1, onClick: () => this.setTool('node') },
+      { label: 'Zoom to the material', onClick: () => this.zoomToBed() }, { label: 'Select all', shortcut: 'Ctrl+A', onClick: () => this.selectAll() },
+    ], { x: e.clientX, y: e.clientY });
+  }
+
+  _key(e) {
+    if (!this.active) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+    if (document.querySelector('.modal-backdrop') || this.app.dashboard.isOpen) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 's') { e.preventDefault(); e.stopPropagation(); this.saveGcode(); return; }
+    // the drawing keys of the shared editor; the CNC tab's own handling is for its preview and Machine screen
+    LaserWorkspace.prototype._key.call(this, e);
+  }
+}
+
+// ---------------------------------------------------------------- dialogs
+const quiet = (el) => el.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+const limits = (ws) => ({ strength: ws.cfg.strength, maxFeed: ws.cfg.maxFeed, maxRpm: ws.cfg.maxRpm });
+
+/** What a material and a bit mean in practice, as one line. */
+export function effectLine(ws, bit, materialKey) {
+  const u = ws.u, r = recommend(bit, materialKey, limits(ws));
+  return `${u.feed(r.feed)} ${u.feedName} · ${u.show(r.passDepth)} ${u.name} a pass · ${r.rpm.toLocaleString()} RPM`;
+}
+
+/** Choose the material and its size; add, change or remove materials of your own. */
+export function materialDialog(ws) {
+  const m = modal({ title: 'Material', width: 720 });
+  quiet(m.body);
+  const j = ws.job;
+  const body = h('div', {});
+  m.body.append(body);
+  const custom = () => deep(ws.cfg.materials || {});
+
+  const editor = (key) => {
+    const src = key ? custom()[key] : { name: '', color: '#cdb893', feed: 1200, doc: 0.4, rpm: 16000, plunge: 0.3, note: '' };
+    const draft = { ...src };
+    const u = ws.u;
+    const name = h('input', { class: 'input', type: 'text', value: draft.name, placeholder: 'For example: Red oak offcuts', maxLength: 40 });
+    name.addEventListener('input', () => { draft.name = name.value; });
+    const color = h('input', { type: 'color', value: draft.color });
+    color.addEventListener('input', () => { draft.color = color.value; });
+    clear(body).append(h('div', { class: 'le-sub' }, key ? 'Change your material' : 'A material of your own'),
+      h('label', { class: 'le-row' }, h('span', {}, 'Name'), name),
+      h('label', { class: 'le-row' }, h('span', {}, 'Colour in the 3D view'), color),
+      numRow('Feed rate with a 6 mm bit', draft.feed, (v) => { draft.feed = v; }, { unit: u.feedName, k: u.k, dp: u.inch ? 1 : 0, min: 20, max: 20000, step: 50, title: 'How fast a 6 mm (1/4 inch) two-flute bit moves through it. Other bits are scaled from this.' }),
+      numRow('Depth of each pass', draft.doc * 100, (v) => { draft.doc = v / 100; }, { unit: '% of the bit width', min: 1, max: 300, step: 5, dp: 0, title: 'A 6 mm bit at 50% cuts 3 mm deeper on each pass' }),
+      numRow('Spindle speed', draft.rpm, (v) => { draft.rpm = v; }, { unit: 'RPM', min: 1000, max: 60000, step: 500, dp: 0 }),
+      numRow('Plunge rate', draft.plunge * 100, (v) => { draft.plunge = v / 100; }, { unit: '% of the feed rate', min: 5, max: 100, step: 5, dp: 0 }),
+      h('div', { class: 'insp-note' }, 'Not sure? Start from the nearest standard material, cut a test piece, and raise the feed rate until the cut sounds and looks right.'),
+      h('div', { class: 'modal-actions' },
+        button({ label: 'Back', cls: 'btn-outline', onClick: list }),
+        button({ label: key ? 'Save' : 'Add material', cls: 'btn-primary', onClick: () => {
+          if (!draft.name.trim()) { toast('Give the material a name', 'warn'); return; }
+          const all = custom(), id = key || 'my' + Date.now().toString(36);
+          all[id] = { ...draft, name: draft.name.trim() };
+          ws.saveCfg({ materials: all });
+          j.material = id;
+          ws.commit();
+          list();
+        } })));
+    setTimeout(() => name.focus(), 30);
+  };
+
+  function list() {
+    const u = ws.u, bit = ws.bit();
+    const set = (k) => (v) => { j[k] = v; ws._syncMachine(); ws.commit(); if (k !== 't') ws.zoomToBed(); list(); };
+    const len = { unit: u.name, k: u.k, dp: u.dp, step: u.step };
+    const grid = h('div', { class: 'vc-cards' });
+    for (const group of MATERIAL_GROUPS) {
+      const entries = Object.entries(MATERIALS).filter(([, mat]) => (mat.group || 'Other') === group);
+      if (!entries.length) continue;
+      grid.append(h('div', { class: 'vc-card-group' }, group));
+      for (const [key, mat] of entries) {
+        const card = h('button', { class: 'vc-card' + (j.material === key ? ' on' : ''), type: 'button', title: mat.note || mat.name },
+          h('span', { class: 'vc-swatch big', style: { background: mat.color } }),
+          h('span', { class: 'vc-card-text' }, h('b', {}, mat.name), h('small', {}, effectLine(ws, bit, key)), mat.note ? h('small', { class: 'vc-note' }, mat.note) : null));
+        card.dataset.material = key;
+        card.addEventListener('click', () => { j.material = key; ws.commit(); list(); });
+        if (mat.custom) {
+          const tools2 = h('span', { class: 'vc-card-tools' },
+            button({ icon: 'pencil', cls: 'btn-ghost', title: 'Change this material', onClick: (e) => { e.stopPropagation(); editor(key); } }),
+            button({ icon: 'trash', cls: 'btn-ghost', title: 'Remove this material', onClick: (e) => { e.stopPropagation(); const all = custom(); delete all[key]; if (j.material === key) j.material = 'softwood'; ws.saveCfg({ materials: all }); ws.commit(); list(); } }));
+          card.append(tools2);
+        }
+        grid.append(card);
+      }
+    }
+    clear(body).append(
+      h('div', { class: 'le-sub' }, 'Size of the piece'),
+      h('div', { class: 'vc-size' },
+        numRow('Width (X)', j.w, set('w'), { ...len, min: 5, max: 5000 }), numRow('Height (Y)', j.h, set('h'), { ...len, min: 5, max: 5000 }),
+        numRow('Thickness', j.t, set('t'), { ...len, min: 0.1, max: 500, step: u.inch ? 0.01 : 0.1 }),
+        selectRow('Units', j.units, [['mm', 'Millimetres'], ['in', 'Inches']], (v) => { j.units = v; ws.commit(); list(); })),
+      h('div', { class: 'le-sub' }, 'What it is made of'),
+      h('div', { class: 'insp-note' }, `Each material shows the speed and depth it is cut at with the bit you have chosen (${toolLabel(bit, j.units)}). Harder materials are cut slower and shallower, so they take longer.`),
+      grid,
+      h('div', { class: 'modal-actions' },
+        button({ label: 'Add a material of your own', icon: 'plus', cls: 'btn-outline', onClick: () => editor(null) }),
+        button({ label: 'Done', cls: 'btn-primary', onClick: () => m.close() })));
+  }
+  list();
+  return m;
+}
+
+/** Choose the bit, seeing what each one does in the chosen material. */
+export function bitDialog(ws) {
+  const m = modal({ title: 'Bit', width: 720 });
+  quiet(m.body);
+  const j = ws.job, body = h('div', {});
+  let kind = 'all';
+  m.body.append(body);
+  const render = () => {
+    const u = ws.u, cur = ws.bit(), mat = MATERIALS[j.material] || MATERIALS.softwood;
+    const seg = h('div', { class: 'segmented' });
+    for (const [id, label] of [['all', 'All'], ...TOOL_TYPES]) { const b = button({ label: label.replace(/ \(.*/, ''), cls: kind === id ? 'active' : '', onClick: () => { kind = id; render(); } }); seg.append(b); }
+    const grid = h('div', { class: 'vc-cards' });
+    for (const bit of ws.bits().filter((b) => kind === 'all' || b.type === kind)) {
+      const does = { end: `Flat bottoms and square walls. Inside corners come out rounded to ${u.show(bit.dia / 2)} ${u.name}.`, ball: 'Rounded grooves and smooth 3D surfaces.', vbit: 'Sharp V grooves: lettering, signs and chamfers. The deeper it goes, the wider the cut.', drill: 'Round holes straight down. Not for sideways cuts.' }[bit.type] || '';
+      const card = h('button', { class: 'vc-card' + (toolKey(bit) === toolKey(cur) ? ' on' : ''), type: 'button', title: does },
+        bitPicture(bit),
+        h('span', { class: 'vc-card-text' }, h('b', {}, toolLabel(bit, j.units)), h('small', {}, effectLine(ws, bit, j.material)), h('small', { class: 'vc-note' }, does)));
+      card.dataset.bit = bit.name || '';
+      card.addEventListener('click', () => { j.bit = deep(bit); ws.commit(); render(); });
+      grid.append(card);
+    }
+    clear(body).append(
+      h('div', { class: 'insp-note' }, `Pick the bit that is in the machine. The numbers are what it is cut with in ${mat.name}: a thin bit reaches finer detail but has to go slower and take more passes.`),
+      seg, grid,
+      h('div', { class: 'modal-actions' },
+        button({ label: 'Add or change bits…', icon: 'pencil', cls: 'btn-outline', onClick: () => { m.close(); dialogs.settingsDialog(ws, 'bits'); } }),
+        button({ label: 'Done', cls: 'btn-primary', onClick: () => m.close() })));
+  };
+  render();
+  return m;
+}
+
+/** Speeds and pass depth: suggested from the material and bit, or typed in. */
+export function cutSettingsDialog(ws) {
+  const m = modal({ title: 'Cut settings', width: 520 });
+  quiet(m.body);
+  const j = ws.job, body = h('div', {});
+  m.body.append(body);
+  const render = () => {
+    const u = ws.u, f = ws.feeds(), mat = MATERIALS[j.material] || MATERIALS.softwood;
+    const cs = j.cutSettings || (j.cutSettings = { auto: true });
+    const set = (k) => (v) => { cs[k] = v; ws.commit(); render(); };
+    const feed = (label, k, title) => numRow(label, f[k], set(k), { unit: u.feedName, k: u.k, dp: u.inch ? 1 : 0, min: 1, max: 100000, step: u.inch ? 1 : 50, disabled: f.auto, title });
+    clear(body).append(
+      checkRow(`Automatic for ${toolLabel(ws.bit(), j.units)} in ${mat.name}`, f.auto, (v) => { cs.auto = v; if (!v) for (const k of FEED_KEYS) cs[k] = f[k]; ws.commit(); render(); }, 'Suggested from the material, the bit and how sturdy your machine is. Turn it off to type your own.'),
+      feed('Feed rate', 'feed', 'How fast the bit moves sideways through the material'),
+      feed('Plunge rate', 'plunge', 'How fast the bit goes down into the material'),
+      numRow('Spindle speed', f.rpm, set('rpm'), { unit: 'RPM', min: 0, max: 100000, step: 500, dp: 0, disabled: f.auto }),
+      numRow('Depth of each pass', f.passDepth, set('passDepth'), { unit: u.name, k: u.k, dp: u.dp, min: 0.02, max: 200, step: u.inch ? 0.005 : 0.1, disabled: f.auto, title: 'A deep cut is made in several passes of this depth' }),
+      numRow('Stepover', f.stepover, set('stepover'), { unit: u.name, k: u.k, dp: u.dp, min: 0.02, max: 200, step: u.inch ? 0.005 : 0.1, disabled: f.auto, title: 'When clearing out a shape, how far apart the passes are' }),
+      h('div', { class: 'le-sub' }, 'New shapes'),
+      numRow('Depth a new shape starts at', ws.defaultDepth(), (v) => { j.defaultDepth = v; ws.commit(); render(); }, { unit: u.name, k: u.k, dp: u.dp, min: 0.05, max: j.t, step: u.inch ? 0.01 : 0.5 }),
+      h('div', { class: 'insp-note' }, 'These are starting points. How sturdy the machine is (set under More → Machine and G-code settings) scales the automatic values.'),
+      h('div', { class: 'modal-actions' }, button({ label: 'Done', cls: 'btn-primary', onClick: () => m.close() })));
+  };
+  render();
+  return m;
+}
+
+/** A last look before cutting: what will happen, what to check, then send or save. */
+export function carveDialog(ws) {
+  const out = ws.gcode(true);
+  if (!out) { toast('There is nothing to cut yet. Draw a shape and give it a depth.', 'warn', 4500); return null; }
+  const m = modal({ title: 'Carve', width: 560 });
+  quiet(m.body);
+  const j = ws.job, u = ws.u, s = ws.summary(), mat = MATERIALS[j.material] || MATERIALS.softwood;
+  const checks = [
+    `${mat.name}, ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}, is clamped down and cannot move`,
+    `The ${toolLabel(ws.bit(), j.units)} is in the machine and tight`,
+    `X and Y zero are set at the ${{ bl: 'front left corner', br: 'front right corner', tl: 'back left corner', tr: 'back right corner', c: 'centre' }[j.xyZero]} of the piece, and Z zero on ${j.zZero === 'bed' ? 'the machine bed' : 'its top'}`,
+    'Clamps are out of the way of every cut, and I can reach the stop button',
+  ];
+  const boxes = checks.map((text) => { const cb = h('input', { type: 'checkbox' }); cb.addEventListener('change', sync); return { cb, row: h('label', { class: 'check vc-check' }, cb, text) }; });
+  const send = button({ label: 'Send to the machine', icon: 'cncMachine', cls: 'btn-primary', title: 'Opens the Machine screen of the CNC tab with this job loaded', onClick: () => { m.close(); ws.sendToMachine(); } });
+  function sync() { send.classList.toggle('disabled', !boxes.every((b) => b.cb.checked)); }
+  m.body.append(
+    h('div', { class: 'vc-carve-sum' }, h('b', {}, `About ${formatTime(s.time)}`), h('span', {}, `${s.cuts} cut${s.cuts === 1 ? '' : 's'} · deepest ${u.show(-out.stats.deepest)} ${u.name} · ${out.text.split('\n').length.toLocaleString()} lines of G-code for ${POSTS[ws.cfg.post].name.replace(/ \(.*/, '')}`)),
+    ...s.warnings.map((w) => h('div', { class: 'cnc-note-warn' }, w)),
+    h('div', { class: 'le-sub' }, 'Before you start'), ...boxes.map((b) => b.row),
+    h('div', { class: 'insp-note' }, 'Run a new job high above the material first and watch it. Never leave a running machine alone.'),
+    h('div', { class: 'modal-actions' },
+      button({ label: 'Cancel', cls: 'btn-outline', onClick: () => m.close() }),
+      button({ label: 'Save G-code…', icon: 'export', cls: 'btn-outline', onClick: () => { m.close(); ws.saveGcode(); } }), send));
+  sync();
+  void platform;
+  return m;
+}

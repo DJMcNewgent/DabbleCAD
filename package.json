@@ -1,7 +1,7 @@
 {
   "name": "dabblecad",
   "productName": "DabbleCAD",
-  "version": "1.5.17",
+  "version": "2.0.0",
   "description": "One offline, open-source app for 3D design, laser projects, and depth maps. Tinkercad-style modeling; runs locally, no account needed.",
   "main": "electron/main.js",
   "author": "DJMcNewgent",
@@ -24,6 +24,8 @@
     "test:depth": "vite build && node tools/run.js --smoke=tools/smoke-depth.js",
     "test:save": "vite build && node tools/run.js --smoke=tools/smoke-save.js",
     "test:touch": "vite build && node tools/run.js --smoke=tools/smoke-touch.js",
+    "test:v2": "vite build && node tools/run.js --smoke=tools/smoke-v2.js",
+    "test:vcnc": "vite build && node tools/run.js --smoke=tools/smoke-vcnc.js",
     "test:all": "npm run build && node tools/test.js",
     "test:packaged": "node tools/test.js --packaged"
   },

@@ -91,7 +91,7 @@ export class ShapesPanel {
       const n = nodeFromCatalog(entry);
       return n;
     }).then((url) => { if (url) { img.src = url; img.style.visibility = ''; } });
-    const tile = h('div', { class: 'shape-tile', role: 'button', tabindex: '0', 'aria-label': entry.name, title: entry.special === 'scribble' ? 'Scribble: draw your own shape' : entry.special === 'sketch' ? 'Sketch: draw an exact outline with typed sizes, then pull it into 3D' : `${entry.name}: drag onto the workplane, or click then click to place` }, img, h('span', {}, entry.name));
+    const tile = h('div', { class: 'shape-tile', role: 'button', tabindex: '0', 'aria-label': entry.name, title: entry.special === 'relief' ? 'Picture relief: turn a photo into a lithophane or a raised relief' : entry.special === 'scribble' ? 'Scribble: draw your own shape' : entry.special === 'sketch' ? 'Sketch: draw an exact outline with typed sizes, then pull it into 3D' : `${entry.name}: drag onto the workplane, or click then click to place` }, img, h('span', {}, entry.name));
     if (entry.cat === 'mine') {
       const del = h('button', { class: 'shape-del', type: 'button', title: 'Remove from Your Creations' }, '×');
       del.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -109,14 +109,15 @@ export class ShapesPanel {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault(); e.stopPropagation();
       if (entry.special === 'sketch') this.app.openSketch(null);
+      else if (entry.special === 'relief') this.app.openRelief();
       else if (entry.special === 'scribble') this.app.openScribble(null);
       else this.editor.addAtViewCenter(nodeFromCatalog(entry));
     });
     tile.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      if (entry.special === 'scribble' || entry.special === 'sketch') {
-        const upOnce = () => { window.removeEventListener('pointerup', upOnce); if (entry.special === 'sketch') this.app.openSketch(null); else this.app.openScribble(null); };
+      if (entry.special === 'scribble' || entry.special === 'sketch' || entry.special === 'relief') {
+        const upOnce = () => { window.removeEventListener('pointerup', upOnce); if (entry.special === 'sketch') this.app.openSketch(null); else if (entry.special === 'relief') this.app.openRelief(); else this.app.openScribble(null); };
         window.addEventListener('pointerup', upOnce);
         // a finger that scrolls the list is taken over by the list: that was not a tap
         window.addEventListener('pointercancel', () => window.removeEventListener('pointerup', upOnce), { once: true });

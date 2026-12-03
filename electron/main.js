@@ -18,8 +18,12 @@ const SHOT = argValue('shot');
 const DEV_URL = argValue('dev-url');
 
 if (SMOKE) {
-  // Keep test runs away from the user's real designs and settings.
-  app.setPath('userData', path.join(os.tmpdir(), 'dabblecad-smoke-' + process.pid));
+  // Keep test runs away from the user's real designs and settings. Process numbers come round again,
+  // so a folder left by an earlier run is emptied first, and this run's folder is removed when it ends.
+  const smokeDir = path.join(os.tmpdir(), 'dabblecad-smoke-' + process.pid);
+  try { fs.rmSync(smokeDir, { recursive: true, force: true }); } catch { /* in use: carry on with it */ }
+  app.setPath('userData', smokeDir);
+  process.on('exit', () => { try { fs.rmSync(smokeDir, { recursive: true, force: true }); } catch { /* still locked: the next run with this number clears it */ } });
 }
 
 // ---------------------------------------------------------------- settings

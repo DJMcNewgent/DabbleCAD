@@ -2,6 +2,7 @@
 import { h, clear, button, toast, modal, promptDialog } from '../ui/dom.js';
 import { pathFromPolys, flatten, boundsOf, translate, mul, deep } from '../laser/model.js';
 import { offsetPolys } from '../laser/ops.js';
+import { nestDialog } from '../laser/nest.js';
 import { POSTS } from './gcode.js';
 import { DEFAULT_TOOLS, TOOL_TYPES } from './tooldb.js';
 import { numRow, selectRow, checkRow, quiet, unitsOf, trim } from './ui.js';
@@ -104,14 +105,10 @@ export function nest(ws, gap = 10, margin = 10) {
   return { placed: items.length - missed, missed };
 }
 
-export async function nestSelection(ws) {
-  if (!ws.movable().length) return toast('Select the parts to arrange first', 'warn');
+/** Arrange the selected parts (or all of them) on the material by their real outlines. */
+export function nestSelection(ws) {
   const u = unitsOf(ws.job.units);
-  const v = await promptDialog('Fit parts onto the material', `Gap to leave between parts (${u.name}). Allow at least the width of the bit, plus a little.`, u.show(10));
-  if (v == null) return;
-  const gap = Math.max(0, parseFloat(v) / u.k || 0);
-  const r = nest(ws, gap, Math.max(5, gap));
-  toast(r.missed ? `${r.placed} placed. ${r.missed} did not fit on the material.` : `Arranged ${r.placed} part${r.placed === 1 ? '' : 's'}`, r.missed ? 'warn' : 'info', 4000);
+  return nestDialog(ws, { name: u.name, k: u.k });
 }
 
 // ---------------------------------------------------------------- set-up
@@ -135,6 +132,7 @@ export function settingsDialog(ws, tab = 'machine') {
       selectRow('Coolant output', c.coolant, [['off', 'Off'], ['flood', 'Flood / dust extraction (M8)'], ['mist', 'Mist (M7)']], set('coolant')),
       selectRow('When finished', c.park, [['none', 'Stay above the last cut'], ['zero', 'Go back to X0 Y0']], set('park')),
       checkRow('Save a separate file for each bit', c.splitByTool, set('splitByTool'), 'For controllers where you would rather start a fresh file after each bit change'),
+      checkRow('Write curves as arcs (G2 / G3)', !!c.arcs, set('arcs'), 'Circles and round corners become single arc moves instead of many short lines: a smaller file and smoother motion. Leave off if your controller has trouble with arcs'),
       h('div', { class: 'insp-note' }, POSTS[c.post].toolChange === 'pause' ? 'With several bits in one file, the job pauses for each change. In the Machine tab you can jog and set Z zero again before carrying on.' : 'Bit changes are written as T and M6 commands.'),
       h('div', { class: 'le-sub' }, 'Your machine'),
       selectRow('Build', String(c.strength), [['0.6', 'Light (small desktop machines, 3018)'], ['1', 'Standard (belt or screw driven hobby routers)'], ['1.4', 'Rigid (heavy frame, strong spindle)']], (v) => set('strength')(parseFloat(v)), { title: 'Scales the automatic speeds and depths' }),

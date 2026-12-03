@@ -397,11 +397,13 @@ export class MeshPanel {
 
   async measure() {
     const o = this._overlay([]);
-    const pts = await this.ed.pickPoints(2, 'Measure: click two points.', (list) => { const p = list[list.length - 1].point; this._marker(o, p.toArray(), Math.max(0.4, this.vp.unitsPerPixel(p) * 5), 0xffd54f); this.vp.requestRender(); });
+    const pts = await this.ed.pickPoints(2, 'Measure: click two points. A click near a corner snaps to it.', (list) => { const p = list[list.length - 1].point; this._marker(o, p.toArray(), Math.max(0.4, this.vp.unitsPerPixel(p) * 5), 0xffd54f); this.vp.requestRender(); }, { snap: true });
     if (!pts) { this.clearOverlay(); return; }
     const a = pts[0].point, b = pts[1].point;
     this._line(o, a.toArray(), b.toArray());
     const d = b.clone().sub(a);
+    this.lastMeasure = { distance: d.length(), dx: Math.abs(d.x), dy: Math.abs(d.y), dz: Math.abs(d.z) };
+    toast(`Distance ${fmt(d.length(), 2)} mm  (X ${fmt(Math.abs(d.x), 2)} · Y ${fmt(Math.abs(d.y), 2)} · Z ${fmt(Math.abs(d.z), 2)})`, 'info', 6000);
     this._show('Measure', [['Distance', fmt(d.length(), 3) + ' mm'], ['Along X', fmt(Math.abs(d.x), 3) + ' mm'], ['Along Y', fmt(Math.abs(d.y), 3) + ' mm'], ['Along Z', fmt(Math.abs(d.z), 3) + ' mm'],
       ['Angle between the two surfaces', fmt((pts[0].normal.angleTo(pts[1].normal) * 180) / Math.PI, 1) + '°']],
     [button({ label: 'Measure again', cls: 'btn-outline', onClick: () => this.measure() })]);
@@ -570,6 +572,7 @@ export class MeshPanel {
   }
 
   setSlice(on, height) {
+    if (on && this.app.section && this.app.section.on) this.app.section.set(false);
     this.sliceOn = on;
     if (height != null) this.sliceHeight = height;
     const r = this.vp.renderer;

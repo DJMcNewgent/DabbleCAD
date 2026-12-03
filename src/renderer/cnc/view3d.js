@@ -34,6 +34,7 @@ export class PathView3D {
     this.scene.add(this.stockGroup, this.pathGroup, this.toolGroup);
     this.stock = { x0: 0, y0: 0, w: 300, h: 300, t: 18 };
     this.showPath = true;
+    this.colors = { top: WOOD.clone(), cut: CUT.clone(), deep: DEEP.clone() };
     this.setTheme();
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
@@ -65,6 +66,21 @@ export class PathView3D {
     for (const o of [...group.children]) { group.remove(o); o.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }); }
   }
 
+  /** Show the stock as a particular material: its own colour on top, darker where it has been cut. */
+  setMaterialColor(hex) {
+    const top = new THREE.Color(hex || '#dcbf8f');
+    const hsl = { h: 0, s: 0, l: 0 };
+    top.getHSL(hsl);
+    // cut faces are a darker, slightly richer shade of the same colour (lighter instead on very dark materials)
+    const dark = hsl.l < 0.25;
+    this.colors = {
+      top,
+      cut: new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 1.1), dark ? hsl.l + 0.16 : hsl.l * 0.7),
+      deep: new THREE.Color().setHSL(hsl.h, Math.min(1, hsl.s * 1.15), dark ? hsl.l + 0.3 : hsl.l * 0.42),
+    };
+    this.render();
+  }
+
   /** stock: { x0, y0, w, h, t }; solid = draw the block itself (off when a simulated surface is shown). */
   setStock(stock, solid = true) {
     this.stock = { ...stock };
@@ -74,7 +90,7 @@ export class PathView3D {
     const { x0, y0, w, h, t } = stock, top = stock.zTop || 0;
     const box = new THREE.BoxGeometry(w, h, t);
     box.translate(x0 + w / 2, y0 + h / 2, top - t / 2);
-    if (solid) this.stockGroup.add(new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: WOOD, roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false })));
+    if (solid) this.stockGroup.add(new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: this.colors.top, roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false })));
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x8b98aa }));
     this.stockGroup.add(edges);
     // the machine bed under the stock
@@ -159,7 +175,7 @@ export class PathView3D {
     for (let k = 0; k < H.length; k++) {
       const z = H[k];
       pos.array[k * 3 + 2] = z;
-      if (z > -1e-4) c.copy(WOOD); else c.copy(CUT).lerp(DEEP, Math.min(1, -z / t));
+      if (z > -1e-4) c.copy(this.colors.top); else c.copy(this.colors.cut).lerp(this.colors.deep, Math.min(1, -z / t));
       col.array[k * 3] = c.r; col.array[k * 3 + 1] = c.g; col.array[k * 3 + 2] = c.b;
     }
     pos.needsUpdate = true; col.needsUpdate = true;

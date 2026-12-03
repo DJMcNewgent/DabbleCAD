@@ -7,6 +7,9 @@ import {
   makeRect, makeEllipse, makePolygon, makePath, makeGroup, cloneShape, deep, walkShapes, flatten, boundsOf, hitShape, toPath, typeLabel, lid,
 } from './model.js';
 import { DEFAULT_MACHINE, machineOf, planJob, toGcode, frameGcode, toMachine, usedLayers, formatTime, sValue } from './gcode.js';
+import { tileGrid, tileLaserPlan } from '../core/tiling.js';
+import { tileDialog } from '../ui/tiledialog.js';
+import { nestDialog } from './nest.js';
 import * as extras from './extras.js';
 import { setTextVariables } from './model.js';
 import { LaserDevice } from './device.js';
@@ -145,6 +148,7 @@ export class LaserWorkspace {
       tb('import', 'Import SVG, DXF or images (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', onClick: () => this.saveGcode() },
+        { label: 'Save G-code as tiles (design bigger than the bed)…', onClick: () => tileDialog(this, 'laser') },
         { label: 'Export SVG…', onClick: () => tools.exportVector(this, 'svg') },
         { label: 'Export DXF…', onClick: () => tools.exportVector(this, 'dxf') },
       ]),
@@ -192,6 +196,7 @@ export class LaserWorkspace {
         { label: 'Remove image mask', onClick: () => extras.unmaskImage(this) },
         'sep',
         { label: 'Grid array…', onClick: () => tools.gridArrayDialog(this) },
+        { label: 'Fit parts onto the bed (nest)…', onClick: () => nestDialog(this) },
         { label: 'Circular array…', onClick: () => tools.circularArrayDialog(this) },
         'sep',
         { label: 'Trace image…', onClick: () => tools.traceDialog(this) },
@@ -1542,6 +1547,31 @@ export class LaserWorkspace {
     const plan = this.plan();
     if (!plan.bounds) return toast('There is nothing to frame', 'warn');
     for (const line of frameGcode(plan, this.doc, this.machine, rubber).split('\n').filter(Boolean)) this.device.send(line, false);
+  }
+
+  /**
+   * The job as one program for each bed-sized tile of the design. Returns [{ tile, text, stats }].
+   * Every file is in plain bed coordinates: the tile's top left corner is the bed's.
+   */
+  tileGcode({ overlap = 10 } = {}) {
+    const plan = this.plan();
+    if (!plan.bounds) return [];
+    const m = this.machine, b = plan.bounds, out = [];
+    for (const tile of tileGrid({ x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, m.bedW, m.bedH, overlap)) {
+      const part = tileLaserPlan(plan, tile, m.rapid);
+      if (!part.bounds) continue;
+      out.push({ tile, text: toGcode(part, { ...this.doc, startFrom: 'absolute', registration: null }, m), stats: part.stats });
+    }
+    return out;
+  }
+
+  tileNote() {
+    const b = this.plan().bounds || { x0: 0, y0: 0, w: 0, h: 0 }, n = (v) => String(+v.toFixed(1));
+    return {
+      ext: 'gcode',
+      intro: [`${this.app.editor.doc.name || 'Job'}: tiles for a design ${n(b.w)} x ${n(b.h)} mm on a ${n(this.machine.bedW)} x ${n(this.machine.bedH)} mm bed`, 'For each file: slide the material so the tile lies on the bed with its top left corner at the bed\'s top left corner, then run the file.'],
+      where: (t) => `Starts ${n(t.x0 - b.x0)} mm from the left edge and ${n(t.y0 - b.y0)} mm from the top edge of the design. Covers ${n(t.x1 - t.x0)} x ${n(t.y1 - t.y0)} mm.`,
+    };
   }
 
   async saveGcode() {

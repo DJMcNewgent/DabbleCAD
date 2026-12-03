@@ -9,15 +9,38 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 2 December 2026 (version 1.5.15)
+## Update: 2 December 2026 (version 2.0.0)
 
-New since version 1.5.0:
+New in version 2.0:
+
+- **Visual CNC:** a new tab for quick carving. Give each shape a depth and watch the finished
+  piece appear in 3D beside the drawing. See [Visual CNC workspace](#visual-cnc-workspace).
+- **Search** (`Ctrl+K`): type a few letters to find any command, shape, or saved design.
+- **Version history:** earlier copies of a design are kept as you work, and you can go back to one.
+- **Sums in size boxes:** `25.4*2`, `(30-4)/2`, `1/4in`, `3 cm`.
+- **Sketch:** spin an outline round an axis like a lathe, or twist and taper it as it rises.
+- **New generators:** spur gears and racks, Gridfinity bins and base plates, knobs, corner
+  brackets, honeycomb panels, timing pulleys, coil springs, a project box, wall hooks, cable
+  clips, a Loft / Vase shape, and screw holes for countersunk screws, nuts, and heat-set inserts.
+- **Picture relief:** a photo becomes a lithophane, or a drawing a raised relief, flat or curved.
+- **More tools** (new toolbar button): lay a shape flat on a face, split a part for printing with
+  alignment pegs, twist, taper or bend any shape, wrap text round a cylinder, sweep a bar or tube
+  along a sketched outline, and arrange parts on the bed.
+- **Section view** (`X`), **Measure** (`U`), an **exploded view**, and a **turntable animation**
+  saved as a GIF.
+- **Lessons:** three short walk-throughs that tick off each step as you do it.
+- **Export:** a separate file for each part in one `.zip`, and a dimensioned drawing as PDF or SVG.
+- **Laser and CNC:** true-shape nesting, tiling for jobs bigger than the machine, 26 CNC
+  materials, 34 bits, and optional arc moves (`G2` / `G3`) in CNC G-code.
+
+Also new since version 1.5.0:
 
 - **Android app (experimental):** the same editor on a tablet or phone. Get the `.apk` from the
   [latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest); see
   [Touch screens and Android](#touch-screens-and-android).
-- **Touch gestures:** one finger orbits, two fingers pan and zoom, press and hold opens the menu
-  or starts a selection box. Small windows and screens get a layout that fits.
+- **Touch screens:** one finger orbits, two fingers pan and zoom, press and hold opens the menu
+  or starts a selection box. The shape list scrolls with a finger: tap a shape, then tap where
+  it should go. Small windows and phones get a layout that fits.
 - **Exact sizes in the Shape panel:** Length, Width and Height for boxes, cylinders and polygons;
   Diameter and Height for the tube. Radius, bevel, wall thickness and rounded edges stay the same
   size in millimetres when a shape is resized.
@@ -26,18 +49,14 @@ New since version 1.5.0:
 - **Tube:** starts shorter so you can see through it, and rounding its edges is instant and keeps
   the hole open. Rounding only the upright edges leaves the wall thickness exactly as set.
 - **Placing shapes:** a new shape lands on the face under the pointer, which lights up green
-  (hold Ctrl for the workplane). Align can now line shapes up to one shape that stays put.
+  (hold Ctrl for the workplane). Align can now line shapes up to one shape that stays put, and
+  Align and Mirror switch off when you click anywhere else.
 - **Handles:** a dashed height line through the middle of the shape, a height handle that moves
   to the underside when you look from below, and a box to type a rotation angle. Faint dashed
-  lines join the corner handles, and a shape raised off the workplane shows a dashed line down
-  to it with its height.
-- **New shapes:** Box Shell in Basic Shapes (a box with just its walls, with a wall thickness
-  and corner radius that keep their size when it is resized, and an optional bottom), and
-  Diamond Prism in More Shapes.
-- **Touch screens:** the shape list scrolls with a finger. Tap a shape, then tap where it
-  should go; dragging it out sideways still works. On a phone held sideways the whole shape
-  panel scrolls, so the shapes can be reached.
-- **Your designs:** right-click a design for Open, Duplicate, Rename and Delete.
+  lines join the corner handles, and a raised shape shows its height above the workplane.
+- **New shapes:** Box Shell in Basic Shapes and Diamond Prism in More Shapes.
+- **Your designs:** right-click a design for Open, Duplicate, Rename and Delete. Right-click any
+  text box for Cut, Copy and Paste.
 - **Starts on more computers:** falls back to software rendering without a usable graphics card,
   and follows the system's light or dark setting.
 - **Installers:** Windows builds are code-signed. The Linux AppImage no longer needs libfuse2
@@ -45,7 +64,7 @@ New since version 1.5.0:
 
 Every version is listed under [Releases](https://github.com/DJMcNewgent/DabbleCAD/releases).
 
-DabbleCAD puts four maker tools in a single desktop app, saved together in one design:
+DabbleCAD puts five maker tools in a single desktop app, saved together in one design:
 
 - **3D Design:** shape-based modeling inspired by Tinkercad. Drag shapes onto a
   workplane, stretch and rotate them, turn some into holes, group them into one part,
@@ -54,6 +73,8 @@ DabbleCAD puts four maker tools in a single desktop app, saved together in one d
   G-code or send it to a GRBL-compatible laser over USB.
 - **CNC:** draw or import artwork, pick what to cut out, pocket, V-carve, or drill,
   watch a 3D preview carve it, then save G-code or run a GRBL-compatible router.
+- **Visual CNC:** the quick way to carve. Give each shape a depth and watch the
+  finished piece appear in 3D beside the drawing as you work.
 - **Depth Map Studio:** turn a 3D model or an image into a height map for relief
   engraving.
 
@@ -217,14 +238,53 @@ storage instead and are separate from the desktop library.
 - Round or bevel the outside edges of any shape or group: all of them, all but the bottom,
   top only, bottom only, or sides only.
 - Fill inside corners with a fillet or a slope, which makes brackets and ribs stronger.
-- Resize, rotate, lift, mirror, align, and type exact dimensions.
+- Resize, rotate, lift, mirror, align, and type exact dimensions. Size boxes take
+  sums and units: `25.4*2`, `(30-4)/2`, `1/4in`, `3 cm`.
+- **Search** (`Ctrl+K`): type a few letters to find any command, shape, or saved design.
+- **Objects list** with a search box; open a group to see the parts inside it.
 - Drag a box on empty space to select every shape it touches; Shift adds to the selection.
 - Workplanes on faces, a ruler, notes, patterns, duplicate-and-repeat, and Cruise.
 - Freehand Scribble shapes with extrusion.
 - **Sketch:** draw rectangles, circles, and polygons with typed sizes and cut-outs,
-  then pull the outline up into 3D. Double-click the result to edit the sketch.
+  then pull the outline up into 3D, or spin it around an axis like a lathe (vases,
+  knobs, pulleys, rings). Double-click the result to edit the sketch.
+- **Twist and taper:** any sketch, scribble, or imported SVG outline can turn as it
+  rises and narrow or widen towards the top.
 - **Generators** in real millimetres: bolts and nuts with printable threads,
-  standoffs, a two-leaf hinge, snap clips, and a box with a fitted lid.
+  standoffs, a two-leaf hinge, snap clips, a box with a fitted lid, involute spur
+  gears (straight or helical) with a matching rack, storage bins and base plates on
+  the 42 mm Gridfinity grid, knobs for round, D and hex shafts, corner brackets,
+  honeycomb panels, and screw holes (countersunk, counterbored, with a nut trap, sized
+  for a heat-set insert, or undersized for a screw to bite into) for M2 to M8.
+- **Picture relief:** turn a photo into a lithophane, or a drawing into a raised
+  relief, as a closed solid ready to print. Add a frame, or curve it (60° to 340°) so it
+  stands up by itself or wraps round a lamp.
+- **Box Shell** in Basic Shapes: a box with just its walls, with a wall thickness and
+  corner radius that keep their size when it is resized, and an optional bottom.
+- Faint **dashed lines** join the corner handles of a selected shape, and a shape raised off
+  the workplane shows a dashed line down to it with its height.
+- More **generators**: GT2 and GT3 timing pulleys, coil springs, a project box with
+  screw posts and a lid, wall hooks, cable clips, and **Loft / Vase**, which blends one
+  outline at the bottom into another at the top (circle, square, triangle, hexagon,
+  octagon or star) with an optional twist, bulge and hollow wall.
+- **More tools** (the toolbar button, or search with `Ctrl+K`):
+  - **Lay flat:** click a face and the shape turns to sit on it.
+  - **Split for printing:** cut a part across X, Y or Z, with loose dowels, pegs on one
+    piece, or a plain cut. Pegs are only placed where there is material round them.
+  - **Twist, Taper, Bend:** reshape any single shape.
+  - **Wrap round a cylinder:** select text or a flat shape and a round one; the first
+    is wrapped on, raised or sunk in.
+  - **Sweep:** run a round, square or flat bar, or a tube, along the outline of a
+    Sketch or Scribble.
+  - **Arrange on the bed:** pack the shapes onto the workplane by their real outlines.
+  - **Exploded view:** a slider spreads the parts apart, including the parts of a
+    group. Only the picture changes.
+  - **Turntable animation:** saves a looping GIF of the view turning once.
+- **Lessons:** three short walk-throughs (a first part, a hole, getting ready to
+  print) that tick off each step as you do it.
+- **Section view** (`X`): cut the design open along X, Y or Z to look inside; the cut
+  is only in the picture. **Measure** (`U`): click two points for the distance between
+  them; a click near a corner snaps to it.
 - **Mesh tools** (the *Mesh tools* tab beside the shape library) work on any shape,
   group, or imported model:
   - **Sculpt** with 13 brushes: Draw, Draw 2, Inflate, Flatten, Pinch, Move, Drag, Spike,
@@ -252,7 +312,10 @@ storage instead and are separate from the desktop library.
 - Size, volume, and weight estimates.
 
 **Import:** STL, OBJ, GLB/glTF, 3MF, PLY meshes, SVG, PNG/JPG, and `.dabble`.
-**Export:** STL, 3MF, OBJ, GLB, SVG outlines, PNG pictures, and `.dabble`.
+**Export:** STL, 3MF, OBJ, GLB, SVG outlines, PNG pictures, and `.dabble`. Tick
+**A separate file for each part** to get every shape as its own STL, 3MF, OBJ or GLB,
+set down in the middle of the plate, together in one `.zip`. **Drawing .PDF / .SVG**
+makes an A4 sheet with top, front and side views and the overall sizes.
 Some complex file features may not be preserved; inspect imported geometry.
 
 ### Laser workspace
@@ -287,6 +350,10 @@ same design as your 3D work.
 - Auto-join open paths, delete duplicates, select by layer, and cut-order options.
 - Weld, subtract, intersect, exclude, offset, arrays, trace, align, distribute,
   flip, and rotate.
+- **Nest:** fit parts onto the bed by their real outlines, turning them where it helps,
+  so small parts sit in the hollows of big ones.
+- **Tiles:** a design bigger than the bed is saved as one G-code file per bed-sized
+  piece, in a `.zip` with a note saying where each one goes.
 - Image engraving with threshold, dithering, and grayscale options.
 - QR codes, material, interval, kerf, and focus tests, and outlines from the 3D workspace.
 - **Box maker:** finger-jointed panels for a laser-cut box from its width, depth,
@@ -314,7 +381,8 @@ is saved with the same design as your 3D and laser work.
   polygons, text, node editing, weld / subtract / intersect, offset, arrays, trace,
   SVG / DXF / image import, and outlines from the 3D workspace.
 - A small shape library (star, heart, arrow, gear, slot, cross, ring, tag), **round
-  corners**, and **fit parts onto the material** (simple row packing).
+  corners**, and **fit parts onto the material** by their real outlines (true-shape
+  nesting, with optional turning by 90°).
 - **Material:** size, thickness, material type, where XY zero is (any corner or the
   centre), whether Z zero is the top of the material or the machine bed, and mm or inches.
 - **Toolpaths:** select shapes, then click what to do with them.
@@ -329,11 +397,17 @@ is saved with the same design as your 3D and laser work.
     Studio makes one from an STL or the current 3D design.
 - **Automatic feeds and speeds** suggested from the material, the bit, and how sturdy
   your machine is. Turn it off on any toolpath to set your own.
-- A **bit library** (end mills, ball nose, V-bits, drills) that you can edit.
+- 26 **materials** (woods, plastics, foams, metals and more), each shown in its own
+  colour in the 3D preview, plus any you add yourself.
+- A **bit library** of 34 bits (end mills, ball nose, V-bits, drills) that you can edit.
+- **Tiles:** a piece bigger than the machine can reach is saved as one G-code file per
+  tile, each starting from its own corner.
 - The cutter path is drawn over the drawing as you work, and a **3D preview** carves the
   material on screen. Play it back or drag the slider to step through the job.
 - **G-code** for GRBL / grblHAL / FluidNC, LinuxCNC, Mach3 / Mach4, Marlin, and generic
-  controllers, in one file or one file per bit.
+  controllers, in one file or one file per bit. Optionally, circles and round corners
+  are written as arc moves (`G2` / `G3`) for a much smaller file and smoother motion
+  (**Setup → Write curves as arcs**).
 
 **Machine**
 
@@ -359,6 +433,35 @@ is saved with the same design as your 3D and laser work.
 Check the preview and the first moves of every job, keep the stop button within reach,
 and follow your machine's safety instructions. Suggested speeds are starting points.
 
+### Visual CNC workspace
+
+Switch to **Visual CNC** at the top of the app. The drawing is on the left and a 3D view of
+the carved piece is on the right; every change you make is carved again straight away.
+
+- Draw, import, or bring in the outline of your 3D design, with the same drawing tools as
+  the CNC tab.
+- Select a shape and choose its **cut** on the card over the drawing: clear it out,
+  cut outside or inside its outline, follow the line, or leave it uncut. Drag the
+  **depth** slider from nothing to all the way through. Shapes are shaded darker the
+  deeper they go.
+- Choose the **material** and its size from cards that show how each one is cut with
+  your bit (feed rate, depth per pass, spindle speed). Harder materials cut slower and
+  shallower. Add, change, or remove materials of your own.
+- Choose the **bit** from cards that say what each kind is for and how fast it cuts in
+  the chosen material. With a V-bit, cleared shapes are V-carved.
+- **Cut settings:** automatic speeds, or your own feed, plunge, spindle speed, depth
+  per pass and stepover.
+- Parts cut all the way through get holding **tabs**; pockets are cut first and parts
+  are cut free last.
+- Play the job back or drag the slider to step through it; the estimate updates as you work.
+- **Carve** runs through a short checklist, then loads the job on the CNC tab's Machine
+  screen, or saves its G-code (in one file, or as tiles).
+- **Edit as toolpaths in the CNC tab** copies the drawing across with a toolpath for
+  each kind of cut, for the settings this tab keeps out of the way.
+
+Materials, bits and machine settings are shared with the CNC tab. The Visual CNC drawing
+is saved with the design, separately from the CNC tab's drawing.
+
 ### Depth Map Studio
 
 Create a height map from an STL, an image, or the current 3D design. Adjust levels,
@@ -373,6 +476,13 @@ Suggested material settings are starting points, not calibrated guarantees.
 
 `Ctrl+S` (or `Cmd+S` on Mac) saves the design and its laser and CNC workspaces, even with
 auto-save off.
+
+**Version history:** while you work, DabbleCAD keeps an earlier copy of the design every
+ten minutes or so (the newest 15), plus any you name yourself with **Keep this version**.
+The clock button beside the design name lists them; go back to one, or open it as a
+separate copy. Going back first keeps what you had, so it can be undone. Versions are
+stored with your designs on your computer and can be switched off under
+**Settings → Files**.
 
 With auto-save off and unsaved changes, DabbleCAD asks **Save / Don't save / Cancel**
 before opening the dashboard, switching or creating designs, deleting the current
@@ -425,7 +535,7 @@ npm start
 
 - `npm run dev`: browser development at `http://localhost:5183`.
 - `npm run build`: build the renderer.
-- `npm run test:all`: run all six functional suites with HTTP/WebSocket requests blocked.
+- `npm run test:all`: run all the functional suites with HTTP/WebSocket requests blocked.
 - `npm run package:win`: Windows installer and portable ZIP; run on Windows.
 - `npm run package:mac`: Intel and Apple Silicon DMG/ZIP builds; run on macOS.
 - `npm run package:linux`: x64 AppImage; run on Linux.
@@ -478,13 +588,40 @@ DabbleCAD is an early project, not a claim of production certification.
   job high above the material and watch it before trusting it.
 - CNC machine control is for GRBL-family firmware. The LinuxCNC, Mach, and Marlin
   outputs are G-code files to run in those programs, and have not been run on them.
-- V-carving and 3D relief treat curves as short straight pieces; G-code is all straight
-  moves (no arcs). Suggested feeds and speeds are conservative starting points, not
-  calibrated for your machine, bit, or material.
+- V-carving and 3D relief treat curves as short straight pieces. G-code is all straight
+  moves unless **Write curves as arcs** is on; arcs are only written for flat curves
+  (not ramps or helixes), and have been checked against the simulated controller only.
+  Suggested feeds and speeds are conservative starting points, not calibrated for your
+  machine, bit, or material.
+- Gears use a standard involute tooth and print well as working gears, but are not
+  precision parts. Grid bins and base plates follow the published 42 mm Gridfinity
+  dimensions with a simplified stacking lip; print one bin and one plate and check the
+  fit before making a set.
+- A picture relief becomes a plain triangle mesh: to change its size or thickness
+  afterwards, scale it or make it again from the picture.
 - Not included from dedicated CNC design programs: full 3D model machining beyond
-  height-map relief, two-sided and rotary jobs, tiling of oversized jobs, moulding,
-  prism and thread-milling toolpaths, true-shape nesting, drafting dimensions, and
-  flashing controller firmware.
+  height-map relief, two-sided and rotary jobs, moulding, prism and thread-milling
+  toolpaths, and flashing controller firmware.
+- Visual CNC uses one bit for the whole job and offers clearing and outline cuts only;
+  drilling, chamfers, inlays, textures and 3D relief are in the CNC tab. Its 3D view is a
+  height map of the top surface, so it cannot show undercuts (there are none with these cuts).
+- Tiled jobs depend on how accurately you move the material between tiles; a cut that
+  crosses a seam is stopped and restarted there. Laser tiles drop the run-up at a seam.
+  Tiling has been checked in software only.
+- Nesting works on a grid about 1 mm fine and turns parts by 90° only, so a dedicated
+  nesting program will pack some shapes tighter.
+- The dimensioned drawing shows outlines, sharp edges (including hidden ones) and the
+  three overall sizes; it does not dimension individual holes or features.
+- Timing pulleys use a rounded groove that approximates the GT2 / GT3 tooth; print one and
+  check the belt seats before relying on it. A printed coil spring is only springy in a
+  flexible or tough material.
+- The section view does not fill in the cut face: you see the inside walls of each shape.
+- Split, Twist, Taper, Bend, Wrap and Sweep have no live preview, and what they make is a
+  plain triangle mesh without size boxes; Undo brings the original back. Sweep follows a
+  flat outline only, and Loft blends between its built-in outlines, not ones you draw.
+  Heat-set insert holes use typical insert sizes: check one against your inserts first.
+- The More tools, exploded view, turntable animation and lessons are new in 2.0 and have
+  been checked by automated tests on the desktop, not yet by hand on touch screens.
 - Real laser hardware, native close dialogs, installation, and operating-system
   trust prompts need manual testing in addition to automated tests.
 - Mac release builds must pass the macOS CI jobs and manual launch checks before

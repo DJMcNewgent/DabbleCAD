@@ -9,16 +9,18 @@ import { depthMapStudio } from '../laser/depthmap.js';
 import { boxMakerDialog } from '../laser/boxmaker.js';
 import { computeToolpath, TOOLPATH_TYPES } from './cam.js';
 import { buildGcode, expandMoves, measure, toolLabel, toolKey, formatTime, POSTS } from './gcode.js';
-import { DEFAULT_TOOLS, MATERIALS, recommend } from './tooldb.js';
+import { DEFAULT_TOOLS, MATERIALS, recommend, setCustomMaterials } from './tooldb.js';
 import { CncDevice } from './device.js';
 import { Simulator } from './sim.js';
 import { PathView3D } from './view3d.js';
 import { MachinePanel } from './control.js';
 import { unitsOf, numRow, selectRow, checkRow, textRow, section } from './ui.js';
 import * as dialogs from './dialogs.js';
+import { tileGrid, tileCncProgram } from '../core/tiling.js';
+import { tileDialog } from '../ui/tiledialog.js';
 
 export const DEFAULT_CNC = {
-  post: 'grbl', safeZ: 5, spindle: 'auto', spinUp: 3, coolant: 'off', park: 'none', rapidRate: 3000, splitByTool: false,
+  post: 'grbl', safeZ: 5, spindle: 'auto', spinUp: 3, coolant: 'off', park: 'none', rapidRate: 3000, splitByTool: false, arcs: false,
   maxFeed: 5000, maxRpm: 24000, strength: 1, baud: 115200, gridSnap: 1, showGrid: true,
   jogFeed: 2000, jogStep: 10, tools: null, macros: null, network: '', probe: { plateZ: 15, plateXY: 10, feed: 100, distance: 25, bit: 6.35 },
 };
@@ -41,6 +43,7 @@ export class CncWorkspace extends LaserWorkspace {
   _initCnc() {
     this.cfg = { ...DEFAULT_CNC, ...(this.app.settings.cnc || {}) };
     this.cfg.probe = { ...DEFAULT_CNC.probe, ...(this.cfg.probe || {}) };
+    setCustomMaterials(this.cfg.materials);
     this.doc = newCncDoc();
     this.device = new CncDevice();
     this.computed = new Map(); // toolpath id -> { key, sections, warnings, draw, stats }
@@ -58,7 +61,7 @@ export class CncWorkspace extends LaserWorkspace {
   get job() { return this.doc.job; }
   get u() { return unitsOf(this.doc.job.units); }
   bits() { return Array.isArray(this.cfg.tools) && this.cfg.tools.length ? this.cfg.tools : DEFAULT_TOOLS; }
-  saveCfg(patch = {}) { Object.assign(this.cfg, patch); this.app.patchSettings({ cnc: { ...this.cfg } }); this._syncMachine(); this._invalidate(); this.refresh(); }
+  saveCfg(patch = {}) { Object.assign(this.cfg, patch); if ('materials' in patch) setCustomMaterials(this.cfg.materials); this.app.patchSettings({ cnc: { ...this.cfg } }); this._cfgSeen = JSON.stringify(this.app.settings.cnc || {}); this._syncMachine(); this._invalidate(); this.refresh(); }
   saveMachine() { this.saveCfg({ gridSnap: this.machine.gridSnap, showGrid: this.machine.showGrid }); }
 
   load(cncDoc) {
@@ -170,6 +173,7 @@ export class CncWorkspace extends LaserWorkspace {
       tb('import', 'Import SVG, DXF or pictures (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', shortcut: 'Ctrl+Shift+S', onClick: () => this.saveGcode() },
+        { label: 'Save G-code as tiles (piece bigger than the machine)…', onClick: () => tileDialog(this, 'cnc') },
         { label: 'Export drawing as SVG…', onClick: () => tools.exportVector(this, 'svg') },
         { label: 'Export drawing as DXF…', onClick: () => tools.exportVector(this, 'dxf') },
       ]),
@@ -279,7 +283,20 @@ export class CncWorkspace extends LaserWorkspace {
   _bindDevice() { /* the Machine panel listens to the controller itself */ }
   _renderPaletteState() {}
 
+  /** Bits, materials and machine settings are shared with the other CNC tab, which may have changed them. */
+  _reloadCfg() {
+    const fresh = JSON.stringify(this.app.settings.cnc || {});
+    if (fresh === this._cfgSeen) return;
+    this._cfgSeen = fresh;
+    this.cfg = { ...DEFAULT_CNC, ...(this.app.settings.cnc || {}) };
+    this.cfg.probe = { ...DEFAULT_CNC.probe, ...(this.cfg.probe || {}) };
+    setCustomMaterials(this.cfg.materials);
+    this._syncMachine();
+    this.computed.clear();
+  }
+
   setActive(on) {
+    if (on) this._reloadCfg();
     super.setActive(on);
     if (on) { this._scheduleCompute(); this.machinePanel.setActive(this.mode === 'machine'); } else this.machinePanel.setActive(false);
   }
@@ -471,7 +488,7 @@ export class CncWorkspace extends LaserWorkspace {
 
   outOpts() {
     const c = this.cfg, j = this.job;
-    return { post: c.post, units: j.units, safeZ: c.safeZ, clearZ: Math.min(1, c.safeZ), rapidRate: c.rapidRate, spindle: c.spindle, spinUp: c.spinUp, coolant: c.coolant, park: c.park, zOffset: j.zZero === 'bed' ? j.t : 0 };
+    return { post: c.post, units: j.units, safeZ: c.safeZ, clearZ: Math.min(1, c.safeZ), rapidRate: c.rapidRate, spindle: c.spindle, spinUp: c.spinUp, coolant: c.coolant, park: c.park, zOffset: j.zZero === 'bed' ? j.t : 0, arcs: !!c.arcs };
   }
 
   // ---------------------------------------------------------------- side panel
@@ -797,7 +814,8 @@ export class CncWorkspace extends LaserWorkspace {
     pv.moves = pv.events.filter((e) => e.t === 'move');
     const stats = measure(pv.events, opts), u = this.u;
     pv.info.textContent = `About ${formatTime(stats.time)} · ${u.inch ? (stats.cut / 25.4 / 12).toFixed(1) + ' ft' : (stats.cut / 1000).toFixed(1) + ' m'} of cutting · deepest ${u.show(-stats.deepest)} ${u.name}`;
-    const stock = this.stock();
+      const stock = this.stock();
+    pv.view.setMaterialColor((MATERIALS[this.job.material] || MATERIALS.softwood).color);
     pv.view.setStock(stock, false);
     pv.view.setPath(pv.moves);
     pv.sim = new Simulator(stock, this.app.settings.smoke ? 160 : 420);
@@ -836,6 +854,33 @@ export class CncWorkspace extends LaserWorkspace {
     const prog = this.program();
     if (!prog.sections.length) { if (!silent) toast('There is nothing to cut yet. Select a shape and add a toolpath.', 'warn', 4500); return null; }
     return { ...buildGcode(prog, this.outOpts()), program: prog };
+  }
+
+  /**
+   * The job as one program for each tile of the material. tileW / tileH: how far the machine travels.
+   * Returns [{ tile, text, stats }]; a tile with nothing to cut is left out. Each file's X0 Y0 is its tile's front left corner.
+   */
+  tileGcode({ tileW = 300, tileH = 300, overlap = 10 } = {}) {
+    const prog = this.program();
+    if (!prog.sections.length) return [];
+    const st = this.stock(), u = this.u, out = [];
+    for (const tile of tileGrid({ x0: st.x0, y0: st.y0, x1: st.x0 + st.w, y1: st.y0 + st.h }, tileW, tileH, overlap)) {
+      const part = tileCncProgram(prog, tile);
+      if (!part.sections.length) continue;
+      part.name = `${prog.name} - tile ${tile.label}`;
+      part.notes = [(prog.notes || [])[0], `Tile ${tile.label}: X0 Y0 is ${u.show(tile.x0 - st.x0)} ${u.name} from the left edge and ${u.show(tile.y0 - st.y0)} ${u.name} from the front edge of the material`].filter(Boolean);
+      out.push({ tile, ...buildGcode(part, this.outOpts()) });
+    }
+    return out;
+  }
+
+  tileNote() {
+    const st = this.stock(), u = this.u, j = this.job;
+    return {
+      ext: POSTS[this.cfg.post].ext,
+      intro: [`${this.app.editor.doc.name || 'Job'}: tiles for a piece ${u.show(j.w)} x ${u.show(j.h)} x ${u.show(j.t)} ${u.name}`, 'For each file: slide the material so the tile is under the machine, set X and Y zero at the tile\'s front left corner, set Z zero as usual, then run the file.'],
+      where: (t) => `X0 Y0 at ${u.show(t.x0 - st.x0)} ${u.name} from the left edge, ${u.show(t.y0 - st.y0)} ${u.name} from the front edge. Covers ${u.show(t.x1 - t.x0)} x ${u.show(t.y1 - t.y0)} ${u.name}.`,
+    };
   }
 
   async saveGcode() {

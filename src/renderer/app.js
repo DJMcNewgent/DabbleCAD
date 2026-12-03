@@ -15,13 +15,22 @@ import { MeshMode } from './view/sculpt.js';
 import { Dashboard } from './ui/dashboard.js';
 import { scribbleDialog } from './ui/scribble.js';
 import { sketchDialog } from './ui/sketch.js';
+import { reliefDialog } from './ui/relief.js';
+import { SectionView } from './ui/section.js';
+import { ExplodeView } from './ui/explode.js';
+import { Coach, lessonsDialog } from './ui/lessons.js';
+import { layFlatTool, splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog } from './ui/printtools.js';
+import { commandPalette } from './ui/palette.js';
+import { versionsDialog, saveVersion, deleteVersions, AUTO_EVERY_MS } from './ui/versions.js';
 import { settingsDialog, gridDialog, exportDialog, shortcutsDialog, welcomeDialog, updateDialog, statsDialog, patternDialog, noteDialog, aboutDialog, saveChangesDialog } from './ui/dialogs.js';
 import { newDoc, serializeDoc, deserializeDoc, uid, walk, countShapes } from './core/doc.js';
 import { initFonts, ensureFont } from './core/fonts.js';
 import { kindName } from './core/shapes.js';
-import { importFiles, exportModel, IMPORT_FILTERS, extrusionNode, dataUrlToBytes } from './core/io.js';
+import { importFiles, exportModel, exportParts, IMPORT_FILTERS, extrusionNode, dataUrlToBytes } from './core/io.js';
+import { exportDrawing } from './core/drawing.js';
 import { LaserWorkspace } from './laser/workspace.js';
 import { CncWorkspace } from './cnc/workspace.js';
+import { VisualCncWorkspace } from './cnc/visual.js';
 
 const SNAPS = [0, 0.1, 0.25, 0.5, 1, 2, 5];
 // DabbleCAD's own mark: a "D" with a splash dot.
@@ -41,6 +50,7 @@ export class App {
     this.dirty = false;
     this.saveTimer = null;
     this.viewMode = 'design';
+    this.used = {}; // which tools have been used this session (the lessons watch this)
     this._build();
     await this.shapes.fontsReady;
     this._wire();
@@ -100,7 +110,9 @@ export class App {
     this.themeBtn = button({ icon: 'sun', title: 'Switch between dark and light mode', onClick: () => this.setTheme(effectiveTheme(this.settings.theme) === 'light' ? 'dark' : 'light') });
     const logo = h('button', { class: 'logo', type: 'button', title: 'Your designs' }, this.logoMark(), h('span', { class: 'logo-name' }, 'DabbleCAD'));
     logo.addEventListener('click', () => this.dashboard.show());
-    const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': 'Design and file tools' }, logo, h('span', { class: 'sep' }), this.nameInput, this.saveState, h('span', { class: 'spacer' }),
+    const topbar = h('div', { class: 'topbar', role: 'toolbar', 'aria-label': 'Design and file tools' }, logo, h('span', { class: 'sep' }), this.nameInput, this.saveState,
+      button({ icon: 'history', title: 'Version history: go back to an earlier copy of this design', cls: 'btn-history', onClick: () => versionsDialog(this) }), h('span', { class: 'spacer' }),
+      button({ icon: 'search', label: 'Search', title: 'Find any command, shape or design (Ctrl+K)', cls: 'btn-search', onClick: () => commandPalette(this) }), h('span', { class: 'sep' }),
       this.modeSeg, h('span', { class: 'sep' }),
       button({ label: 'Import', icon: 'import', title: 'Import STL, OBJ, GLB, 3MF, SVG, images (Ctrl+O opens a design file)', onClick: () => this.importDialog() }),
       button({ label: 'Export', icon: 'export', title: 'Download for 3D printing or sharing (Ctrl+E)', onClick: () => exportDialog(this) }),
@@ -113,7 +125,8 @@ export class App {
     this.wsTabs = {};
     const wsTab = (id, label, ic, tip) => { const b = button({ label, icon: ic, title: tip, size: 17, cls: 'ws-tab', onClick: () => this.setViewMode(id === '3d' ? this.last3d || 'design' : id) }); b.dataset.mode = id === '3d' ? 'workspace-3d' : id; this.wsTabs[id] = b; return b; };
     const workspaceBar = h('div', { class: 'workspace-bar', role: 'tablist', 'aria-label': 'Workspace' }, wsTab('3d', '3D Design', 'cube', '3D design workspace'), wsTab('laser', 'Laser', 'laser', 'Laser workspace: draw, set up cuts and engraves, and run your laser'),
-      wsTab('cnc', 'CNC', 'cncMachine', 'CNC workspace: draw, choose what to cut, preview it in 3D and run your CNC router'));
+      wsTab('cnc', 'CNC', 'cncMachine', 'CNC workspace: draw, choose what to cut, preview it in 3D and run your CNC router'),
+      wsTab('vcnc', 'Visual CNC', 'cncPocket', 'Visual CNC: give each shape a depth and watch the carved result beside the drawing as you work'));
     this.wsTabs['3d'].classList.add('active');
     const toolbar = h('div', { class: 'toolbar', role: 'toolbar', 'aria-label': 'Editing tools' },
       tb('outliner', 'list', 'Objects list', () => this.toggleOutliner()), h('span', { class: 'sep' }),
@@ -125,6 +138,9 @@ export class App {
       tb('undo', 'undo', 'Undo (Ctrl+Z)', () => this.editor.undo()),
       tb('redo', 'redo', 'Redo (Ctrl+Y)', () => this.editor.redo()),
       h('span', { class: 'spacer' }),
+      tb('section', 'section', 'Section view: cut the design open to look inside (X)', () => this.section.toggle()),
+      tb('measure', 'ruler', 'Measure the distance between two points (U)', () => this.measureTool()),
+      tb('more', 'tools', 'More tools: lay flat, split, bend, wrap, sweep, exploded view, arrange, animation', () => this.moreTools(this.btn.more), 'More tools'),
       tb('stats', 'stats', 'Size, volume and weight', () => statsDialog(this)),
       tb('pattern', 'pattern', 'Pattern: repeat the selection in rows or a circle', () => patternDialog(this)),
       tb('drop', 'drop', 'Drop to workplane (D)', () => this.editor.dropToWorkplane()),
@@ -145,9 +161,10 @@ export class App {
     this.side = h('div', { class: 'side' });
     this.laserRoot = h('div', { class: 'laser-root' });
     this.cncRoot = h('div', { class: 'laser-root cnc-root' });
+    this.vcncRoot = h('div', { class: 'laser-root vcnc-root' });
     // on a narrow screen the side panel slides in over the view; this button opens and closes it
     this.sideToggle = button({ icon: 'cube', title: 'Shapes and tools', cls: 'side-toggle', onClick: () => root.classList.toggle('side-open') });
-    root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side, this.sideToggle), this.laserRoot, this.cncRoot);
+    root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side, this.sideToggle), this.laserRoot, this.cncRoot, this.vcncRoot);
 
     this.viewport = new Viewport(this.viewEl, this.settings);
     this.editor = new Editor(this.viewport, this.settings);
@@ -188,9 +205,13 @@ export class App {
     this.shapes = new ShapesPanel(this.editor, this.sidePanes.shapes, this);
     this.meshPanel = new MeshPanel(this, this.sidePanes.mesh);
     this.showSideTab('shapes');
+    this.section = new SectionView(this);
+    this.explode = new ExplodeView(this);
+    this.coach = new Coach(this);
     this.dashboard = new Dashboard(this);
     this.laser = new LaserWorkspace(this, this.laserRoot);
     this.cnc = new CncWorkspace(this, this.cncRoot);
+    this.vcnc = new VisualCncWorkspace(this, this.vcncRoot);
     this._syncThemeButton();
     this._syncProjection();
   }
@@ -247,6 +268,7 @@ export class App {
       // in the laser workspace the drop belongs to the laser canvas, not the hidden 3D design
       if (this.viewMode === 'laser') this.laser.importData(files);
       else if (this.viewMode === 'cnc') this.cnc.importData(files);
+      else if (this.viewMode === 'vcnc') this.vcnc.importData(files);
       else this.importData(files);
     });
     window.addEventListener('blur', () => this.flushSave());
@@ -279,15 +301,21 @@ export class App {
     const laserFonts = (list) => { for (const x of list || []) { if (x.type === 'text' && x.font) fonts.add(x.font); if (x.children) laserFonts(x.children); } };
     if (doc.laser) laserFonts(doc.laser.shapes);
     if (doc.cnc) laserFonts(doc.cnc.shapes);
+    if (doc.vcnc) laserFonts(doc.vcnc.shapes);
     for (const f of fonts) await ensureFont(f);
     if (this.meshMode.active) this.meshMode.exit(false);
     this.meshPanel.setSlice(false);
-    if (this.viewMode !== 'laser' && this.viewMode !== 'cnc') this.setViewMode('design', true);
+    this.section.set(false);
+    this.explode.set(false);
+    if (!this._isFlat()) this.setViewMode('design', true);
     this.laser.load(doc.laser);
     doc.laser = this.laser.getDoc();
     this.cnc.load(doc.cnc);
     doc.cnc = this.cnc.getDoc();
+    this.vcnc.load(doc.vcnc);
+    doc.vcnc = this.vcnc.getDoc();
     this.designId = id;
+    this._trackVersions(id, null);
     this.editor.load(doc);
     this.nameInput.value = doc.name;
     this.refreshGridBar();
@@ -329,9 +357,9 @@ export class App {
   async openDesign(id) {
     if (id === this.designId) return true;
     if (!(await this.confirmLeave())) return false;
-    let doc;
+    let doc, text;
     try {
-      const text = await platform.loadDesign(id);
+      text = await platform.loadDesign(id);
       if (!text) throw new Error('the design file is missing');
       doc = deserializeDoc(text);
     } catch (err) {
@@ -340,6 +368,7 @@ export class App {
       return false;
     }
     await this._loadDoc(doc, id);
+    this._trackVersions(id, text);
     return true;
   }
 
@@ -393,6 +422,7 @@ export class App {
 
   async deleteDesign(id) {
     if (id === this.designId && !(await this.confirmLeave())) return false;
+    await deleteVersions(id).catch(() => {});
     await platform.deleteDesign(id);
     if (id === this.designId) {
       this.dirty = false;
@@ -420,13 +450,17 @@ export class App {
     if (this.settings.autosave === false && !force) return false;
     this.editor.doc.laser = this.laser.getDoc();
     this.editor.doc.cnc = this.cnc.getDoc();
+    this.editor.doc.vcnc = this.vcnc.getDoc();
     if (this.gizmo.dragging) { this.saveTimer = setTimeout(() => this.flushSave(force), 800); return false; }
     this.dirty = false;
     try {
       const doc = this.editor.doc;
       const thumb = this.viewport.snapshot(480, 360);
-      const ok = await platform.saveDesign(this.designId, serializeDoc(doc), { name: doc.name, modified: Date.now(), thumb, shapes: countShapes(doc.nodes) });
+      const json = serializeDoc(doc), meta = { name: doc.name, modified: Date.now(), thumb, shapes: countShapes(doc.nodes) };
+      await this._autoVersion(json);
+      const ok = await platform.saveDesign(this.designId, json, meta);
       if (ok === false) throw new Error('Not enough storage space');
+      this._saved = { id: this.designId, json, meta };
       if (!this.dirty) this._setSaveState('All changes saved');
       return true;
     } catch (err) {
@@ -435,6 +469,38 @@ export class App {
       this._setSaveState('Could not save');
       return false;
     }
+  }
+
+  // ---------------------------------------------------------------- version history
+  /** Start following a design: `json` is its saved copy, when it has one. */
+  _trackVersions(id, json) {
+    this._saved = json ? { id, json, meta: null } : null;
+    // a new design's first version waits ten minutes; an opened one continues from its newest version
+    this._versionAt = { id, t: Date.now() };
+    if (json) platform.listVersions(id).then((list) => { if (this._versionAt.id === id) this._versionAt.t = list.length ? list[0].modified || 0 : 0; }).catch(() => {});
+  }
+
+  /** Before a save replaces the stored copy, keep that copy as a version if the last one is old enough. */
+  async _autoVersion(json) {
+    const prev = this._saved, at = this._versionAt;
+    if (this.settings.versions === false || !prev || !at || prev.id !== this.designId || at.id !== this.designId) return;
+    if (Date.now() - at.t < AUTO_EVERY_MS || prev.json === json) return;
+    at.t = Date.now();
+    try {
+      let meta = prev.meta;
+      if (!meta) meta = (await platform.listDesigns()).find((m) => m.id === prev.id) || {};
+      await saveVersion(prev.id, prev.json, { name: meta.name, thumb: meta.thumb || '', shapes: meta.shapes });
+    } catch (err) { console.warn('Could not keep a version', err); }
+  }
+
+  /** Keep the design as it is now as a named version. */
+  async keepVersion(label) {
+    const doc = this.editor.doc;
+    doc.laser = this.laser.getDoc();
+    doc.cnc = this.cnc.getDoc();
+    doc.vcnc = this.vcnc.getDoc();
+    try { return await saveVersion(this.designId, serializeDoc(doc), { name: doc.name, label, thumb: this.viewport.snapshot(240, 180), shapes: countShapes(doc.nodes) }); }
+    catch (err) { console.warn(err); return false; }
   }
 
   /** Ctrl+S: save even with auto-save off, and say whether it worked. */
@@ -470,11 +536,12 @@ export class App {
     for (const msg of res.messages) toast(msg, 'warn', 6000);
   }
 
-  async exportAs(format, selectedOnly, { fuse = true } = {}) {
+  async exportAs(format, selectedOnly, { fuse = true, parts = false } = {}) {
     try {
-      const out = await this.editor._busy(() => exportModel(this.editor, format, { selectedOnly, fuse }));
+      // parts: a .zip holding one file for each solid, instead of one file with everything in it
+      const out = await this.editor._busy(() => (parts ? exportParts(this.editor, format, { selectedOnly }) : exportModel(this.editor, format, { selectedOnly, fuse })));
       const path = await platform.saveDialog({
-        title: 'Export ' + out.extension.toUpperCase(), defaultName: `${this._fileBase()}.${out.extension}`,
+        title: 'Export ' + out.extension.toUpperCase(), defaultName: `${this._fileBase()}${parts ? ' parts' : ''}.${out.extension}`,
         filters: [{ name: out.filterName, extensions: [out.extension] }], data: out.data,
       });
       if (path) toast('Exported to ' + path);
@@ -491,6 +558,18 @@ export class App {
       const res = await platform.openInSlicer({ name: `${this._fileBase()}.${out.extension}`, data: out.data });
       if (res && res.ok) toast(res.app ? `Opened in ${res.app}` : `Opened ${out.extension.toUpperCase()} with your default app`);
       else toast('Could not open a slicer' + (res && res.error ? ': ' + res.error : '') + '. Choose your slicer in Settings.', 'warn', 6000);
+    } catch (err) {
+      toast(err.message || String(err), 'warn', 5000);
+    }
+  }
+
+  /** Top, front and side views with the overall sizes, on an A4 sheet. */
+  async exportDrawing(format = 'pdf', selectedOnly = false) {
+    try {
+      const doc = this.editor.doc;
+      const out = await this.editor._busy(() => exportDrawing(this.editor, format, { selectedOnly, units: doc.workplane.units === 'in' ? 'in' : 'mm', title: doc.name, date: new Date().toLocaleDateString() }));
+      const path = await platform.saveDialog({ title: 'Save drawing', defaultName: `${this._fileBase()} drawing.${out.extension}`, filters: [{ name: out.filterName, extensions: [out.extension] }], data: out.data });
+      if (path) toast('Saved the drawing to ' + path);
     } catch (err) {
       toast(err.message || String(err), 'warn', 5000);
     }
@@ -522,15 +601,60 @@ export class App {
     if (!res) return;
     const ed = this.editor;
     if (node && ed.node(node.id)) {
-      node.params = { ...node.params, polys: res.polys, sketch: res.sketch, depth: res.depth, pid: uid('p') };
+      node.params = { ...node.params, polys: res.polys, sketch: res.sketch, depth: res.depth, mode: res.mode, angle: res.angle, pid: uid('p') };
       ed.sync();
       ed.commit();
       ed.emit('selection');
     } else {
-      const n = extrusionNode(res.polys, 'Sketch', res.depth, { sketch: res.sketch });
+      const n = extrusionNode(res.polys, 'Sketch', res.depth, { sketch: res.sketch, mode: res.mode, angle: res.angle });
       n.color = '#3fa7a3';
       ed.addAtViewCenter(n);
     }
+  }
+
+  /** Click a face and the shape turns to sit on it. */
+  async layFlat() {
+    if (this.explode.on) this.explode.set(false); // faces are clicked on the real shapes
+    const ok = await layFlatTool(this);
+    if (ok) this.used.layflat = (this.used.layflat || 0) + 1;
+    this.coach.check();
+    return ok;
+  }
+
+  /** The tools that do not have a button of their own. */
+  moreToolItems() {
+    const ed = this.editor, one = ed.movableNodes().length === 1, any = ed.doc.nodes.length > 0;
+    return [
+      { label: 'Lay flat on a face…', icon: 'drop', disabled: !any, onClick: () => this.layFlat() },
+      { label: 'Arrange on the bed…', icon: 'pattern', disabled: !any, onClick: () => arrangeDialog(this) },
+      { label: 'Split for printing…', icon: 'cut', disabled: !one, onClick: () => splitDialog(this) },
+      'sep',
+      { label: 'Bend, twist or taper…', icon: 'rotate', disabled: !one, onClick: () => deformDialog(this) },
+      { label: 'Wrap round a cylinder…', icon: 'rotate', disabled: !ed.movableNodes().length, onClick: () => wrapDialog(this) },
+      { label: 'Sweep along an outline…', icon: 'pencil', disabled: !one, onClick: () => sweepDialog(this) },
+      'sep',
+      { label: 'Exploded view', icon: 'tools', checked: this.explode.on, disabled: !any, onClick: () => this.explode.toggle() },
+      { label: 'Turntable animation (GIF)…', icon: 'camera', disabled: !any, onClick: () => turntableDialog(this) },
+      'sep',
+      { label: 'Lessons…', icon: 'help', onClick: () => lessonsDialog(this) },
+    ];
+  }
+
+  moreTools(at) { popupMenu(this.moreToolItems(), at); }
+
+  /** Picture relief: a photo becomes a lithophane or a raised relief. */
+  async openRelief(file = null) {
+    const node = await reliefDialog(this, file);
+    if (!node) return null;
+    this.editor.addAtViewCenter(node);
+    this.fit();
+    return node;
+  }
+
+  /** Point-to-point measuring: the result is shown in the Mesh tools panel and as a note on screen. */
+  measureTool() {
+    this.showSideTab('mesh');
+    return this.meshPanel.measure();
   }
 
   async openScribble(node) {
@@ -576,6 +700,7 @@ export class App {
     document.documentElement.dataset.theme = theme;
     this.viewport.setTheme(theme);
     this.cnc.themeChanged();
+    this.vcnc.themeChanged();
     this._syncThemeButton();
   }
 
@@ -622,19 +747,22 @@ export class App {
     this.viewMode = mode;
     for (const b of this.modeSeg.children) b.classList.toggle('active', b.dataset.mode === mode);
     // "laser" below means either flat workspace (laser or CNC): both replace the 3D view
-    const cnc = mode === 'cnc', laser = mode === 'laser' || cnc, voxel = this._isVoxel();
+    const cnc = mode === 'cnc', vcnc = mode === 'vcnc', laser = mode === 'laser' || cnc || vcnc, voxel = this._isVoxel();
     if (!laser) this.last3d = mode;
     this.wsTabs['3d'].classList.toggle('active', !laser);
-    this.wsTabs.laser.classList.toggle('active', laser && !cnc);
+    this.wsTabs.laser.classList.toggle('active', laser && !cnc && !vcnc);
     this.wsTabs.cnc.classList.toggle('active', cnc);
+    this.wsTabs.vcnc.classList.toggle('active', vcnc);
     this.modeSeg.style.display = laser ? 'none' : '';
     this.editor.disabled = voxel || laser;
-    document.getElementById('app').classList.toggle('laser-mode', laser && !cnc);
+    document.getElementById('app').classList.toggle('laser-mode', laser && !cnc && !vcnc);
     document.getElementById('app').classList.toggle('cnc-mode', cnc);
-    this.laser.setActive(laser && !cnc);
+    document.getElementById('app').classList.toggle('vcnc-mode', vcnc);
+    this.laser.setActive(laser && !cnc && !vcnc);
     this.cnc.setActive(cnc);
+    this.vcnc.setActive(vcnc);
     if (!laser) this.viewport.resize();
-    if (voxel || laser) { this.editor.setTool('select'); this.editor.clearSelection(); }
+    if (voxel || laser) { this.editor.setTool('select'); this.editor.clearSelection(); if (this.section.on) this.section.set(false); if (this.explode.on) this.explode.set(false); }
     this.viewEl.classList.toggle('voxel-mode', voxel);
     this.voxelBar.classList.toggle('open', voxel);
     this.viewport.objects.visible = !voxel;
@@ -643,6 +771,8 @@ export class App {
   }
 
   _isVoxel() { return this.viewMode === 'blocks' || this.viewMode === 'bricks'; }
+  /** One of the flat workspaces (laser, CNC, Visual CNC), which replace the 3D view and have their own shortcuts. */
+  _isFlat() { return this.viewMode === 'laser' || this.viewMode === 'cnc' || this.viewMode === 'vcnc'; }
 
   _clearVoxels() {
     if (!this.voxels) return;
@@ -676,28 +806,59 @@ export class App {
   _renderOutliner() {
     if (!this.outliner.classList.contains('open')) return;
     const ed = this.editor;
-    clear(this.outliner);
-    const list = h('div', { class: 'outliner-list' });
-    const counts = {};
-    const rows = ed.doc.nodes.map((n) => {
-      const base = kindName(n);
-      counts[base] = (counts[base] || 0) + 1;
-      return { n, label: n.name || `${base} ${counts[base]}` };
-    });
+    if (!this._outline) {
+      // the frame is built once, so the search box keeps its text and focus while the list changes
+      const o = this._outline = { open: new Set(), query: '', count: h('span', { style: { flex: 1 } }), list: h('div', { class: 'outliner-list' }) };
+      o.search = h('input', { class: 'input', type: 'search', placeholder: 'Find an object', 'aria-label': 'Find an object by name' });
+      o.search.addEventListener('input', () => { o.query = o.search.value.trim().toLowerCase(); this._renderOutliner(); });
+      o.search.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { o.search.value = ''; o.query = ''; o.search.blur(); this._renderOutliner(); } });
+      clear(this.outliner).append(h('div', { class: 'outliner-head' }, o.count, button({ icon: 'close', cls: 'btn-ghost', title: 'Close', onClick: () => this.toggleOutliner() })),
+        h('div', { class: 'side-search outliner-search' }, icon('search', 15), o.search), o.list);
+    }
+    const o = this._outline, list = clear(o.list);
+    const dotStyle = (n) => ({ background: n.hole ? 'radial-gradient(#7f8894 1.3px, transparent 1.5px) 0 0 / 5px 5px, #cfd5dc' : n.color });
+    const labelled = (nodes) => {
+      const counts = {};
+      return nodes.map((n) => { const base = kindName(n); counts[base] = (counts[base] || 0) + 1; return { n, label: n.name || `${base} ${counts[base]}` }; });
+    };
+    const matches = (n, label) => label.toLowerCase().includes(o.query) || (n.children ? labelled(n.children).some((c) => matches(c.n, c.label)) : false);
+    // the parts inside a group: shown for reference, a click selects the group they belong to
+    const parts = (group, top, depth) => {
+      for (const { n, label } of labelled(group.children)) {
+        if (o.query && !matches(n, label)) continue;
+        const row = h('div', { class: 'outliner-row outliner-part', style: { paddingLeft: 8 + depth * 14 + 'px' }, title: 'Part of a group. Double-click to edit the parts of the group.' },
+          h('span', { class: 'dot', style: dotStyle(n) }), h('span', { class: 'name' }, label), n.hole ? h('span', { class: 'outliner-tag' }, 'hole') : null);
+        row.addEventListener('click', () => { if (!top.hidden) ed.select([top.id]); });
+        row.addEventListener('dblclick', () => { if (!ed.editing && !top.hidden && !top.locked) ed.enterGroup(top); });
+        list.append(row);
+        if (n.children && (o.open.has(n.id) || o.query)) parts(n, top, depth + 1);
+      }
+    };
+    const rows = labelled(ed.doc.nodes);
+    let shown = 0;
     for (const { n, label } of rows.reverse()) {
+      if (o.query && !matches(n, label)) continue;
+      shown += 1;
       const eye = h('button', { class: 'mini' + (n.hidden ? ' on' : ''), type: 'button', title: n.hidden ? 'Show' : 'Hide' }, icon(n.hidden ? 'eyeOff' : 'eye', 15));
       eye.addEventListener('click', (e) => { e.stopPropagation(); n.hidden = !n.hidden; if (n.hidden) ed.selection.delete(n.id); ed.sync(); ed.commit(); ed.emit('selection'); });
       const lock = h('button', { class: 'mini' + (n.locked ? ' on' : ''), type: 'button', title: n.locked ? 'Unlock' : 'Lock' }, icon(n.locked ? 'lock' : 'unlock', 15));
       lock.addEventListener('click', (e) => { e.stopPropagation(); n.locked = !n.locked; ed.commit(); ed.emit('selection'); });
+      const isOpen = o.open.has(n.id) || (!!o.query && !!n.children);
+      const twist = n.children
+        ? h('button', { class: 'mini on outliner-twist', type: 'button', title: isOpen ? 'Hide the parts of this group' : 'Show the parts of this group', 'aria-expanded': isOpen ? 'true' : 'false' }, icon(isOpen ? 'chevron' : 'chevronRight', 14))
+        : h('span', { class: 'outliner-twist' });
+      if (n.children) twist.addEventListener('click', (e) => { e.stopPropagation(); if (o.open.has(n.id)) o.open.delete(n.id); else o.open.add(n.id); this._renderOutliner(); });
       const row = h('div', { class: 'outliner-row' + (ed.selection.has(n.id) ? ' selected' : '') + (n.hidden ? ' hidden-node' : '') },
-        h('span', { class: 'dot', style: { background: n.hole ? 'radial-gradient(#7f8894 1.3px, transparent 1.5px) 0 0 / 5px 5px, #cfd5dc' : n.color } }),
-        h('span', { class: 'name' }, label), lock, eye);
+        twist, h('span', { class: 'dot', style: dotStyle(n) }),
+        h('span', { class: 'name' }, label), n.children ? h('span', { class: 'outliner-tag' }, String(n.children.length)) : null, lock, eye);
       row.addEventListener('click', (e) => { if (!n.hidden) ed.select([n.id], { toggle: e.shiftKey || e.ctrlKey }); });
       row.addEventListener('dblclick', () => this.renameNode(n));
       list.append(row);
+      if (n.children && isOpen) parts(n, n, 1);
     }
     if (!rows.length) list.append(h('div', { class: 'side-empty' }, 'No objects yet. Drag a shape onto the workplane.'));
-    this.outliner.append(h('div', { class: 'outliner-head' }, h('span', { style: { flex: 1 } }, `Objects (${rows.length})`), button({ icon: 'close', cls: 'btn-ghost', title: 'Close', onClick: () => this.toggleOutliner() })), list);
+    else if (!shown) list.append(h('div', { class: 'side-empty' }, 'No objects match.'));
+    o.count.textContent = o.query ? `Objects (${shown} of ${rows.length})` : `Objects (${rows.length})`;
   }
 
   // ---------------------------------------------------------------- state reflection
@@ -813,7 +974,8 @@ export class App {
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (document.querySelector('.modal-backdrop')) return;
     if (this.dashboard.isOpen) { if (e.key === 'Escape') this.dashboard.hide(); return; }
-    if (this.viewMode === 'laser' || this.viewMode === 'cnc') return; // these workspaces have their own shortcuts
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'k' || (e.shiftKey && e.key.toLowerCase() === 'p'))) { e.preventDefault(); e.stopPropagation(); commandPalette(this); return; }
+    if (this._isFlat()) return; // these workspaces have their own shortcuts
     const ed = this.editor;
     const ctrl = e.ctrlKey || e.metaKey, shift = e.shiftKey;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -879,6 +1041,7 @@ export class App {
     const map = {
       w: () => { if (shift) { ed.workplaneAtSelection(); this._updateBanner(); } else ed.setTool('workplane'); },
       r: () => ed.setTool('ruler'), n: () => ed.setTool('note'), l: () => ed.setTool('align'), m: () => ed.setTool('mirror'),
+      x: () => this.section.toggle(), u: () => this.measureTool(),
       c: () => ed.toggleCruise(), d: () => ed.dropToWorkplane(), s: () => ed.setHole(false), h: () => ed.setHole(true), t: () => ed.toggleTransparent(),
     };
     if (map[key]) { done(); map[key](); }

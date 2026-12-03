@@ -1,6 +1,7 @@
 // On-canvas manipulators: resize / lift / rotate handles, dimension labels,
 // align + mirror controls, the ruler and sticky notes. Drawn as DOM over the canvas.
 import * as THREE from 'three';
+import { evaluate, evalNumber } from '../core/expr.js';
 import { h, icon } from '../ui/dom.js';
 import { about } from '../editor.js';
 
@@ -20,10 +21,12 @@ export function formatLength(mm, units) {
   if (units === 'brick') return (mm / 8).toFixed(2).replace(/\.?0+$/, '');
   return mm.toFixed(2).replace(/\.?0+$/, '');
 }
+/** A typed length in millimetres. Sums work ("25.4*2"), and a written unit ("2in", "3 cm") wins over the design's. */
 export function parseLength(text, units) {
-  const v = parseFloat(String(text).replace(',', '.'));
-  if (!isFinite(v)) return NaN;
-  return units === 'in' ? v * 25.4 : units === 'brick' ? v * 8 : v;
+  const r = evaluate(text);
+  if (!r) return NaN;
+  if (r.unit) return r.value;
+  return units === 'in' ? r.value * 25.4 : units === 'brick' ? r.value * 8 : r.value;
 }
 
 function protractor() {
@@ -547,7 +550,7 @@ export class Gizmo {
     const st = { axis, nodes, start, c, deg, el, input, timer: null, selKey: [...ed.selection].join(',') };
     st.apply = () => {
       clearTimeout(st.timer); st.timer = null;
-      const v = parseFloat(String(input.value).replace(',', '.'));
+      const v = evalNumber(input.value);
       if (!isFinite(v) || nodes.some((n) => !ed.doc.nodes.includes(n))) return;
       const d = Math.round(v * 100) / 100;
       if (Math.abs(d - st.deg) < 1e-9) return;

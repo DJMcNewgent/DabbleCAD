@@ -120,7 +120,7 @@ export function serializeDoc(doc) {
   };
   return JSON.stringify({
     app: 'DabbleCAD', version: 1, name: doc.name, nodes: doc.nodes.map(strip), meshes, meshColors, meshGroups,
-    workplane: doc.workplane, notes: doc.notes || [], laser: doc.laser || null, cnc: doc.cnc || null,
+    workplane: doc.workplane, notes: doc.notes || [], laser: doc.laser || null, cnc: doc.cnc || null, vcnc: doc.vcnc || null,
   });
 }
 
@@ -151,6 +151,7 @@ export function deserializeDoc(text) {
     notes: Array.isArray(raw.notes) ? raw.notes : [],
     laser: raw.laser || null,
     cnc: raw.cnc || null,
+    vcnc: raw.vcnc || null,
   };
 }
 

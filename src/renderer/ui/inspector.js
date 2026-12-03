@@ -14,6 +14,7 @@ import { KINDS, kindName } from '../core/shapes.js';
 import { PALETTE } from '../core/doc.js';
 import { listFontNames, ensureFont } from '../core/fonts.js';
 import { formatLength, parseLength } from '../view/gizmo.js';
+import { calcInput, evalNumber } from '../core/expr.js';
 
 export class Inspector {
   constructor(editor, host, app) {
@@ -66,7 +67,7 @@ export class Inspector {
     const sameKind = nodes.every((n) => n.type === 'shape' && n.kind === first.kind);
     if (sameKind && KINDS[first.kind]) {
       const defs = KINDS[first.kind].params;
-      const rows = [...(isSized(first) ? this._sizeRows(first) : []), ...defs.map((def) => this._param(def, first))];
+      const rows = [...(isSized(first) ? this._sizeRows(first) : []), ...defs.filter((def) => !def.show || def.show(first.params)).map((def) => this._param(def, first))];
       if (first.kind === 'extrusion' && first.params.sketch && nodes.length === 1) {
         rows.push(button({ label: 'Edit sketch', icon: 'pencil', cls: 'btn-outline', onClick: () => this.app.openSketch(first) }));
       }
@@ -105,7 +106,7 @@ export class Inspector {
       const isAuto = !!auto && first[key] === 'auto';
       const value = isAuto ? auto() : first[key] || def;
       const range = h('input', { type: 'range', min, max, step, value, 'aria-label': label });
-      const num = h('input', { class: 'input', type: 'number', min, max, step, value, 'aria-label': label });
+      const num = calcInput(h('input', { class: 'input', type: 'number', min, max, step, value, 'aria-label': label }));
       const apply = (v) => {
         v = Math.min(max, Math.max(min, step >= 1 ? Math.round(v) : v));
         if (!isFinite(v)) return;
@@ -153,7 +154,7 @@ export class Inspector {
     const row = (axis, label, title, set = (v, commit) => ed.setShapeSize(axis, v, commit), shown = size[axis]) => {
       const value = Math.round(shown * 100) / 100;
       const range = h('input', { type: 'range', min: 1, max: Math.max(300, Math.ceil(value)), step: 0.5, value, 'aria-label': label });
-      const num = h('input', { class: 'input', type: 'number', min: 0.1, step: 0.1, value, 'aria-label': label });
+      const num = calcInput(h('input', { class: 'input', type: 'number', min: 0.1, step: 0.1, value, 'aria-label': label }));
       range.addEventListener('input', () => { num.value = range.value; if (live) set(parseFloat(range.value), false); });
       range.addEventListener('change', () => { set(parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
       num.addEventListener('change', () => {
@@ -188,7 +189,7 @@ export class Inspector {
     const value = isAuto ? autoValue() : node.params[def.key] ?? def.def;
     if (def.type === 'range') {
       const range = h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value });
-      const num = h('input', { class: 'input', type: 'number', min: def.min, max: def.max, step: def.step, value });
+      const num = calcInput(h('input', { class: 'input', type: 'number', min: def.min, max: def.max, step: def.step, value }));
       const clampV = (v) => Math.min(def.max, Math.max(def.min, v));
       range.addEventListener('input', () => { num.value = range.value; ed.setParam(def.key, parseFloat(range.value), false); });
       range.addEventListener('change', () => { ed.setParam(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
@@ -256,7 +257,7 @@ export class Inspector {
       const input = h('input', { class: 'input ax-' + axis, type: 'text', placeholder: '0°', title: 'Type an angle and press Enter to rotate by it' });
       input.addEventListener('keydown', (e) => {
         e.stopPropagation();
-        if (e.key === 'Enter') { const v = parseFloat(input.value); input.value = ''; if (isFinite(v)) ed.rotateSelection(axis, v); }
+        if (e.key === 'Enter') { const v = evalNumber(input.value); input.value = ''; if (isFinite(v)) ed.rotateSelection(axis, v); }
       });
       return input;
     };

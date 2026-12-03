@@ -3,13 +3,13 @@
 
 export const POSTS = {
   grbl: { name: 'GRBL, grblHAL, FluidNC (OpenBuilds, Shapeoko, X-Carve, 3018 and most hobby machines)', ext: 'gcode', toolChange: 'pause', end: 'M30', dwell: 'P' },
-  linuxcnc: { name: 'LinuxCNC', ext: 'ngc', toolChange: 'm6', end: 'M2', dwell: 'P', setup: 'G40 G49 G80 G54' },
-  mach: { name: 'Mach3 / Mach4', ext: 'tap', toolChange: 'm6', end: 'M30', dwell: 'P', setup: 'G40 G49 G80 G54', lineNumbers: true },
+  linuxcnc: { name: 'LinuxCNC', ext: 'ngc', toolChange: 'm6', end: 'M2', dwell: 'P', setup: 'G40 G49 G80 G54', arcMode: 'G91.1' },
+  mach: { name: 'Mach3 / Mach4', ext: 'tap', toolChange: 'm6', end: 'M30', dwell: 'P', setup: 'G40 G49 G80 G54', lineNumbers: true, arcMode: 'G91.1' },
   marlin: { name: 'Marlin', ext: 'gcode', toolChange: 'pause', end: '', dwell: 'S', semicolons: true },
   generic: { name: 'Generic ISO G-code', ext: 'nc', toolChange: 'm6', end: 'M30', dwell: 'P', setup: 'G40 G49 G80' },
 };
 
-export const DEFAULT_OUTPUT = { post: 'grbl', units: 'mm', safeZ: 5, clearZ: 1, rapidRate: 3000, spindle: 'auto', spinUp: 3, coolant: 'off', park: 'none', zOffset: 0 };
+export const DEFAULT_OUTPUT = { post: 'grbl', units: 'mm', safeZ: 5, clearZ: 1, rapidRate: 3000, spindle: 'auto', spinUp: 3, coolant: 'off', park: 'none', zOffset: 0, arcs: false };
 
 export const toolKey = (t) => [t.type, t.dia, t.angle || 0, t.tip || 0, t.name || ''].join('|');
 export function toolLabel(t, units = 'mm') {
@@ -92,6 +92,80 @@ export function measure(events, opts = {}) {
   return st;
 }
 
+// ---------------------------------------------------------------- arcs
+const ARC = { vertex: 0.015, sag: 0.1, step: (15 * Math.PI) / 180, sweep: (240 * Math.PI) / 180, minSegs: 4, minR: 0.3, maxR: 2000 };
+
+/**
+ * The circle through the first and last of `pts` ([x, y]) that best fits the points between,
+ * or null when they are not an arc. Passing exactly through both ends matters: controllers
+ * refuse an arc whose start and end are at different distances from its centre.
+ */
+function arcThrough(pts) {
+  const S = pts[0], E = pts[pts.length - 1];
+  const dx = E[0] - S[0], dy = E[1] - S[1], d = Math.hypot(dx, dy);
+  if (d < 1e-6) return null;
+  const mx = (S[0] + E[0]) / 2, my = (S[1] + E[1]) / 2, nx = -dy / d, ny = dx / d;
+  let num = 0, den = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const px = pts[i][0] - mx, py = pts[i][1] - my, q = px * nx + py * ny;
+    num += (px * px + py * py - (d * d) / 4) * q; den += q * q;
+  }
+  if (den < 1e-12) return null; // the points are in a straight line
+  const t = num / (2 * den), cx = mx + t * nx, cy = my + t * ny, r = Math.hypot(d / 2, t);
+  if (!(r >= ARC.minR && r <= ARC.maxR)) return null;
+  let sweep = 0, sign = 0;
+  for (let i = 0; i < pts.length; i++) {
+    if (Math.abs(Math.hypot(pts[i][0] - cx, pts[i][1] - cy) - r) > ARC.vertex) return null;
+    if (!i) continue;
+    const a0 = Math.atan2(pts[i - 1][1] - cy, pts[i - 1][0] - cx), a1 = Math.atan2(pts[i][1] - cy, pts[i][0] - cx);
+    let da = a1 - a0;
+    if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+    // every step turns the same way, by a small angle, and its straight line stays close to the curve
+    if (Math.abs(da) > ARC.step || Math.abs(da) < 1e-6 || r * (1 - Math.cos(da / 2)) > ARC.sag) return null;
+    if (!sign) sign = Math.sign(da); else if (Math.sign(da) !== sign) return null;
+    sweep += da;
+  }
+  if (Math.abs(sweep) > ARC.sweep) return null;
+  return { cx, cy, r, ccw: sweep > 0 };
+}
+
+/**
+ * Find runs of straight cutting moves that trace an arc at one height and one feed rate.
+ * Returns a Map from the index of a run's first event to { end, cx, cy, ccw }.
+ */
+export function findArcs(events) {
+  const arcs = new Map();
+  let pos = null;
+  const runs = [];
+  let run = null;
+  events.forEach((e, i) => {
+    if (e.t !== 'move') { run = null; return; }
+    const flat = pos && !e.rapid && e.x != null && e.y != null && isFinite(pos[0]) && Math.abs(e.z - pos[2]) < 1e-9;
+    if (flat && run && run.feed === e.feed) run.idx.push(i);
+    else if (flat) { run = { start: [pos[0], pos[1]], feed: e.feed, idx: [i] }; runs.push(run); }
+    else run = null;
+    pos = [e.x ?? (pos ? pos[0] : NaN), e.y ?? (pos ? pos[1] : NaN), e.z];
+  });
+  for (const r of runs) {
+    if (r.idx.length < ARC.minSegs) continue;
+    const pts = [r.start, ...r.idx.map((i) => [events[i].x, events[i].y])];
+    let a = 0;
+    while (a + ARC.minSegs < pts.length) {
+      // grow the arc from point a for as long as it stays one
+      let b = a + ARC.minSegs, best = arcThrough(pts.slice(a, b + 1));
+      if (!best) { a += 1; continue; }
+      while (b + 1 < pts.length) {
+        const next = arcThrough(pts.slice(a, b + 2));
+        if (!next) break;
+        best = next; b += 1;
+      }
+      arcs.set(r.idx[a], { end: r.idx[b - 1], ...best });
+      a = b;
+    }
+  }
+  return arcs;
+}
+
 /** Write a program as G-code. Returns { text, stats, events, tools }. */
 export function buildGcode(program, opts = {}) {
   const o = { ...DEFAULT_OUTPUT, ...opts };
@@ -120,10 +194,14 @@ export function buildGcode(program, opts = {}) {
   // Marlin reads one command per line and has no G17 / G94
   if (post.semicolons) { emit(inch ? 'G20' : 'G21'); emit('G90'); } else emit(`${inch ? 'G20' : 'G21'} G90 G17 G94`);
   if (post.setup) emit(post.setup);
+  // arc centres are written as distances from the arc's start; say so where the controller has a setting for it
+  const arcs = o.arcs ? findArcs(events) : null;
+  if (arcs && arcs.size && post.arcMode) emit(post.arcMode);
 
-  let pos = [null, null, null], lastF = null, lastTool = null, spindleOn = false;
+  let pos = [null, null, null], lastF = null, lastTool = null, spindleOn = false, arcCount = 0;
   const dwell = (sec) => { if (sec > 0) emit(`G4 ${post.dwell}${+sec.toFixed(2)}`); };
-  for (const e of events) {
+  for (let ei = 0; ei < events.length; ei++) {
+    let e = events[ei];
     if (e.t === 'section') {
       const sec = program.sections[e.index], key = toolKey(sec.tool);
       note(`${sec.name || 'Toolpath ' + (e.index + 1)}: ${toolLabel(sec.tool, o.units)}`);
@@ -153,6 +231,17 @@ export function buildGcode(program, opts = {}) {
       continue;
     }
     if (e.t === 'dwell') { dwell(e.sec); continue; }
+    const arc = arcs && pos[0] !== null && pos[1] !== null ? arcs.get(ei) : null;
+    if (arc) {
+      // one G2 / G3 replaces the whole run of short straight moves
+      const sx = pos[0], sy = pos[1];
+      ei = arc.end; e = events[ei];
+      const f = fnum(e.feed);
+      emit(`${arc.ccw ? 'G3' : 'G2'} X${num(e.x)} Y${num(e.y)} I${num(arc.cx - sx)} J${num(arc.cy - sy)}${f !== lastF ? ' F' + f : ''}`);
+      lastF = f; pos[0] = e.x; pos[1] = e.y;
+      arcCount += 1;
+      continue;
+    }
     const words = [];
     const z = zOut(e.z);
     if (e.x != null && (pos[0] === null || Math.abs(e.x - pos[0]) > 1e-7)) { words.push('X' + num(e.x)); pos[0] = e.x; }
@@ -169,7 +258,7 @@ export function buildGcode(program, opts = {}) {
   if (o.spindle === 'auto') { emit('M5'); if (o.coolant !== 'off') emit('M9'); }
   if (o.park === 'zero') emit('G0 X0 Y0');
   if (post.end) emit(post.end);
-  return { text: lines.join('\n') + '\n', stats, events, tools, extension: post.ext };
+  return { text: lines.join('\n') + '\n', stats, events, tools, extension: post.ext, arcs: arcCount };
 }
 
 // ---------------------------------------------------------------- reading G-code

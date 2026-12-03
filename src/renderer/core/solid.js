@@ -198,6 +198,52 @@ export function bevelExtrude(polys, depth, bevel, segments = 2) {
   } finally { free([...new Set(made)]); }
 }
 
+/** The union of sketch-style polygons ([{ outer, holes }]) as one cross-section. */
+function crossOf(polys, keep) {
+  const { CrossSection } = api;
+  return keep(CrossSection.union(polys.map((p) => keep(new CrossSection([p.outer, ...(p.holes || [])], 'EvenOdd')))));
+}
+
+/**
+ * Extrude outlines while turning them (`twist` degrees over the height) and / or shrinking
+ * or growing them towards the top (`scaleTop`, 1 = straight sides). Returns a geometry or null.
+ */
+export function twistExtrude(polys, depth, twist = 0, scaleTop = 1) {
+  if (!api || !polys.length) return null;
+  const made = [];
+  const keep = (x) => { made.push(x); return x; };
+  try {
+    const base = crossOf(polys, keep);
+    // a turn needs layers to bend around: one every 2 degrees, within reason
+    const layers = twist ? Math.min(400, Math.max(2, Math.ceil(Math.abs(twist) / 2))) : 1;
+    const top = Math.max(0.001, scaleTop);
+    const out = keep(api.Manifold.extrude(base, depth, layers, twist, [top, top]));
+    return out.status() === 'NoError' && !out.isEmpty() ? fromSolid(out) : null;
+  } catch (err) {
+    console.warn('Twist extrude failed', err);
+    return null;
+  } finally { free([...new Set(made)]); }
+}
+
+/**
+ * Spin outlines around the vertical line x = 0 (a lathe). Only the part to the right of
+ * the line is used; the outline's y becomes height. Returns a geometry or null.
+ */
+export function revolvePolys(polys, degrees = 360, segments = 64) {
+  if (!api || !polys.length) return null;
+  const made = [];
+  const keep = (x) => { made.push(x); return x; };
+  try {
+    const base = crossOf(polys, keep);
+    const deg = Math.min(360, Math.max(1, Number(degrees) || 360));
+    const out = keep(api.Manifold.revolve(base, Math.max(3, Math.round(segments)), deg));
+    return out.status() === 'NoError' && !out.isEmpty() ? fromSolid(out) : null;
+  } catch (err) {
+    console.warn('Revolve failed', err);
+    return null;
+  } finally { free([...new Set(made)]); }
+}
+
 const signedArea = (pts) => { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1]; return a / 2; };
 const pointInPoly = (pt, poly) => {
   let hit = false;

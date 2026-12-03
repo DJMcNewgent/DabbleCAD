@@ -166,4 +166,13 @@ function androidPlatform() {
   };
 }
 
-export const platform = native || (isAndroid ? androidPlatform() : browser);
+const base = native || (isAndroid ? androidPlatform() : browser);
+
+// Earlier versions of a design are stored like designs, marked with the design they belong
+// to, so every platform keeps them without code of its own. They never show up as designs.
+export const platform = {
+  ...base,
+  listDesigns: async () => (await base.listDesigns()).filter((m) => !m.versionOf),
+  listVersions: async (designId) => (await base.listDesigns()).filter((m) => m.versionOf === designId).sort((a, b) => (b.modified || 0) - (a.modified || 0)),
+  saveVersion: (id, json, meta) => base.saveDesign(id, json, meta),
+};

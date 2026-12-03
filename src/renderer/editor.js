@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 import { History, cloneNode, makeGroup, mat4, uid, newDoc, ownColors } from './core/doc.js';
 import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized } from './core/geometry.js';
+import { layFlatRotation } from './core/printtools.js';
 import { toast } from './ui/dom.js';
+import { KINDS } from './core/shapes.js';
 import { FaceHighlight } from './view/facehl.js';
 
 class Emitter {
@@ -460,10 +462,10 @@ export class Editor extends Emitter {
    * Ask for points on the model: resolves to [{ point, normal, node }] once `count` have been
    * clicked, or null when the tool is cancelled. `prompt` is shown in the banner.
    */
-  pickPoints(count, prompt, onPoint = null) {
+  pickPoints(count, prompt, onPoint = null, { snap = false } = {}) {
     if (this.picking) this.setTool('select');
     return new Promise((resolve) => {
-      this.picking = { count, prompt, points: [], onPoint, done: resolve };
+      this.picking = { count, prompt, points: [], onPoint, snap, done: resolve };
       this.tool = 'select';
       this.setTool('pick');
     });
@@ -473,7 +475,7 @@ export class Editor extends Emitter {
     const p = this.picking;
     if (!p) return this.setTool('select');
     const hit = this.pickNode(e);
-    let entry = hit ? { point: hit.point, normal: hit.normal, node: hit.node } : null;
+    let entry = hit ? { point: p.snap ? this.snapToCorner(hit) : hit.point, normal: hit.normal, node: hit.node } : null;
     if (!entry) { const q = this.planePoint(e); if (q) entry = { point: q.applyMatrix4(this.frame), normal: new THREE.Vector3(0, 0, 1).transformDirection(this.frame), node: null }; }
     if (!entry) return;
     p.points.push(entry);
@@ -482,6 +484,24 @@ export class Editor extends Emitter {
     this.picking = null;
     this.setTool('select');
     p.done(p.points);
+  }
+
+  /** The corner of the shape nearest to a clicked point, when one is within a few pixels; otherwise the point itself. */
+  snapToCorner(hit, pixels = 9) {
+    const pos = hit.mesh && hit.mesh.geometry && hit.mesh.geometry.attributes.position;
+    if (!pos) return hit.point;
+    const reach = this.viewport.unitsPerPixel(hit.point) * pixels;
+    const local = hit.point.clone().applyMatrix4(new THREE.Matrix4().copy(hit.mesh.matrixWorld).invert());
+    const v = new THREE.Vector3(), best = new THREE.Vector3();
+    let bestD = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      // compared in the shape's own space first, which is quick; the winner is checked in real millimetres
+      const d = v.distanceToSquared(local);
+      if (d < bestD) { bestD = d; best.copy(v); }
+    }
+    best.applyMatrix4(hit.mesh.matrixWorld);
+    return best.distanceTo(hit.point) <= reach ? best : hit.point;
   }
 
   /** Put the workplane on top of the current selection (Shift+W). */
@@ -1031,7 +1051,8 @@ export class Editor extends Emitter {
 
   setParam(key, value, commit = true, ids = null) {
     const pool = ids ? ids.map((id) => this.node(id)).filter((n) => n && !n.locked) : this.movableNodes();
-    const nodes = pool.filter((n) => n.type === 'shape' && key in n.params);
+    // a design saved before a setting existed has no value for it yet
+    const nodes = pool.filter((n) => n.type === 'shape' && (key in n.params || (KINDS[n.kind] && KINDS[n.kind].params.some((d) => d.key === key))));
     if (!nodes.length) return;
     for (const n of nodes) n.params = { ...n.params, [key]: value };
     this.sync();
@@ -1062,6 +1083,20 @@ export class Editor extends Emitter {
     this.sync();
     this.commit();
     this.emit('selection');
+  }
+
+  /** Turn a shape so the face with the given (world) normal sits on the workplane. `point` is a point on that face. */
+  layFlat(node, normal, point) {
+    if (!node || node.locked) return false;
+    const down = new THREE.Vector3(0, 0, -1).transformDirection(this.frame);
+    this.applyWorld([node], this.startMatrices([node]), about(point, layFlatRotation(normal, down)));
+    const b = this.bounds([node]);
+    if (!b.isEmpty()) this.applyLocal([node], this.startMatrices([node]), T(0, 0, -b.min.z));
+    this.selection = new Set([node.id]);
+    this.sync();
+    this.commit();
+    this.emit('selection');
+    return true;
   }
 
   /** axis: 'x'|'y'|'z', mode: 'min'|'center'|'max'. preview = don't commit (returns restore fn). */

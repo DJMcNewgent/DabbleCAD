@@ -2,6 +2,7 @@
 // and pull it up into a 3D shape. Items can add material or cut it away.
 import { h, modal, button, toast, clear } from './dom.js';
 import { regionPolys } from '../core/solid.js';
+import { calcInput } from '../core/expr.js';
 
 const W = 760, H = 460;
 const SHEETS = [60, 120, 240, 480];
@@ -28,17 +29,22 @@ const inside = (pt, poly) => {
   return hit;
 };
 
-/** Convert sketch items into extrusion polygons (centred on their bounding box). */
-export function sketchPolys(items) {
+/**
+ * Convert sketch items into extrusion polygons (centred on their bounding box).
+ * With `spin` the outline is kept where it was drawn relative to the line x = 0, which it
+ * will be spun around, and only the part to the right of that line is kept.
+ */
+export function sketchPolys(items, spin = false) {
   const adds = items.filter((i) => !i.cut).map(outline).filter((p) => p.length >= 3);
   const cuts = items.filter((i) => i.cut).map(outline).filter((p) => p.length >= 3);
   if (!adds.length) return null;
+  if (spin) cuts.push([[-1e5, -1e5], [0, -1e5], [0, 1e5], [-1e5, 1e5]]);
   let polys = regionPolys(adds, cuts);
   if (!polys) polys = adds.map((outer) => ({ outer, holes: [] })); // kernel unavailable: cuts are ignored
   if (!polys.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const p of polys) for (const [x, y] of p.outer) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
-  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const cx = spin ? 0 : (minX + maxX) / 2, cy = spin ? minY : (minY + maxY) / 2;
   const shift = (pt) => [pt[0] - cx, pt[1] - cy];
   return polys.map((p) => ({ outer: p.outer.map(shift), holes: p.holes.map((hh) => hh.map(shift)) }));
 }
@@ -52,6 +58,8 @@ export function sketchDialog(existing) {
     const ctx = canvas.getContext('2d');
     let items = existing && existing.items ? existing.items.map((i) => ({ ...i, pts: i.pts ? i.pts.map((p) => [...p]) : undefined, id: nextId++ })) : [];
     let depth = existing && existing.depth ? existing.depth : 10;
+    let mode = existing && existing.mode === 'revolve' ? 'revolve' : 'extrude';
+    let angle = existing && existing.angle ? existing.angle : 360;
     let sheet = existing && existing.sheet ? existing.sheet : 120;
     let tool = 'rect', snap = 1, selected = null, draft = null, drag = null, cursor = null;
     const undo = [];
@@ -79,6 +87,14 @@ export function sketchDialog(existing) {
         const x = Math.round(W / 2 + v * k) + 0.5, y = Math.round(H / 2 - v * k) + 0.5;
         ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      if (mode === 'revolve') {
+        // the line the outline is spun around, and the side that is not used
+        ctx.fillStyle = 'rgba(128,140,160,0.16)'; ctx.fillRect(0, 0, W / 2, H);
+        ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([10, 5]);
+        ctx.beginPath(); ctx.moveTo(W / 2 + 0.5, 0); ctx.lineTo(W / 2 + 0.5, H); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ffb347'; ctx.font = '12px sans-serif'; ctx.fillText('spin axis', W / 2 + 6, 14);
       }
       const path = (pts, close = true) => { ctx.beginPath(); pts.forEach((p, i) => { const q = toPx(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); if (close) ctx.closePath(); };
       for (const pass of [false, true]) {
@@ -177,7 +193,7 @@ export function sketchDialog(existing) {
     // ---- side panel: typed dimensions for the selected item
     const side = h('div', { class: 'sketch-side' });
     const num = (label, value, onChange, { min = -1000, step = 0.1, undoable = true } = {}) => {
-      const input = h('input', { class: 'input', type: 'number', step, min, value: +(+value).toFixed(3) });
+      const input = calcInput(h('input', { class: 'input', type: 'number', step, min, value: +(+value).toFixed(3) }));
       input.addEventListener('change', () => { const v = parseFloat(input.value); if (isFinite(v) && v >= min) { if (undoable) remember(); onChange(v); draw(); } else input.value = value; });
       input.addEventListener('keydown', (e) => e.stopPropagation());
       return h('label', { class: 'sketch-field' }, h('span', {}, label), input);
@@ -185,8 +201,15 @@ export function sketchDialog(existing) {
     function panel() {
       clear(side);
       const it = items.find((i) => i.id === selected);
-      const depthField = num('Height (mm)', depth, (v) => { depth = v; }, { min: 0.2, undoable: false }); // undo only covers the drawing
-      side.append(h('h4', {}, 'Pull up'), depthField);
+      const modeSel = h('select', { class: 'input', title: 'How the outline becomes a 3D shape' }, h('option', { value: 'extrude' }, 'Pull up (extrude)'), h('option', { value: 'revolve' }, 'Spin around (lathe)'));
+      modeSel.value = mode;
+      modeSel.addEventListener('change', () => { mode = modeSel.value; panel(); draw(); });
+      modeSel.style.width = '100%';
+      modeSel.setAttribute('aria-label', 'How the outline becomes a 3D shape');
+      side.append(h('h4', {}, 'Make 3D'), modeSel);
+      // undo only covers the drawing, not these
+      if (mode === 'revolve') side.append(num('Angle (°)', angle, (v) => { angle = Math.min(360, v); }, { min: 5, step: 5, undoable: false }), h('div', { class: 'insp-note' }, 'Draw the profile to the right of the dashed line: it is spun around that line, like turning on a lathe. Anything left of the line is ignored.'));
+      else side.append(num('Height (mm)', depth, (v) => { depth = v; }, { min: 0.2, undoable: false }));
       if (!it) {
         side.append(h('h4', {}, 'Selected shape'), h('div', { class: 'insp-note' }, items.length ? 'Pick the arrow tool and click a shape to type its exact size.' : 'Draw a rectangle, circle or polygon. Sizes snap to the grid; hold Alt for free placement.'));
         return;
@@ -218,9 +241,10 @@ export function sketchDialog(existing) {
 
     const done = () => {
       if (draft && draft.type === 'poly') finishPoly();
-      const polys = sketchPolys(items);
-      if (!polys) { toast(items.length ? 'The cut-outs remove everything' : 'Draw something first'); return; }
-      result = { polys, depth, sketch: { items: items.map(({ id, ...rest }) => { void id; return rest; }), depth, sheet } };
+      const spin = mode === 'revolve';
+      const polys = sketchPolys(items, spin);
+      if (!polys) { toast(!items.length ? 'Draw something first' : spin ? 'Nothing is drawn to the right of the spin axis' : 'The cut-outs remove everything'); return; }
+      result = { polys, depth, mode, angle, sketch: { items: items.map(({ id, ...rest }) => { void id; return rest; }), depth, sheet, mode, angle } };
       m.close();
     };
 
@@ -234,6 +258,6 @@ export function sketchDialog(existing) {
         button({ label: 'Make 3D shape', cls: 'btn-primary', onClick: done })));
     panel(); draw();
     // exposed for automated checks
-    m.el.__sketch = { add: (it) => { items.push({ ...it, id: nextId++ }); panel(); draw(); }, done, items: () => items };
+    m.el.__sketch = { add: (it) => { items.push({ ...it, id: nextId++ }); panel(); draw(); }, done, items: () => items, setMode: (v, a) => { mode = v; if (a) angle = a; panel(); draw(); } };
   });
 }

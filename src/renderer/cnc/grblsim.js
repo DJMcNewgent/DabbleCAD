@@ -170,7 +170,7 @@ export class GrblSim {
       else if (code === 90) abs = true; else if (code === 91) abs = false;
       else if (code === 53) machine = true;
       else if (code === 4 || code === 10 || code === 28 || code === 30 || code === 92 || code === 92.1) nonModal = code;
-      else if ([17, 40, 49, 54, 80, 94, 61].includes(code)) { if (code === 80) motion = 80; }
+      else if ([17, 40, 49, 54, 80, 94, 61, 91.1].includes(code)) { if (code === 80) motion = 80; }
       else return 'error:20';
     }
     if (jog && (g.some((c) => ![20, 21, 90, 91, 53].includes(c)) || mm.length || w.F == null)) return w.F == null ? 'error:22' : 'error:16';
@@ -204,6 +204,12 @@ export class GrblSim {
     const feed = jog ? w.F * unit : m.feed;
     if (motion !== 0 && !(feed > 0)) return 'error:22';
     const to = [0, 1, 2].map((k) => { const v = w[axes[k]]; if (v == null) return end[k]; return machine ? v * unit : abs ? v * unit + wco[k] : end[k] + v * unit; });
+    if ((motion === 2 || motion === 3) && w.R == null) {
+      // like the real thing: an arc must start and end the same distance from its centre
+      const cx = end[0] + (w.I || 0) * unit, cy = end[1] + (w.J || 0) * unit;
+      const r0 = Math.hypot(end[0] - cx, end[1] - cy), delta = Math.abs(r0 - Math.hypot(to[0] - cx, to[1] - cy));
+      if (delta > 0.005 && (delta > 0.5 || delta > 0.001 * r0)) return 'error:33';
+    }
     if (this.settings[20] && this.homed) {
       const out = to.some((v, k) => v > 1e-6 || v < -this.settings[130 + k] - 1e-6);
       if (out) { if (jog) return 'error:15'; this._alarm(2); return null; }

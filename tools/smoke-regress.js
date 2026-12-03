@@ -224,14 +224,14 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
         ed.addNode(tb); ed.select([tb.id]);
         const labels = () => [...document.querySelectorAll('.insp-section .param label')].map((l) => l.textContent.trim());
         check('tube-panel-order', labels().slice(0, 6).join('|') === 'Diameter (mm)|Height (mm)|Wall Thickness|Sides|Bevel|SegmentsAuto', labels().slice(0, 7));
-        const dia = document.querySelector('.insp-section .param input[type=number][aria-label="Diameter (mm)"]');
+        const dia = document.querySelector('.insp-section .param input.input[aria-label="Diameter (mm)"]');
         dia.value = 32; dia.dispatchEvent(new Event('change'));
         const sz = ed.shapeSize(ed.node(tb.id));
         check('tube-diameter', near(sz[0], 32, 1e-3) && near(sz[1], 32, 1e-3) && near(sz[2], 6, 1e-3), sz);
         // a six-sided tube still has one diameter, across its corners
         ed.setParam('sides', 6, true); ed.emit('selection');
         const hex = ed.shapeSize(ed.node(tb.id));
-        check('tube-hex-diameter', labels()[0] === 'Diameter (mm)' && +document.querySelector('.insp-section .param input[type=number][aria-label="Diameter (mm)"]').value === 32 && near(hex[0], 32, 1e-3) && near(hex[1], 32 * Math.sqrt(3) / 2, 1e-2), [labels()[0], hex]);
+        check('tube-hex-diameter', labels()[0] === 'Diameter (mm)' && +document.querySelector('.insp-section .param input.input[aria-label="Diameter (mm)"]').value === 32 && near(hex[0], 32, 1e-3) && near(hex[1], 32 * Math.sqrt(3) / 2, 1e-2), [labels()[0], hex]);
         ed.setShapeDiameter(24);
         const hex2 = ed.shapeSize(ed.node(tb.id));
         check('tube-hex-resize', near(hex2[0], 24, 1e-3) && near(hex2[1], 24 * Math.sqrt(3) / 2, 1e-2) && near(hex2[2], 6, 1e-3), hex2);

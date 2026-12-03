@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { textShapes } from './fonts.js';
-import { bevelExtrude } from './solid.js';
+import { bevelExtrude, twistExtrude, revolvePolys } from './solid.js';
 import { GENERATOR_KINDS, GENERATOR_CATALOG } from './generators.js';
 import { makeShape, makeGroup, uid, cloneNode } from './doc.js';
 
@@ -549,11 +549,27 @@ export const KINDS = {
   },
   extrusion: {
     name: 'Scribble',
-    params: [],
+    // an outline pulled straight up, twisted or tapered on the way, or spun around an axis like a lathe
+    params: [
+      { ...R('twist', 'Twist (°)', -720, 720, 1, 0), show: (p) => p.mode !== 'revolve' },
+      { ...R('taper', 'Top size (%)', 5, 300, 1, 100), show: (p) => p.mode !== 'revolve' },
+      { ...R('angle', 'Spin angle (°)', 5, 360, 1, 360), show: (p) => p.mode === 'revolve' },
+      { ...R('sides', 'Smoothness', 6, 160, 1, 64), show: (p) => p.mode === 'revolve' },
+    ],
     build: (p) => {
-      const shapes = (p.polys || []).map((poly) => shapeFromPoints(poly.outer, poly.holes || []));
-      if (!shapes.length) return new THREE.BoxGeometry(10, 10, p.depth || 10);
-      return extrude(shapes, p.depth || 10);
+      const polys = p.polys || [];
+      const depth = p.depth || 10;
+      if (!polys.length) return new THREE.BoxGeometry(10, 10, depth);
+      if (p.mode === 'revolve') {
+        const spun = revolvePolys(polys, p.angle ?? 360, p.sides ?? 64);
+        if (spun) return spun;
+      }
+      const twist = Number(p.twist) || 0, top = (Number(p.taper) || 100) / 100;
+      if (p.mode !== 'revolve' && (twist || Math.abs(top - 1) > 1e-6)) {
+        const turned = twistExtrude(polys, depth, twist, top);
+        if (turned) return turned;
+      }
+      return extrude(polys.map((poly) => shapeFromPoints(poly.outer, poly.holes || [])), depth);
     },
   },
   mesh: {
@@ -749,7 +765,8 @@ export const CATALOG = [
   C('ibeam', 'profile', 'I Beam', 'structural', '#546e7a', { shape: 'I' }),
   C('zbeam', 'profile', 'Z Profile', 'structural', '#546e7a', { shape: 'Z' }),
 
-  ...GENERATOR_CATALOG.map(([kind, name, color]) => C('gen-' + kind, kind, name, 'generators', color)),
+  C('relief', 'box', 'Picture Relief', 'generators', '#eceff1', { radius: 0.6, steps: 3 }, { special: 'relief', size: [26, 20, 3] }),
+  ...GENERATOR_CATALOG.map(([kind, name, color, extra]) => C('gen-' + kind, kind, name, 'generators', color, {}, extra || {})),
 
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('').map((ch) =>
     C('char-' + ch, 'text', ch, 'text', /\d/.test(ch) ? '#1e88e5' : '#e53935', { text: ch })),

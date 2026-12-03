@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { App } from './app.js';
 import * as shapes from './core/shapes.js';
 import * as doc from './core/doc.js';
@@ -21,13 +22,28 @@ import * as cncWizards from './cnc/wizards.js';
 import * as cncDialogs from './cnc/dialogs.js';
 import * as cncTools from './cnc/tooldb.js';
 import { GrblSim } from './cnc/grblsim.js';
+import * as expr from './core/expr.js';
+import * as gizmo from './view/gizmo.js';
+import * as sketch from './ui/sketch.js';
+import * as relief from './core/relief.js';
+import * as drawing from './core/drawing.js';
+import * as tiling from './core/tiling.js';
+import * as laserNest from './laser/nest.js';
+import * as tiledialog from './ui/tiledialog.js';
+import * as palette from './ui/palette.js';
+import * as versions from './ui/versions.js';
+import * as printtools from './core/printtools.js';
+import * as printui from './ui/printtools.js';
+import * as gif from './core/gif.js';
+import * as lessons from './ui/lessons.js';
+import { platform } from './platform.js';
 import { installTouch } from './touch.js';
 
 installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras }, cnc: { cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
 app.init().catch((err) => {
   console.error(err);
   const boot = document.getElementById('boot');
