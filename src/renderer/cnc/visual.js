@@ -5,10 +5,11 @@ import { h, clear, button, icon, toast, modal, popupMenu, confirmDialog } from '
 import { platform } from '../platform.js';
 import { calcInput } from '../core/expr.js';
 import { LaserWorkspace } from '../laser/workspace.js';
-import { deep, flatten } from '../laser/model.js';
+import { deep, flatten, translate } from '../laser/model.js';
 import * as tools from '../laser/tools.js';
 import { CncWorkspace } from './workspace.js';
 import { PathView3D } from './view3d.js';
+import { restGroups } from './cam.js';
 import { MATERIALS, MATERIAL_GROUPS, TOOL_TYPES, recommend } from './tooldb.js';
 import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure } from './gcode.js';
 import { numRow, selectRow, checkRow } from './ui.js';
@@ -22,7 +23,18 @@ export const CUT_MODES = [
   ['on', 'On the line', 'Run the middle of the bit along the outline'],
   ['none', 'Do not cut', 'Leave this shape out of the job'],
 ];
-const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close' };
+// a picture (a height map from a 3D model, say) is carved as a relief or left alone
+export const PICTURE_MODES = [
+  ['relief', 'Carve as 3D relief', 'Carve the picture as a surface: bright parts stay high, dark parts are cut down to the depth'],
+  ['none', 'Do not cut', 'Leave this picture out of the job'],
+];
+// with a detail bit in the job, which bit cuts a shape
+export const BIT_CHOICES = [
+  ['auto', 'Automatic'],
+  ['main', 'Main bit only'],
+  ['detail', 'Detail bit only'],
+];
+const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close', relief: 'cncTexture' };
 const ORDER = { fill: 0, on: 1, inside: 2, outside: 3 }; // parts are cut free last
 const FEED_KEYS = ['feed', 'plunge', 'rpm', 'passDepth', 'stepover'];
 
@@ -42,13 +54,14 @@ export class VisualCncWorkspace extends CncWorkspace {
     const menuBtn = (label, ic, items) => { const b = button({ icon: ic, label, title: label, onClick: () => popupMenu(items(), b) }); return b; };
     const chip = (title, onClick) => { const b = h('button', { class: 'vc-chip', type: 'button', title }); b.addEventListener('click', onClick); return b; };
     this.matBtn = chip('The material you are cutting, and its size', () => materialDialog(this));
-    this.bitBtn = chip('The bit in the machine', () => bitDialog(this));
+    this.bitBtn = chip('The bit in the machine, and a second bit for fine detail if you want one', () => bitDialog(this));
     this.cutBtn = chip('Speeds and how much is cut in each pass', () => cutSettingsDialog(this));
     this.estimate = h('span', { class: 'vc-estimate' });
     this.modeSeg = h('div'); // the parent expects one; this tab has no Machine screen of its own
     this.toolbar = h('div', { class: 'toolbar laser-toolbar vc-toolbar', role: 'toolbar', 'aria-label': 'Visual CNC tools' },
       this.matBtn, this.bitBtn, this.cutBtn, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF or pictures (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures or an STL model (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('cncTexture', 'Carve a 3D model: open an STL file (or a picture) and turn it into a relief', () => this.openModelStudio(), '3D model'),
       tb('cube', 'Bring the outline of the 3D design into the drawing', () => tools.from3D(this), 'From 3D'),
       menuBtn('Shapes', 'star', () => dialogs.SHAPES.map(([id, label]) => ({ label, onClick: () => dialogs.insertShape(this, id) }))),
       h('span', { class: 'sep' }),
@@ -175,25 +188,47 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** How a top-level shape is cut: { mode, depth (mm, never more than the material), tabs }. */
   cutOf(s) {
     const t = this.job.t;
-    if (s.type === 'image') return { mode: 'none', depth: 0, tabs: false };
+    if (s.type === 'image') {
+      const c = s.cut || {};
+      return { mode: c.mode === 'relief' ? 'relief' : 'none', depth: Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth())), tabs: false, invert: !!c.invert, bit: 'auto' };
+    }
     const c = s.cut || {}, closed = this._closed(s);
     let mode = CUT_MODES.some((m) => m[0] === c.mode) ? c.mode : closed ? 'fill' : 'on';
     if (!closed && mode !== 'none') mode = 'on'; // an open line has no inside or outside
     const depth = Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth()));
-    return { mode, depth, tabs: c.tabs !== false };
+    return { mode, depth, tabs: c.tabs !== false, bit: this.detailBit() && BIT_CHOICES.some((b) => b[0] === c.bit) ? c.bit : 'auto' };
+  }
+
+  /** The second, finer bit of a two-bit job, or null. */
+  detailBit() {
+    const d = this.job.detailBit;
+    return d && d.dia > 0 && toolKey(d) !== toolKey(this.bit()) ? d : null;
+  }
+
+  /** The bits this job uses, in the order they go in the machine. */
+  jobBits() {
+    const seen = new Map();
+    for (const tp of this.doc.toolpaths) { const c = this.computed.get(tp.id); if (c) for (const sec of c.sections) if (sec.paths.length && !seen.has(toolKey(sec.tool))) seen.set(toolKey(sec.tool), sec.tool); }
+    return [...seen.values()];
   }
 
   defaultDepth() { const d = this.job.defaultDepth; return Math.min(this.job.t, d > 0 ? d : Math.min(3, this.job.t / 2)); }
 
   /** Change the cut of the selected shapes. `live` leaves the undo history alone (while a slider is dragged). */
   setCut(patch, live = false) {
-    const list = this.selected().filter((s) => s.type !== 'image');
-    if (!list.length) return;
-    for (const s of list) {
+    let any = false;
+    for (const s of this.selected()) {
+      const pic = s.type === 'image', p = { ...patch };
+      // a picture is carved as a relief or not at all; a drawn shape is never a relief
+      if ('mode' in p && (pic ? !PICTURE_MODES.some((m) => m[0] === p.mode) : p.mode === 'relief')) delete p.mode;
+      if (pic) { delete p.tabs; delete p.bit; } else delete p.invert;
+      if (!Object.keys(p).length) continue;
       const now = this.cutOf(s);
-      s.cut = { mode: now.mode, depth: now.depth, tabs: now.tabs, ...patch };
-      if ('depth' in patch) s.cut.depth = Math.min(this.job.t, Math.max(0, +patch.depth || 0));
+      s.cut = pic ? { mode: now.mode, depth: now.depth, invert: now.invert, ...p } : { mode: now.mode, depth: now.depth, tabs: now.tabs, bit: now.bit, ...p };
+      if ('depth' in p) s.cut.depth = Math.min(this.job.t, Math.max(0, +p.depth || 0));
+      any = true;
     }
+    if (!any) return;
     if (live) { this._scheduleCompute(); this.redraw(); } else this.commit();
   }
 
@@ -210,30 +245,78 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** Turn the cuts on the shapes into toolpaths: shapes cut the same way share one. */
   _derive() {
     const j = this.job, bit = this.bit(), feeds = this.feeds();
+    const detail = this.detailBit(), u = this.u;
+    // the detail bit clears what the main bit leaves when it is the finer of two straight bits
+    const canRest = !!detail && bit.type !== 'vbit' && detail.type !== 'vbit' && detail.type !== 'drill' && detail.dia < bit.dia - 1e-6;
     const groups = new Map();
+    const want = (which, c, s, extra = {}) => {
+      const through = c.depth >= j.t - 1e-6;
+      const tabs = c.mode !== 'fill' && through && c.tabs;
+      const key = [which, c.mode, c.depth.toFixed(3), tabs ? 1 : 0, extra.rest ? 'rest' : extra.shared ? 'shared' : ''].join('|');
+      if (!groups.has(key)) groups.set(key, { which, mode: c.mode, depth: c.depth, through, tabs, ids: [], ...extra });
+      groups.get(key).ids.push(s.id);
+    };
+    const reliefs = [];
     for (const s of this.doc.shapes) {
       const c = this.cutOf(s);
       if (c.mode === 'none' || !(c.depth > 0.001)) continue;
-      const through = c.depth >= j.t - 1e-6;
-      const tabs = c.mode !== 'fill' && through && c.tabs;
-      const key = [c.mode, c.depth.toFixed(3), tabs ? 1 : 0].join('|');
-      if (!groups.has(key)) groups.set(key, { mode: c.mode, depth: c.depth, through, tabs, ids: [] });
-      groups.get(key).ids.push(s.id);
+      if (c.mode === 'relief') { reliefs.push([s, c]); continue; }
+      if (!detail || c.bit === 'main') want('main', c, s);
+      else if (c.bit === 'detail') want('detail', c, s);
+      else if (c.mode === 'fill' && canRest) { want('main', c, s, { shared: true }); want('detail', c, s, { rest: true }); }
+      else want('main', c, s);
     }
-    const u = this.u;
-    this.doc.toolpaths = [...groups.entries()].sort((a, b) => ORDER[a[1].mode] - ORDER[b[1].mode] || a[1].depth - b[1].depth).map(([key, g]) => {
-      const type = g.mode === 'fill' ? (bit.type === 'vbit' ? 'vcarve' : 'pocket') : 'profile';
+    const rank = { main: 0, detail: 1 }; // one bit change: everything the main bit cuts, then the detail bit
+    const cuts = [...groups.entries()].sort((a, b) => rank[a[1].which] - rank[b[1].which] || ORDER[a[1].mode] - ORDER[b[1].mode] || a[1].depth - b[1].depth).map(([key, g]) => {
+      const tool = g.which === 'detail' ? detail : bit;
+      const type = g.mode === 'fill' ? (tool.type === 'vbit' ? 'vcarve' : 'pocket') : 'profile';
       const tp = this.newToolpath(type, g.ids);
       tp.id = 'v:' + key;
-      tp.tool = deep(bit);
-      tp.name = `${CUT_MODES.find((m) => m[0] === g.mode)[1]}, ${u.show(g.depth)} ${u.name}`;
+      tp.tool = deep(tool);
+      tp.name = `${CUT_MODES.find((m) => m[0] === g.mode)[1]}, ${u.show(g.depth)} ${u.name}` + (detail ? (g.rest ? ' (detail bit: corners and narrow places)' : g.which === 'detail' ? ' (detail bit)' : '') : '');
       tp.depth = g.depth;
+      if (g.rest) tp.restOf = bit.dia;       // only what a bit this wide cannot reach
+      if (g.rest || g.shared) tp.shared = true; // the two bits cover the shape between them
       if (type === 'vcarve') { tp.flatDepth = g.depth; tp.clearTool = null; }
-      if (type === 'profile') { tp.side = g.mode; tp.through = g.through; tp.tabs = { count: g.tabs ? 4 : 0, width: Math.max(6, bit.dia * 1.5), height: Math.min(2, j.t / 3) }; }
-      tp.auto = feeds.auto;
-      if (!feeds.auto) for (const k of FEED_KEYS) tp[k] = feeds[k];
+      if (type === 'profile') { tp.side = g.mode; tp.through = g.through; tp.tabs = { count: g.tabs ? 4 : 0, width: Math.max(6, tool.dia * 1.5), height: Math.min(2, j.t / 3) }; }
+      // your own speeds are for the main bit; the detail bit keeps the suggested ones
+      tp.auto = feeds.auto || g.which === 'detail';
+      if (!tp.auto) for (const k of FEED_KEYS) tp[k] = feeds[k];
       return tp;
     });
+    // a relief is roughed out with the main bit, then finished: with the detail bit when there is one
+    const rough = [], finish = [];
+    for (const [s, c] of reliefs) {
+      const mk = (mode, tool, label) => {
+        const tp = this.newToolpath('relief', [s.id]);
+        tp.id = `v:relief|${mode}|${s.id}`;
+        tp.tool = deep(tool); tp.mode = mode; tp.depth = c.depth; tp.invert = c.invert; tp.angle = 0;
+        tp.name = `3D relief, ${label}, ${u.show(c.depth)} ${u.name}`;
+        const own = !feeds.auto && tool === bit, rec = recommend(tool, j.material, { strength: this.cfg.strength, maxFeed: this.cfg.maxFeed, maxRpm: this.cfg.maxRpm });
+        tp.auto = false;
+        for (const k of FEED_KEYS) tp[k] = own ? feeds[k] : rec[k];
+        return tp;
+      };
+      const fine = detail || bit, passDepth = feeds.passDepth;
+      if (c.depth > passDepth + 1e-6 || detail) {
+        const r = mk('rough', bit, 'roughing');
+        r.allowance = +Math.min(0.5, c.depth * 0.2).toFixed(2);
+        r.stepover = +(bit.dia * 0.4).toFixed(2);
+        rough.push(r);
+      }
+      const f = mk('finish', fine, detail ? 'finishing (detail bit)' : 'finishing');
+      f.stepover = +Math.max(0.15, fine.dia * (fine.type === 'ball' ? 0.12 : 0.2)).toFixed(2);
+      (detail ? finish : rough).push(f);
+    }
+    const mainCuts = cuts.filter((tp) => toolKey(tp.tool) === toolKey(bit)), detailCuts = cuts.filter((tp) => toolKey(tp.tool) !== toolKey(bit));
+    this.doc.toolpaths = [...rough, ...mainCuts, ...finish, ...detailCuts];
+  }
+
+  /** A detail-bit pocket works on what the main bit could not reach, not on the whole shape. */
+  geomFor(tp, res) {
+    const g = super.geomFor(tp, res);
+    if (tp.restOf > 0 && g.groups.length) g.groups = restGroups(g.groups, tp.restOf / 2, tp.tool.dia / 2);
+    return g;
   }
 
   _compute() {
@@ -279,29 +362,31 @@ export class VisualCncWorkspace extends CncWorkspace {
   _renderVisual() {
     const j = this.job, u = this.u, mat = MATERIALS[j.material] || MATERIALS.softwood, bit = this.bit(), feeds = this.feeds();
     clear(this.matBtn).append(h('span', { class: 'vc-swatch', style: { background: mat.color } }), h('span', { class: 'vc-chip-text' }, h('b', {}, mat.name), h('small', {}, `${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`)));
-    clear(this.bitBtn).append(bitPicture(bit), h('span', { class: 'vc-chip-text' }, h('b', {}, 'Bit'), h('small', {}, toolLabel(bit, j.units))));
+    const fine = this.detailBit();
+    clear(this.bitBtn).append(bitPicture(bit), h('span', { class: 'vc-chip-text' }, h('b', {}, fine ? 'Bits' : 'Bit'), h('small', {}, toolLabel(bit, j.units) + (fine ? ' + ' + toolLabel(fine, j.units) : ''))));
     clear(this.cutBtn).append(icon('stats', 18), h('span', { class: 'vc-chip-text' }, h('b', {}, feeds.auto ? 'Automatic speeds' : 'Your own speeds'), h('small', {}, `${u.feed(feeds.feed)} ${u.feedName} · ${u.show(feeds.passDepth)} ${u.name} a pass`)));
     this._renderEstimate();
 
     // the card over the drawing: how the selected shapes are cut
     const p = clear(this.cutPanel);
-    const list = this.selected().filter((s) => s.type !== 'image');
+    const sel = this.selected(), pics = sel.length > 0 && sel.every((s) => s.type === 'image');
+    const list = pics ? sel : sel.filter((s) => s.type !== 'image');
     if (!list.length) {
       p.classList.add('empty');
-      p.append(h('div', { class: 'vc-cut-hint' }, this.doc.shapes.length ? 'Select a shape to choose how deep it is cut.' : 'Draw a shape with the tools on the left, or import a drawing. The 3D view shows what will be carved.'));
+      p.append(h('div', { class: 'vc-cut-hint' }, this.doc.shapes.length ? 'Select a shape to choose how deep it is cut.' : 'Draw a shape with the tools on the left, import a drawing, or bring in a 3D model. The 3D view shows what will be carved.'));
       return;
     }
     p.classList.remove('empty');
     const cut = this.cutOf(list[0]), closed = list.some((s) => this._closed(s));
     const modes = h('div', { class: 'vc-modes', role: 'radiogroup', 'aria-label': 'Kind of cut' });
-    for (const [id, label, tip] of CUT_MODES) {
-      if (!closed && id !== 'on' && id !== 'none') continue;
+    for (const [id, label, tip] of pics ? PICTURE_MODES : CUT_MODES) {
+      if (!pics && !closed && id !== 'on' && id !== 'none') continue;
       const b = h('button', { class: 'vc-mode' + (cut.mode === id ? ' on' : ''), type: 'button', title: tip, role: 'radio', 'aria-checked': cut.mode === id ? 'true' : 'false' }, icon(MODE_ICON[id], 18), h('span', {}, label));
       b.dataset.mode = id;
       b.addEventListener('click', () => this.setCut({ mode: id }));
       modes.append(b);
     }
-    p.append(h('div', { class: 'vc-cut-title' }, list.length === 1 ? 'Cut' : `Cut (${list.length} shapes)`), modes);
+    p.append(h('div', { class: 'vc-cut-title' }, pics ? (list.length === 1 ? 'Picture' : `${list.length} pictures`) : list.length === 1 ? 'Cut' : `Cut (${list.length} shapes)`), modes);
     if (cut.mode === 'none') return;
 
     const step = u.inch ? 0.005 * 25.4 : 0.1;
@@ -323,8 +408,18 @@ export class VisualCncWorkspace extends CncWorkspace {
     p.append(h('div', { class: 'vc-depth' }, gauge, h('div', { class: 'vc-depth-main' },
       h('div', { class: 'vc-depth-row' }, h('span', {}, 'Depth'), num, h('em', {}, u.name)), range,
       h('div', { class: 'vc-depth-row' }, button({ label: 'Half', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t / 2 }) }), button({ label: 'All the way through', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t }) })))), passes);
+    const fineBit = this.detailBit();
+    if (pics) {
+      p.append(checkRow('Dark is high', cut.invert, (v) => this.setCut({ invert: v }), 'Normally the bright parts of the picture stay high and the dark parts are cut deep. Tick this to swap them.'),
+        h('div', { class: 'insp-note' }, fineBit ? `Roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : 'A ball-nose bit gives the smoothest surface. Add a detail bit (the Bit button) to rough with a big bit and finish with a fine one.'));
+      return;
+    }
+    if (fineBit) {
+      const names = { auto: cut.mode === 'fill' ? 'Automatic: main bit, then the detail bit where it does not fit' : 'Automatic: main bit', main: `Main bit only: ${toolLabel(bit, j.units)}`, detail: `Detail bit only: ${toolLabel(fineBit, j.units)}` };
+      p.append(selectRow('Bit', cut.bit, BIT_CHOICES.map(([id]) => [id, names[id]]), (v) => this.setCut({ bit: v }), { key: 'vc-bit', title: 'Which of the two bits cuts this shape' }));
+    }
     if (cut.mode !== 'fill' && cut.depth >= j.t - 1e-6) p.append(checkRow('Leave tabs', cut.tabs, (v) => this.setCut({ tabs: v }), 'Four small bridges are left at the bottom of the cut so the piece cannot come loose and catch the bit. Snap them off afterwards.'));
-    if (cut.mode === 'fill' && bit.type === 'vbit') p.append(h('div', { class: 'insp-note' }, 'With a V-bit, a cleared shape is V-carved: sharp corners, sloping walls.'));
+    if (cut.mode === 'fill' && (cut.bit === 'detail' && fineBit ? fineBit : bit).type === 'vbit') p.append(h('div', { class: 'insp-note' }, 'With a V-bit, a cleared shape is V-carved: sharp corners, sloping walls.'));
   }
 
   _renderStatus() {
@@ -356,13 +451,29 @@ export class VisualCncWorkspace extends CncWorkspace {
 
   themeChanged() { if (this.preview) this.preview.view.setTheme(); this.redraw(); }
 
-  importData(files) { return tools.importFiles(this, files); }
+  importData(files) {
+    const rest = this._importModel(files);
+    return rest.length ? tools.importFiles(this, rest) : undefined;
+  }
+
+  /** A height map from the Depth Map Studio arrives ready to carve, in the middle of the material. */
+  prepareHeightMap(shape) {
+    const j = this.job, k = Math.min(1, (j.w * 0.9) / shape.w, (j.h * 0.9) / shape.h);
+    if (k < 1) { shape.w *= k; shape.h *= k; }
+    // the material lies from (0, 0) to (width, height) in the drawing
+    shape.m = translate((j.w - shape.w) / 2, (j.h - shape.h) / 2);
+    shape.cut = { mode: 'relief', depth: +Math.min(j.t * 0.6, Math.max(this.defaultDepth(), 5)).toFixed(2), invert: false };
+  }
+  heightMapNote() { return 'Added as a 3D relief. Select it to set how deep it is carved.'; }
 
   // ---------------------------------------------------------------- output
   gcode(silent = false) {
     this._compute();
     return super.gcode(silent);
   }
+
+  /** A job with two bits is saved as one file for each bit, in the order they are used. */
+  saveGcode() { return super.saveGcode(true); }
 
   /** Hand the job to the Machine screen of the CNC tab, which owns the connection to the router. */
   _toMachine(program) {
@@ -508,26 +619,43 @@ export function bitDialog(ws) {
   const m = modal({ title: 'Bit', width: 720 });
   quiet(m.body);
   const j = ws.job, body = h('div', {});
-  let kind = 'all';
+  let kind = 'all', slot = 'main';
   m.body.append(body);
   const render = () => {
-    const u = ws.u, cur = ws.bit(), mat = MATERIALS[j.material] || MATERIALS.softwood;
+    const u = ws.u, main = ws.bit(), fine = ws.detailBit(), cur = slot === 'main' ? main : fine, mat = MATERIALS[j.material] || MATERIALS.softwood;
+    const slots = h('div', { class: 'vc-bit-slots', role: 'tablist' });
+    for (const [id, title, bitNow, note] of [['main', 'Main bit', main, 'Does most of the cutting'], ['detail', 'Detail bit', fine, 'Optional: a finer bit for corners, narrow places and fine shapes']]) {
+      const b = h('button', { class: 'vc-bit-slot' + (slot === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': slot === id ? 'true' : 'false', title: note },
+        bitNow ? bitPicture(bitNow) : null, h('span', { class: 'vc-card-text' }, h('b', {}, title), h('small', {}, bitNow ? toolLabel(bitNow, j.units) : 'None')));
+      b.dataset.slot = id;
+      b.addEventListener('click', () => { slot = id; render(); });
+      slots.append(b);
+    }
     const seg = h('div', { class: 'segmented' });
     for (const [id, label] of [['all', 'All'], ...TOOL_TYPES]) { const b = button({ label: label.replace(/ \(.*/, ''), cls: kind === id ? 'active' : '', onClick: () => { kind = id; render(); } }); seg.append(b); }
     const grid = h('div', { class: 'vc-cards' });
     for (const bit of ws.bits().filter((b) => kind === 'all' || b.type === kind)) {
       const does = { end: `Flat bottoms and square walls. Inside corners come out rounded to ${u.show(bit.dia / 2)} ${u.name}.`, ball: 'Rounded grooves and smooth 3D surfaces.', vbit: 'Sharp V grooves: lettering, signs and chamfers. The deeper it goes, the wider the cut.', drill: 'Round holes straight down. Not for sideways cuts.' }[bit.type] || '';
-      const card = h('button', { class: 'vc-card' + (toolKey(bit) === toolKey(cur) ? ' on' : ''), type: 'button', title: does },
+      const card = h('button', { class: 'vc-card' + (cur && toolKey(bit) === toolKey(cur) ? ' on' : ''), type: 'button', title: does },
         bitPicture(bit),
         h('span', { class: 'vc-card-text' }, h('b', {}, toolLabel(bit, j.units)), h('small', {}, effectLine(ws, bit, j.material)), h('small', { class: 'vc-note' }, does)));
       card.dataset.bit = bit.name || '';
-      card.addEventListener('click', () => { j.bit = deep(bit); ws.commit(); render(); });
+      card.addEventListener('click', () => {
+        if (slot === 'main') j.bit = deep(bit);
+        else if (toolKey(bit) === toolKey(main)) { toast('That is the main bit already. Pick a different one for detail.'); return; }
+        else j.detailBit = deep(bit);
+        ws.commit(); render();
+      });
       grid.append(card);
     }
     clear(body).append(
-      h('div', { class: 'insp-note' }, `Pick the bit that is in the machine. The numbers are what it is cut with in ${mat.name}: a thin bit reaches finer detail but has to go slower and take more passes.`),
+      slots,
+      h('div', { class: 'insp-note' }, slot === 'main'
+        ? `Pick the bit that does the cutting. The numbers are what it is cut with in ${mat.name}: a thin bit reaches finer detail but has to go slower and take more passes.`
+        : 'A second, finer bit. The main bit clears what it can, then the job stops for you to change to this one, which finishes the inside corners and the places the main bit is too wide for. You can also give single shapes to it. Saving G-code makes one file for each bit.'),
       seg, grid,
       h('div', { class: 'modal-actions' },
+        slot === 'detail' && fine ? button({ label: 'No detail bit', cls: 'btn-outline', onClick: () => { j.detailBit = null; ws.commit(); render(); } }) : null,
         button({ label: 'Add or change bits…', icon: 'pencil', cls: 'btn-outline', onClick: () => { m.close(); dialogs.settingsDialog(ws, 'bits'); } }),
         button({ label: 'Done', cls: 'btn-primary', onClick: () => m.close() })));
   };
@@ -569,9 +697,10 @@ export function carveDialog(ws) {
   const m = modal({ title: 'Carve', width: 560 });
   quiet(m.body);
   const j = ws.job, u = ws.u, s = ws.summary(), mat = MATERIALS[j.material] || MATERIALS.softwood;
+  const bits = ws.jobBits();
   const checks = [
     `${mat.name}, ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}, is clamped down and cannot move`,
-    `The ${toolLabel(ws.bit(), j.units)} is in the machine and tight`,
+    `The ${toolLabel(bits[0] || ws.bit(), j.units)} is in the machine and tight`,
     `X and Y zero are set at the ${{ bl: 'front left corner', br: 'front right corner', tl: 'back left corner', tr: 'back right corner', c: 'centre' }[j.xyZero]} of the piece, and Z zero on ${j.zZero === 'bed' ? 'the machine bed' : 'its top'}`,
     'Clamps are out of the way of every cut, and I can reach the stop button',
   ];
@@ -581,6 +710,7 @@ export function carveDialog(ws) {
   m.body.append(
     h('div', { class: 'vc-carve-sum' }, h('b', {}, `About ${formatTime(s.time)}`), h('span', {}, `${s.cuts} cut${s.cuts === 1 ? '' : 's'} · deepest ${u.show(-out.stats.deepest)} ${u.name} · ${out.text.split('\n').length.toLocaleString()} lines of G-code for ${POSTS[ws.cfg.post].name.replace(/ \(.*/, '')}`)),
     ...s.warnings.map((w) => h('div', { class: 'cnc-note-warn' }, w)),
+    bits.length > 1 ? h('div', { class: 'insp-note vc-two-bits' }, `This job uses ${bits.length} bits, in this order: ${bits.map((b) => toolLabel(b, j.units)).join(', then ')}. Sent to the machine, it stops for each change so you can swap the bit and set Z zero again. Save G-code makes one file for each bit.`) : null,
     h('div', { class: 'le-sub' }, 'Before you start'), ...boxes.map((b) => b.row),
     h('div', { class: 'insp-note' }, 'Run a new job high above the material first and watch it. Never leave a running machine alone.'),
     h('div', { class: 'modal-actions' },

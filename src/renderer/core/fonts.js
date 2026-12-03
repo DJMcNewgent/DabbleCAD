@@ -39,6 +39,49 @@ export async function ensureFont(name) {
   }
 }
 
+// A font's own name written in that font, for font lists: { d (SVG path, 100 units to the em), w, asc, desc },
+// or null when the font cannot be read or has no letters for its name (symbol fonts).
+const samples = new Map();
+let sampleQueue = Promise.resolve();
+
+function samplePath(font, text) {
+  const size = 100, scale = size / font.unitsPerEm, chars = [...text];
+  const line = layoutLine(font, text, size);
+  const n = (v) => Math.round(v * 10) / 10;
+  let d = '';
+  for (let i = 0; i < line.glyphs.length; i++) {
+    const { glyph, x } = line.glyphs[i];
+    if (chars[i] === ' ') continue;
+    if (!glyph || !glyph.index) return null;
+    for (const c of glyph.getPath(x, 0, size).commands) {
+      if (c.type === 'M' || c.type === 'L') d += `${c.type}${n(c.x)} ${n(c.y)}`;
+      else if (c.type === 'Q') d += `Q${n(c.x1)} ${n(c.y1)} ${n(c.x)} ${n(c.y)}`;
+      else if (c.type === 'C') d += `C${n(c.x1)} ${n(c.y1)} ${n(c.x2)} ${n(c.y2)} ${n(c.x)} ${n(c.y)}`;
+      else if (c.type === 'Z') d += 'Z';
+    }
+  }
+  if (d.length < 12 || !(line.width > 0)) return null;
+  const asc = Math.min(110, Math.max(60, (font.ascender || font.unitsPerEm * 0.8) * scale));
+  const desc = Math.min(40, Math.max(12, -(font.descender || -font.unitsPerEm * 0.2) * scale));
+  return { d, w: line.width, asc, desc };
+}
+
+/** One at a time, so a long list of fonts does not freeze the window; each font is read once. */
+export function fontSample(name) {
+  if (!samples.has(name)) {
+    const job = sampleQueue.then(async () => {
+      try {
+        let font = fonts.get(name);
+        if (!font) { const buf = await platform.loadFont(name); if (!buf) return null; font = opentype.parse(buf); } // not kept: only its name is drawn
+        return samplePath(font, name);
+      } catch { return null; }
+    });
+    sampleQueue = job.then(() => new Promise((r) => setTimeout(r, 0)));
+    samples.set(name, job);
+  }
+  return samples.get(name);
+}
+
 // Simple left-to-right layout with pair kerning. Glyphs are laid out one by one
 // (rather than through font.getPath) so fonts with unsupported substitution tables still work.
 function layoutLine(font, line, size) {

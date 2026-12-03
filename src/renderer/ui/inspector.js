@@ -12,7 +12,8 @@ function autoBox(on, onChange, title) {
 const AUTO_TIP = 'Use just enough segments for a curve that prints smooth (within 0.01 mm), based on its size';
 import { KINDS, kindName } from '../core/shapes.js';
 import { PALETTE } from '../core/doc.js';
-import { listFontNames, ensureFont } from '../core/fonts.js';
+import { ensureFont } from '../core/fonts.js';
+import { fontPicker } from './fontpicker.js';
 import { formatLength, parseLength } from '../view/gizmo.js';
 import { calcInput, evalNumber } from '../core/expr.js';
 
@@ -220,8 +221,7 @@ export class Inspector {
       this.textArea = ta;
       return h('div', { class: 'param param-wide' }, h('label', {}, def.label), ta);
     }
-    const options = def.type === 'font' ? listFontNames() : def.options;
-    const sel = h('select', { class: 'select' }, options.map((o) => h('option', { value: o, selected: o === value }, o)));
+    const sel = def.type === 'font' ? fontPicker(value) : h('select', { class: 'select' }, def.options.map((o) => h('option', { value: o, selected: o === value }, o)));
     sel.value = value;
     sel.addEventListener('change', async () => {
       if (def.type === 'font') {

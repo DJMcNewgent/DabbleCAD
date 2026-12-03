@@ -1,12 +1,30 @@
-Version 2.1.1 is three small things a tester asked for after trying 2.1.
+Version 2.2 is mostly about Visual CNC, plus three small things a tester asked for in the 3D design.
+
+**Visual CNC**
+
+- **Two bits in one job.** The Bit button now has a place for a second, finer **detail bit**. The main bit clears what it can; the detail bit then finishes the inside corners and the places the main bit is too wide for. A single shape can also be given to one bit or the other (the Bit choice in its Cut card). Everything the main bit cuts comes first, so there is one bit change.
+- **One G-code file for each bit.** Save G-code on a two-bit job saves a numbered file for each bit, in the order they are used. Sent to the machine instead, the job stops for the change so you can swap the bit and set Z zero again.
+- **Carve a 3D model.** The new **3D model** button (and Import, and dropping a file on the window) opens an STL file in the Depth Map Studio and puts it on the material as a 3D relief. Select it to set how deep it is carved. It is roughed out first, then finished; with a detail bit, the detail bit does the finishing. Any picture can be carved as a relief the same way.
+- **Smooth walls in the 3D view.** Slanted and curved walls were drawn as little steps. They are now drawn where the bit really cuts. This is in the CNC tab's preview too.
+- **Play works.** The Play button above the 3D view now shows the job being cut, with the bit moving, over 4 to 14 seconds. Before, a small job finished in a single frame, so nothing seemed to happen.
+
+**Text**
+
+- **Fonts are shown as they look.** The font list for text (Visual CNC, CNC, Laser and 3D text) writes each font's name in that font, with a search box.
+
+**3D design**
 
 - **Paste here.** Right-click an empty spot on the workplane and choose **Paste here**: the copied shapes are put with their front-left corner where you clicked, at the height they were copied from. Ctrl+V and the toolbar button paste as before.
 - **The X rotate handle no longer hides behind the height arrow.** When it would sit on top of the height square or the raise / lower arrow, it moves above the arrow (below it when you look from underneath).
 - **The Z rotate handle sits a little further off the corner,** so it is easier to pick apart from the corner square, especially on a tablet.
 
-These have been checked by automated tests on the desktop, not yet by hand on a touch screen.
+**Good to know**
 
-Download `DabbleCAD-2.1.1-android.apk` below and open it on the device to update the Android app.
+- Only STL models can be brought into the CNC tabs; convert other formats to STL first (the 3D Design tab can do it: Import, then Export).
+- The detail bit clears what a wider straight bit leaves. With a V-bit as either bit there is nothing left over to share out, so give shapes to the V-bit yourself with the Bit choice.
+- All of this has been checked by automated tests on the desktop, not on a real router and not by hand on a touch screen. Run a new job high above the material first.
+
+Download `DabbleCAD-2.2.0-android.apk` below and open it on the device to update the Android app.
 
 ---
 

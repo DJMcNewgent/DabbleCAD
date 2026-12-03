@@ -161,6 +161,8 @@ const METALS = { Brass: 0xd9b45a, Copper: 0xc97b4a, Steel: 0xb9bec6, Aluminium: 
 
 // ---------------------------------------------------------------- studio dialog
 export function depthMapStudio(ws) {
+  // opened from a CNC tab, the picture is carved as a relief instead of engraved
+  const forCnc = typeof ws.prepareHeightMap === 'function';
   const m = modal({ title: 'Depth Map Studio', width: 1080, onClose: () => { alive = false; if (renderer) { renderer.dispose(); renderer = null; } } });
   m.body.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
   let alive = true, source = null, processed = null, raw = null, sourceImage = null, renderer = null, tab = 'map';
@@ -231,8 +233,9 @@ export function depthMapStudio(ws) {
     button({ label: 'Export slice masks (.zip)', cls: 'btn-outline', onClick: () => exportSlices() }),
     h('span', { style: { flex: 1 } }),
     button({ label: 'Close', cls: 'btn-outline', onClick: () => m.close() }),
-    button({ label: 'Add as slice passes', cls: 'btn-outline', title: 'Place one mask per slice on its own layer, so the laser cuts the relief pass by pass', onClick: () => addSlicesToLaser() }),
-    button({ label: 'Add to laser workspace', cls: 'btn-primary', title: 'Place the depth map on the bed as a grayscale engraving', onClick: () => addToLaser() })));
+    forCnc ? null : button({ label: 'Add as slice passes', cls: 'btn-outline', title: 'Place one mask per slice on its own layer, so the laser cuts the relief pass by pass', onClick: () => addSlicesToLaser() }),
+    forCnc ? button({ label: 'Add to the material', cls: 'btn-primary', title: 'Place the height map on the material, to be carved as a 3D relief: bright is high, dark is deep', onClick: () => addToLaser() })
+      : button({ label: 'Add to laser workspace', cls: 'btn-primary', title: 'Place the depth map on the bed as a grayscale engraving', onClick: () => addToLaser() })));
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function applyZoom() {
@@ -460,12 +463,15 @@ export function depthMapStudio(ws) {
     const L = ws.doc.currentLayer, layer = layerOf(ws.doc, L);
     const shape = makeImage(L, ws.machine.bedW / 2 - widthMM / 2, ws.machine.bedH / 2 - heightMM / 2, widthMM, heightMM, src, w, hgt);
     ws.images.set(shape.id, img);
-    layer.image.mode = 'grayscale';
-    layer.interval = Math.max(0.02, +Math.max(o.spot, widthMM / w).toFixed(3));
+    if (forCnc) ws.prepareHeightMap(shape, o);
+    else {
+      layer.image.mode = 'grayscale';
+      layer.interval = Math.max(0.02, +Math.max(o.spot, widthMM / w).toFixed(3));
+    }
     m.close();
     ws.add([shape]);
     ws.setTool('select');
-    toast(`Added as a grayscale engraving on layer ${String(L + 1).padStart(2, '0')}. Darker areas engrave deeper; set passes and power on that layer.`, 'info', 7000);
+    toast(forCnc ? ws.heightMapNote() : `Added as a grayscale engraving on layer ${String(L + 1).padStart(2, '0')}. Darker areas engrave deeper; set passes and power on that layer.`, 'info', 7000);
   }
 
   // One black-and-white mask per slice, each on its own layer, engraved in order: every

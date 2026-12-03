@@ -171,9 +171,14 @@ export class PathView3D {
       this.stockGroup.add(this.surface);
     }
     const pos = this.surface.geometry.getAttribute('position'), col = this.surface.geometry.getAttribute('color');
-    const t = Math.max(0.01, stock.t), c = new THREE.Color();
+    const t = Math.max(0.01, stock.t), c = new THREE.Color(), o = { x: 0, y: 0 };
+    const x1 = stock.x0 + stock.w, y1 = stock.y0 + stock.h, smooth = typeof sim.offsetAt === 'function';
     for (let k = 0; k < H.length; k++) {
-      const z = H[k];
+      const z = H[k], i = k % nx, j = (k - i) / nx;
+      // points beside a wall are drawn on the edge the bit really cut, so walls are smooth, not stepped
+      if (smooth) sim.offsetAt(i, j, o);
+      pos.array[k * 3] = Math.max(stock.x0, Math.min(x1, stock.x0 + i * cell + o.x));
+      pos.array[k * 3 + 1] = Math.max(stock.y0, Math.min(y1, stock.y0 + j * cell + o.y));
       pos.array[k * 3 + 2] = z;
       if (z > -1e-4) c.copy(this.colors.top); else c.copy(this.colors.cut).lerp(this.colors.deep, Math.min(1, -z / t));
       col.array[k * 3] = c.r; col.array[k * 3 + 1] = c.g; col.array[k * 3 + 2] = c.b;

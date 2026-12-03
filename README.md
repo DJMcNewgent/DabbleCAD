@@ -9,10 +9,15 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 3 December 2026 (version 2.1.1)
+## Update: 3 December 2026 (version 2.2.0)
 
-New in version 2.1.1:
+New in version 2.2:
 
+- **Visual CNC, two bits:** add a finer detail bit to a job. The main bit clears what it can and
+  the detail bit finishes the corners and narrow places; saving G-code makes one file for each bit.
+- **Visual CNC, 3D models:** open an STL file with **3D model** (or Import) and carve it as a relief.
+- **Visual CNC, 3D view:** walls are drawn smooth instead of stepped, and Play shows the job being cut.
+- **Fonts:** the font list writes each font's name in that font.
 - **Paste here:** right-click an empty spot on the workplane and the copied shapes are put with
   their front-left corner where you clicked.
 - **Rotate handles:** the X handle moves clear of the height arrow instead of hiding behind it,
@@ -467,13 +472,22 @@ the carved piece is on the right; every change you make is carved again straight
   shallower. Add, change, or remove materials of your own.
 - Choose the **bit** from cards that say what each kind is for and how fast it cuts in
   the chosen material. With a V-bit, cleared shapes are V-carved.
+- **Two bits:** in the same dialog, pick a finer **detail bit** as well. The main bit clears
+  what it can, then the detail bit finishes the inside corners and the places the main bit is
+  too wide for. A shape's Cut card can also give that shape to one bit only. The main bit's
+  cuts all come first, so the bit is changed once.
+- **3D models:** **3D model** (or Import, or dropping the file on the window) opens an STL
+  file in the Depth Map Studio and puts it on the material as a relief. Select it to set the
+  depth. It is roughed out, then finished (by the detail bit when there is one). A picture
+  can be carved as a relief in the same way: bright is high, dark is deep.
 - **Cut settings:** automatic speeds, or your own feed, plunge, spindle speed, depth
   per pass and stepover.
 - Parts cut all the way through get holding **tabs**; pockets are cut first and parts
   are cut free last.
 - Play the job back or drag the slider to step through it; the estimate updates as you work.
 - **Carve** runs through a short checklist, then loads the job on the CNC tab's Machine
-  screen, or saves its G-code (in one file, or as tiles).
+  screen, or saves its G-code (as tiles too). A job with two bits is saved as one file for
+  each bit, numbered in the order they are used; on the Machine screen it stops for the change.
 - **Edit as toolpaths in the CNC tab** copies the drawing across with a toolpath for
   each kind of cut, for the settings this tab keeps out of the way.
 

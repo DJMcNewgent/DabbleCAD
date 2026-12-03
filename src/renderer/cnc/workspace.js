@@ -170,7 +170,7 @@ export class CncWorkspace extends LaserWorkspace {
     }
     this.toolbar = h('div', { class: 'toolbar laser-toolbar cnc-toolbar', role: 'toolbar', 'aria-label': 'CNC tools' },
       this.modeSeg, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF or pictures (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures or an STL model (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', shortcut: 'Ctrl+Shift+S', onClick: () => this.saveGcode() },
         { label: 'Save G-code as tiles (piece bigger than the machine)…', onClick: () => tileDialog(this, 'cnc') },
@@ -224,7 +224,7 @@ export class CncWorkspace extends LaserWorkspace {
         { label: 'Trace picture…', onClick: () => tools.traceDialog(this) },
       ]),
       menuBtn('Create', 'plus', () => [
-        { label: 'Height map from an STL model or picture (for 3D relief)…', onClick: () => depthMapStudio(this) },
+        { label: 'Height map from an STL model or picture (for 3D relief)…', onClick: () => this.openModelStudio() },
         { label: 'Box maker (finger joints)…', onClick: () => boxMakerDialog(this) },
         { label: 'QR code…', onClick: () => tools.qrDialog(this) },
       ]),
@@ -721,14 +721,40 @@ export class CncWorkspace extends LaserWorkspace {
     this.redraw();
   }
 
-  /** Files dropped on the window: G-code goes to the Machine tab, everything else into the drawing. */
+  async importDialog() {
+    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Drawings, pictures and STL models', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'stl'] }] });
+    if (files.length) this.importData(files);
+  }
+
+  /** Files dropped on the window: G-code goes to the Machine tab, a 3D model to the Depth Map Studio, everything else into the drawing. */
   importData(files) {
     const isGcode = (f) => /\.(gcode|nc|gc|tap|ngc|cnc)$/i.test(f.name);
     const g = files.find(isGcode);
     if (g) { this.machinePanel.loadProgram({ name: g.name, text: new TextDecoder().decode(g.data) }); this.setMode('machine'); }
-    const rest = files.filter((f) => !isGcode(f));
+    const rest = this._importModel(files.filter((f) => !isGcode(f)));
     return rest.length ? tools.importFiles(this, rest) : undefined;
   }
+
+  /**
+   * A 3D model cannot be drawn on flat material as it is: it is opened in the Depth Map Studio, which
+   * turns it into a height picture to carve as a relief. Returns the files that are not models.
+   */
+  _importModel(files) {
+    const isModel = (f) => /\.stl$/i.test(f.name);
+    const model = files.find(isModel);
+    if (model) this.modelStudio = this.openModelStudio(model);
+    return files.filter((f) => !isModel(f));
+  }
+
+  openModelStudio(file = null) {
+    const studio = depthMapStudio(this);
+    if (file) studio.loadFile(file);
+    return studio;
+  }
+
+  /** The Depth Map Studio is about to put a height picture on the material. */
+  prepareHeightMap(shape) { void shape; }
+  heightMapNote() { return 'Added the height map. Select it and add a 3D relief toolpath to carve it.'; }
 
   _drawNodes(ctx, C) {
     this._drawToolpaths(ctx);
@@ -840,10 +866,54 @@ export class CncWorkspace extends LaserWorkspace {
     };
     step();
   }
-  _play() { const pv = this.preview; pv.sim.reset(); pv.slider.value = 1000; this._animate(pv.events.length, 240); }
+  /**
+   * Watch the job being cut from the start. It runs by the clock, along the length of the cuts, so a
+   * small job is not over in a blink and a big one does not drag: between 4 and 14 seconds.
+   */
+  _play() {
+    const pv = this.preview, ev = pv.events, n = ev.length;
+    cancelAnimationFrame(pv.raf);
+    pv.sim.reset();
+    if (pv.cumFor !== ev) {
+      // how far along the job each event ends; moves through the air count for little
+      const cum = new Float64Array(n);
+      let pos = null, sum = 0;
+      for (let i = 0; i < n; i++) {
+        const e = ev[i];
+        if (e.t === 'move') {
+          const p = [e.x ?? (pos ? pos[0] : NaN), e.y ?? (pos ? pos[1] : NaN), e.z];
+          if (pos && isFinite(pos[0]) && isFinite(p[0])) sum += Math.hypot(p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]) * (e.rapid ? 0.15 : 1);
+          pos = p;
+        }
+        cum[i] = sum;
+      }
+      pv.cum = cum; pv.cumFor = ev;
+    }
+    const cum = pv.cum, total = n ? cum[n - 1] : 0;
+    if (!(total > 0)) { pv.slider.value = 1000; return this._animate(n, 1); }
+    const ms = this.app.settings.smoke ? 600 : Math.max(4000, Math.min(14000, total * 6));
+    const t0 = performance.now();
+    pv.playing = true;
+    const step = () => {
+      const f = Math.min(1, (performance.now() - t0) / ms), L = f * total;
+      let lo = 0, hi = n; // the first event that ends beyond L
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] > L) hi = mid; else lo = mid + 1; }
+      const at = f >= 1 ? n : lo;
+      pv.sim.run(ev, pv.sections, at);
+      let tip = null;
+      if (at < n) { const before = at ? cum[at - 1] : 0, span = cum[at] - before; tip = pv.sim.partial(ev, pv.sections, span > 0 ? (L - before) / span : 1); }
+      pv.view.setSurface(pv.sim);
+      pv.slider.value = Math.round((at / n) * 1000);
+      const sec = tip && ev[at] ? pv.sections[ev[at].s] : null;
+      pv.view.setTool(tip, sec && sec.tool);
+      if (f < 1 && pv.open) pv.raf = requestAnimationFrame(step); else pv.playing = false;
+    };
+    step();
+  }
   _scrub(f) {
     const pv = this.preview, target = Math.round(pv.events.length * f);
     cancelAnimationFrame(pv.raf);
+    pv.playing = false;
     if (target < pv.sim.done) pv.sim.reset();
     this._animate(target, 1);
   }
@@ -883,13 +953,13 @@ export class CncWorkspace extends LaserWorkspace {
     };
   }
 
-  async saveGcode() {
+  async saveGcode(split = this.cfg.splitByTool) {
     const out = this.gcode();
     if (!out) return;
     for (const w of out.program.warnings.slice(0, 4)) toast(w, 'warn', 6000);
     const post = POSTS[this.cfg.post], base = this.app._fileBase();
     const filters = [{ name: 'G-code', extensions: [post.ext, 'gcode', 'nc', 'tap', 'ngc'].filter((v, i, a) => a.indexOf(v) === i) }];
-    if (this.cfg.splitByTool && out.tools.length > 1) {
+    if (split && out.tools.length > 1) {
       // one file per bit, in cutting order, for machines where each bit change is a fresh start
       let n = 0;
       for (const t of out.tools) {

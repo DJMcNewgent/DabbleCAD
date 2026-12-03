@@ -44,6 +44,24 @@ function clip(subject, clipPaths, type) {
 }
 const unionC = (paths) => clip(paths, [], ClipperLib.ClipType.ctUnion);
 const differenceC = (a, b) => clip(a, b, ClipperLib.ClipType.ctDifference);
+const intersectC = (a, b) => (b.length ? clip(a, b, ClipperLib.ClipType.ctIntersection) : []);
+
+/**
+ * The parts of the shapes a bit of radius `bigR` cannot get into: the inside corners it rounds off and
+ * the places too narrow for it. A smaller bit (radius `smallR`) clears these afterwards. Slivers
+ * thinner than a hair are dropped. Returns groups like the ones passed in.
+ */
+export function restGroups(groups, bigR, smallR) {
+  const region = regionFrom(groups);
+  if (!region.length) return [];
+  const reached = offsetC(offsetC(region, -bigR), bigR + 0.01);
+  let rest = differenceC(region, reached);
+  rest = offsetC(offsetC(rest, -0.03), 0.03);
+  if (!rest.length) return [];
+  // reach back a little into what the big bit cleared, so no ridge is left between the two
+  rest = intersectC(offsetC(rest, Math.min(bigR, smallR) * 0.5), region);
+  return rest.length ? [rest.map((p) => ({ closed: true, pts: fromC(p) }))] : [];
+}
 
 /** Grow (positive) or shrink (negative) a region by delta mm with rounded corners. */
 export function offsetC(paths, delta) {
@@ -436,7 +454,7 @@ function clearRegion(region, tool, tp, levels, zTop, { wallOffset = tool.dia / 2
 function pocketOp(region, tp, tool, warn) {
   const levels = depthLevels(tp.startDepth || 0, tp.depth, tp.passDepth);
   const paths = clearRegion(region, tool, tp, levels, -(tp.startDepth || 0), { dogbone: !!tp.dogbone });
-  if (!paths) { warn('The bit is too wide to fit inside this shape.'); return []; }
+  if (!paths) { if (!tp.shared) warn('The bit is too wide to fit inside this shape.'); return []; }
   return paths;
 }
 

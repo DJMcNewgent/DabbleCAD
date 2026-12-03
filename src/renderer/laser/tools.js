@@ -2,7 +2,8 @@
 import qrcode from 'qrcode-generator';
 import { h, modal, button, toast, confirmDialog } from '../ui/dom.js';
 import { platform } from '../platform.js';
-import { listFontNames, ensureFont } from '../core/fonts.js';
+import { ensureFont } from '../core/fonts.js';
+import { fontPicker } from '../ui/fontpicker.js';
 import { exportModel } from '../core/io.js';
 import { traceMask } from '../core/trace.js';
 import {
@@ -245,8 +246,8 @@ export function textDialog(ws, existing, at) {
   quiet(m);
   const ta = h('textarea', { class: 'input', style: { width: '100%', height: '90px', padding: '8px', resize: 'vertical' }, placeholder: 'Type your text…' });
   ta.value = existing ? existing.text : '';
-  const font = h('select', { class: 'select' }, listFontNames().map((f) => h('option', { value: f }, f)));
-  font.value = existing ? existing.font : ws.lastFont || 'Sans Bold';
+  // every font's name is written in that font, so you can see what you are choosing
+  const font = fontPicker(existing ? existing.font : ws.lastFont || 'Sans Bold');
   const size = numInput(existing ? existing.size : ws.lastTextSize || 10, 1, 0.5), spacing = numInput(existing ? existing.spacing || 0 : 0, 0.1);
   const align = h('select', { class: 'select' }, ['left', 'center', 'right'].map((a) => h('option', { value: a }, a)));
   align.value = existing ? existing.align : 'left';

@@ -1,0 +1,238 @@
+// Visual CNC, second part: smooth walls in the 3D view, Play, the font list, 3D models carved as a
+// relief, and jobs with two bits.
+//   node tools/run.js --smoke=tools/smoke-vcnc2.js [--shots=<folder>]
+const app = window.dabble, ws = app.vcnc;
+const L = window.dabbleLib.laser, C = window.dabbleLib.cnc;
+const dir = window.__shotDir;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = async (name) => { if (!dir) return; await wait(700); await window.dabbleNative.smokeShot(dir + '/' + name + '.png'); };
+const out = {}; const fails = [];
+const check = (name, cond, info) => { if (!cond) fails.push(name + (info !== undefined ? ' -> ' + JSON.stringify(info) : '')); };
+const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
+const settle = async () => { await wait(250); for (let i = 0; i < 300; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length) break; await wait(50); } await wait(60); };
+const closeDialogs = () => document.querySelectorAll('.modal-head .btn').forEach((b) => b.click());
+const key = (t) => C.gcode.toolKey(t);
+
+app.dashboard.hide();
+await wait(300);
+closeDialogs();
+document.querySelector('.btn[data-mode="vcnc"]').click();
+await wait(500);
+ws.doc.shapes = []; ws.commit();
+
+// ---------------------------------------------------------------- 1. walls in the 3D view are smooth, not stepped
+const text = L.model.makeText(0, 30, 60, 'hello', 'Sans Bold', 40);
+ws.add([text]); ws.select([text.id]); ws.setCut({ mode: 'fill', depth: 3 });
+await settle();
+{
+  const sim = ws.preview.sim, o = { x: 0, y: 0 };
+  let moved = 0, far = 0, walls = 0;
+  for (let j = 1; j < sim.ny - 1; j++) for (let i = 1; i < sim.nx - 1; i++) {
+    const k = j * sim.nx + i, z = sim.H[k];
+    const wall = [1, -1, sim.nx, -sim.nx].some((d) => Math.abs(sim.H[k + d] - z) > 1);
+    if (!wall) continue;
+    walls++;
+    sim.offsetAt(i, j, o);
+    const d = Math.hypot(o.x, o.y);
+    if (d > 1e-6) moved++;
+    if (d > sim.cell * 2 + 1e-6) far++;
+  }
+  out.walls = [walls, moved];
+  check('walls-smoothed', walls > 200 && moved > walls * 0.85 && far === 0, [walls, moved, far]);
+  // the drawn surface uses those places
+  const pos = ws.preview.view.surface.geometry.getAttribute('position').array;
+  let off = 0;
+  for (let k = 0; k < sim.H.length; k++) { const i = k % sim.nx; if (Math.abs(pos[k * 3] - (sim.stock.x0 + i * sim.cell)) > 1e-4) off++; }
+  check('surface-uses-them', off > 100, off);
+  await shot('vcnc-smooth-walls');
+}
+
+// ---------------------------------------------------------------- 2. Play really plays
+{
+  const pv = ws.preview, n = pv.events.length;
+  ws._play();
+  await wait(120);
+  const mid = pv.sim.done, slider = +pv.slider.value, toolShown = pv.view.toolGroup.visible, tipWas = pv.view.toolGroup.position.toArray().join();
+  check('play-under-way', pv.playing && mid < n && slider < 1000, [mid, n, slider]);
+  check('play-shows-bit', toolShown);
+  for (let i = 0; i < 60 && pv.playing && pv.sim.done === mid && pv.view.toolGroup.position.toArray().join() === tipWas; i++) await wait(50);
+  check('play-moves-on', pv.sim.done > mid || !pv.playing || pv.view.toolGroup.position.toArray().join() !== tipWas, [mid, pv.sim.done, n]);
+  await settle();
+  check('play-finishes', !pv.playing && pv.sim.done === n && +pv.slider.value === 1000 && !pv.view.toolGroup.visible, [pv.sim.done, n, pv.slider.value]);
+  // a job of only a few moves is played too, not finished in one frame
+  ws.doc.shapes = []; const sq = L.model.makeRect(0, 40, 40, 30, 30); ws.add([sq]); ws.select([sq.id]); ws.setCut({ mode: 'on', depth: 1 });
+  await settle();
+  ws._play(); await wait(100);
+  check('play-small-job', ws.preview.playing && ws.preview.sim.done < ws.preview.events.length, [ws.preview.sim.done, ws.preview.events.length]);
+  await settle();
+}
+
+// ---------------------------------------------------------------- 3. the font list shows each name in its own font
+{
+  ws.setTool('text');
+  L.tools.textDialog(ws, null, [50, 50]);
+  await wait(400);
+  const pick = document.querySelector('.modal .font-pick');
+  check('font-picker', !!pick && pick.value === (ws.lastFont || 'Sans Bold'), pick && pick.value);
+  check('font-picker-drawn', !!pick && !!pick.querySelector('svg.font-face path') && pick.querySelector('svg').getAttribute('aria-label') === pick.value);
+  pick.click();
+  await wait(700);
+  const rows = [...document.querySelectorAll('.font-menu .font-row')];
+  check('font-rows', rows.length >= 2 && rows[0].dataset.font === 'Sans' && rows[1].dataset.font === 'Sans Bold', rows.length);
+  check('font-rows-drawn', rows.slice(0, 2).every((r) => r.querySelector('svg.font-face path') && r.querySelector('.font-row-name').textContent === r.dataset.font));
+  const d = (r) => r.querySelector('svg path').getAttribute('d');
+  check('font-rows-differ', d(rows[0]) !== d(rows[1]));
+  out.fonts = rows.length;
+  await shot('vcnc-font-list');
+  let changed = 0;
+  pick.addEventListener('change', () => { changed++; });
+  rows[0].click();
+  await wait(200);
+  check('font-picked', pick.value === 'Sans' && changed === 1 && !document.querySelector('.font-menu') && pick.querySelector('svg').getAttribute('aria-label') === 'Sans', [pick.value, changed]);
+  document.querySelector('.modal textarea').value = 'Hi';
+  [...document.querySelectorAll('.modal .btn')].find((b) => b.textContent.trim() === 'Add text').click();
+  await wait(300);
+  const added = ws.doc.shapes.find((s) => s.type === 'text');
+  check('font-used', !!added && added.font === 'Sans' && added.text === 'Hi', added && added.font);
+  closeDialogs();
+  ws.setTool('select');
+}
+
+// ---------------------------------------------------------------- 4. a 3D model is carved as a relief
+{
+  ws.doc.shapes = []; ws.commit();
+  check('model-button', [...ws.toolbar.querySelectorAll('.btn')].some((b) => b.textContent.trim() === '3D model'));
+  // a small pyramid as an STL file, through the same door as Import and drag-and-drop
+  const tri = (a, b, c) => `facet normal 0 0 0\nouter loop\nvertex ${a.join(' ')}\nvertex ${b.join(' ')}\nvertex ${c.join(' ')}\nendloop\nendfacet\n`;
+  const A = [0, 0, 0], B = [40, 0, 0], Cc = [40, 40, 0], D = [0, 40, 0], T = [20, 20, 15];
+  const stl = 'solid p\n' + tri(A, B, T) + tri(B, Cc, T) + tri(Cc, D, T) + tri(D, A, T) + tri(A, Cc, B) + tri(A, D, Cc) + 'endsolid p\n';
+  ws.importData([{ name: 'pyramid.stl', data: new TextEncoder().encode(stl).buffer }]);
+  await wait(900);
+  const studio = ws.modelStudio;
+  const title = [...document.querySelectorAll('.modal .modal-title')].map((t) => t.textContent);
+  check('model-opens-studio', title.includes('Depth Map Studio') && !!studio && !!studio.getSource(), title);
+  const addBtn = [...document.querySelectorAll('.modal .btn')].find((b) => b.textContent.trim() === 'Add to the material');
+  check('model-add-button', !!addBtn && ![...document.querySelectorAll('.modal .btn')].some((b) => /laser workspace|slice passes/.test(b.textContent)));
+  if (addBtn) addBtn.click();
+  await wait(900);
+  const pic = ws.doc.shapes.find((s) => s.type === 'image');
+  check('model-added', !!pic && ws.cutOf(pic).mode === 'relief' && ws.cutOf(pic).depth > 0, pic && pic.cut);
+  if (pic) {
+    const b = L.model.boundsOf([pic]);
+    check('model-centred', near((b.x0 + b.x1) / 2, ws.job.w / 2, 0.5) && near((b.y0 + b.y1) / 2, ws.job.h / 2, 0.5), [b.x0, b.x1, b.y0, b.y1]);
+    ws.select([pic.id]);
+    ws.setCut({ depth: 6 });
+    await wait(200);
+    check('picture-panel', /Carve as 3D relief/.test(ws.cutPanel.textContent) && /Dark is high/.test(ws.cutPanel.textContent) && !/Clear out/.test(ws.cutPanel.textContent), ws.cutPanel.textContent.slice(0, 80));
+    ws._compute();
+    const tps = ws.doc.toolpaths.map((t) => [t.type, t.mode]);
+    check('relief-toolpaths', JSON.stringify(tps) === JSON.stringify([['relief', 'rough'], ['relief', 'finish']]), tps);
+    check('relief-computed', ws.doc.toolpaths.every((t) => (ws.computed.get(t.id) || { sections: [] }).sections.length > 0), ws.doc.toolpaths.map((t) => (ws.computed.get(t.id) || {}).warnings));
+    await settle();
+    // the top of the pyramid stays high, its foot is cut deep
+    const stock = ws.stock(), sim = ws.preview.sim;
+    const heightAt = (p) => { const q = ws.toJob(p); return sim.H[Math.round((q[1] - stock.y0) / sim.cell) * sim.nx + Math.round((q[0] - stock.x0) / sim.cell)]; };
+    const top = heightAt([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]), foot = heightAt([b.x0 + (b.x1 - b.x0) * 0.08, (b.y0 + b.y1) / 2]);
+    out.relief = [top, foot];
+    check('relief-carved', top > -1.5 && foot < -3.5 && foot >= -6.05, [top, foot]);
+    await shot('vcnc-relief');
+    ws.setCut({ mode: 'none' }); ws._compute();
+    check('picture-not-cut', ws.doc.toolpaths.length === 0);
+    ws.setCut({ mode: 'fill' });
+    check('picture-never-a-pocket', ws.cutOf(pic).mode === 'none');
+  }
+}
+
+// ---------------------------------------------------------------- 5. two bits in one job
+{
+  ws.doc.shapes = []; ws.commit();
+  const bits = ws.bits().filter((b) => b.type === 'end').sort((a, b) => b.dia - a.dia);
+  const big = bits[0], small = bits[bits.length - 1];
+  check('have-two-end-mills', bits.length >= 2 && big.dia > small.dia * 1.5, bits.map((b) => b.dia));
+  ws.job.bit = JSON.parse(JSON.stringify(big)); ws.job.detailBit = null; ws.commit();
+  const star = L.model.makeRect(0, 30, 30, 50, 34), slot = L.model.makeRect(0, 100, 30, big.dia * 0.7, 40), part = L.model.makeRect(0, 20, 20, 110, 60);
+  ws.add([part, star, slot]);
+  ws.select([part.id]); ws.setCut({ mode: 'outside', depth: ws.job.t });
+  ws.select([star.id]); ws.setCut({ mode: 'fill', depth: 4 });
+  ws.select([slot.id]); ws.setCut({ mode: 'fill', depth: 3 });
+  ws._compute();
+  check('one-bit-too-wide', ws.summary().warnings.some((w) => /too wide/.test(w)), ws.summary().warnings);
+  check('one-bit-job', ws.jobBits().length === 1 && !ws.detailBit());
+  // the Bit dialog has a place for a detail bit
+  ws.bitBtn.click();
+  await wait(200);
+  const slots = [...document.querySelectorAll('.modal .vc-bit-slot')];
+  check('bit-slots', slots.length === 2 && /Main bit/.test(slots[0].textContent) && /Detail bit/.test(slots[1].textContent) && /None/.test(slots[1].textContent), slots.map((s) => s.textContent));
+  slots[1].click();
+  await wait(100);
+  const card = [...document.querySelectorAll('.modal .vc-card')].find((c) => c.dataset.bit === (small.name || ''));
+  check('detail-card', !!card);
+  if (card) card.click(); else ws.job.detailBit = JSON.parse(JSON.stringify(small));
+  await wait(150);
+  check('detail-set', !!ws.detailBit() && key(ws.detailBit()) === key(small) && key(ws.bit()) === key(big));
+  await shot('vcnc-two-bits-dialog');
+  closeDialogs();
+  ws.commit();
+  await wait(100);
+  check('bits-chip', /^Bits/.test(ws.bitBtn.textContent) && ws.bitBtn.textContent.includes('+'), ws.bitBtn.textContent);
+  ws._compute();
+  const tps = ws.doc.toolpaths.map((t) => [t.type, key(t.tool) === key(big) ? 'main' : 'detail', !!t.restOf]);
+  out.twoBits = tps;
+  // everything the main bit cuts comes first, then the detail bit: one change
+  check('two-bit-order', JSON.stringify(tps) === JSON.stringify([['pocket', 'main', false], ['pocket', 'main', false], ['profile', 'main', false], ['pocket', 'detail', true], ['pocket', 'detail', true]]), tps);
+  check('two-bit-no-warning', !ws.summary().warnings.some((w) => /too wide/.test(w)), ws.summary().warnings);
+  check('two-bit-job', ws.jobBits().length === 2 && key(ws.jobBits()[0]) === key(big));
+  await settle();
+  {
+    // the narrow slot, too thin for the main bit, is cut by the detail bit; the pocket's corners are squared up by it
+    const stock = ws.stock(), sim = ws.preview.sim;
+    const heightAt = (p) => { const q = ws.toJob(p); return sim.H[Math.round((q[1] - stock.y0) / sim.cell) * sim.nx + Math.round((q[0] - stock.x0) / sim.cell)]; };
+    const inSlot = heightAt([100 + big.dia * 0.35, 50]), corner = heightAt([30 + small.dia * 0.8, 30 + small.dia * 0.8]), middle = heightAt([55, 47]);
+    out.twoBitHeights = [inSlot, corner, middle];
+    check('detail-cuts-narrow-slot', near(inSlot, -3, 0.05), inSlot);
+    check('detail-cuts-corner', near(corner, -4, 0.05) && near(middle, -4, 0.05), [corner, middle]);
+  }
+  // the detail pocket only works where the main bit could not go
+  {
+    const rest = C.cam.restGroups([[{ closed: true, pts: [[0, 0], [50, 0], [50, 34], [0, 34]] }]], big.dia / 2, small.dia / 2);
+    const area = (pts) => Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);
+    const total = rest.flat().reduce((s, p) => s + area(p.pts), 0);
+    check('rest-is-corners', rest.length === 1 && rest[0].length === 4 && total < 50 * 34 * 0.2 && total > 0, [rest.length && rest[0].length, total]);
+    check('rest-none-when-it-fits', C.cam.restGroups([[{ closed: true, pts: Array.from({ length: 64 }, (_, i) => [30 * Math.cos(i / 64 * 2 * Math.PI), 30 * Math.sin(i / 64 * 2 * Math.PI)]) }]], big.dia / 2, small.dia / 2).length === 0);
+  }
+  // one shape can be given to one bit
+  ws.select([star.id]);
+  await wait(150);
+  const bitRow = ws.cutPanel.querySelector('select[data-key="vc-bit"]');
+  check('bit-choice-in-panel', !!bitRow && bitRow.value === 'auto' && bitRow.options.length === 3);
+  ws.setCut({ bit: 'detail' }); ws._compute();
+  check('shape-on-detail-bit', ws.doc.toolpaths.some((t) => t.type === 'pocket' && key(t.tool) === key(small) && !t.restOf && t.shapes.includes(star.id)) && !ws.doc.toolpaths.some((t) => key(t.tool) === key(big) && t.shapes.includes(star.id)));
+  ws.setCut({ bit: 'main' }); ws._compute();
+  check('shape-on-main-bit', !ws.doc.toolpaths.some((t) => key(t.tool) === key(small) && t.shapes.includes(star.id)));
+  ws.setCut({ bit: 'auto' }); ws._compute();
+  // the G-code is saved as one file for each bit, in order
+  {
+    const P = window.dabbleLib.platform, was = P.saveDialog, saved = [];
+    P.saveDialog = async (o) => { saved.push(o); return 'C:/x/' + o.defaultName; };
+    await ws.saveGcode();
+    P.saveDialog = was;
+    out.files = saved.map((s) => s.defaultName);
+    check('one-file-per-bit', saved.length === 2 && / 1 - /.test(saved[0].defaultName) && / 2 - /.test(saved[1].defaultName) && saved[0].data.length > 200 && saved[1].data.length > 200, out.files);
+    const whole = ws.gcode(true);
+    check('whole-job-has-both', whole.tools.length === 2);
+  }
+  // the last look before carving says so
+  const m = [...ws.toolbar.querySelectorAll('.btn')].find((b) => /Carve/.test(b.textContent));
+  m.click();
+  await wait(200);
+  const body = document.querySelector('.modal') ? document.querySelector('.modal').textContent : '';
+  check('carve-mentions-bits', /uses 2 bits/.test(body) && /one file for each bit/.test(body), body.slice(0, 200));
+  await shot('vcnc-two-bits');
+  closeDialogs();
+  // without the detail bit the job is one bit again
+  ws.job.detailBit = null; ws.commit(); ws._compute();
+  await wait(200);
+  check('back-to-one-bit', ws.jobBits().length === 1 && !ws.cutPanel.querySelector('select[data-key="vc-bit"]'));
+}
+
+return { out, fails };
