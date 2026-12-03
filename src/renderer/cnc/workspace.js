@@ -403,21 +403,33 @@ export class CncWorkspace extends LaserWorkspace {
     const b = boundsOf([s]);
     const a = this.toJob([b.x0, b.y1]), c = this.toJob([b.x1, b.y0]);
     const tp = res || {};
-    const cell = Math.max(0.1, Math.max(b.w, b.h) / 700, (tp.stepover || 0.5) / 2);
+    // as fine as the passes are apart, within reason: a row of the grid for every finishing pass
+    const size = Math.max(b.w, b.h), so = tp.stepover || 0.5;
+    const cell = Math.max(0.08, size / 1600, Math.min(Math.max(size / 700, so / 2), so));
     const w = Math.max(2, Math.round((c[0] - a[0]) / cell) + 1), hgt = Math.max(2, Math.round((c[1] - a[1]) / cell) + 1);
     const cv = document.createElement('canvas');
-    cv.width = Math.min(1400, img.naturalWidth || img.width); cv.height = Math.min(1400, Math.round(cv.width * (img.naturalHeight || img.height) / (img.naturalWidth || img.width)));
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height, kk = Math.min(1, 2048 / Math.max(iw, ih));
+    cv.width = Math.max(1, Math.round(iw * kk)); cv.height = Math.max(1, Math.round(ih * kk));
     const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.imageSmoothingQuality = 'high';
     cx.drawImage(img, 0, 0, cv.width, cv.height);
     const px = cx.getImageData(0, 0, cv.width, cv.height).data;
+    const W = cv.width, Hh = cv.height, lum = new Float32Array(W * Hh);
+    for (let k = 0, q = 0; k < lum.length; k++, q += 4) lum[k] = px[q + 3] < 8 ? NaN : (0.299 * px[q] + 0.587 * px[q + 1] + 0.114 * px[q + 2]) / 255;
     const inv = invert(s.m), data = new Float32Array(w * hgt);
     for (let jj = 0; jj < hgt; jj++) for (let i = 0; i < w; i++) {
       const local = apply(inv, this.fromJob([a[0] + i * cell, a[1] + jj * cell]));
-      const ix = Math.floor((local[0] / s.w) * cv.width), iy = Math.floor((local[1] / s.h) * cv.height);
-      if (ix < 0 || iy < 0 || ix >= cv.width || iy >= cv.height) continue;
-      const k = (iy * cv.width + ix) * 4;
-      if (px[k + 3] < 8) continue;
-      const v = (0.299 * px[k] + 0.587 * px[k + 1] + 0.114 * px[k + 2]) / 255;
+      // between the pixels of the picture the height runs evenly from one to the next: no steps
+      const fx = (local[0] / s.w) * W - 0.5, fy = (local[1] / s.h) * Hh - 0.5;
+      if (fx < -0.5 || fy < -0.5 || fx > W - 0.5 || fy > Hh - 0.5) continue;
+      const x0 = Math.max(0, Math.min(W - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(Hh - 1, Math.floor(fy)));
+      const x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(Hh - 1, y0 + 1);
+      const tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+      let sum = 0, wt = 0;
+      const add = (xx, yy, f) => { const l = lum[yy * W + xx]; if (l === l) { sum += l * f; wt += f; } };
+      add(x0, y0, (1 - tx) * (1 - ty)); add(x1, y0, tx * (1 - ty)); add(x0, y1, (1 - tx) * ty); add(x1, y1, tx * ty);
+      if (wt < 0.5) continue;
+      const v = sum / wt;
       data[jj * w + i] = tp.invert ? 1 - v : v;
     }
     return { data, w, h: hgt, x0: a[0], y0: a[1], cell };
@@ -426,8 +438,8 @@ export class CncWorkspace extends LaserWorkspace {
   _keyFor(tp, res) {
     const index = this._index();
     const { id, name, enabled, ...rest } = res; void id; void name; void enabled;
-    return JSON.stringify([rest, this.job.t, this.job.xyZero, this.job.w, this.job.h, tp.shapes.map((sid) => { const e = index.get(sid); return e ? [e.shape, e.parent] : null; })], (k, v) => (k === 'src' ? undefined : v))
-      + (tp.type === 'relief' ? tp.shapes.map((sid) => (this.images.has(sid) ? 'i' : '-')).join('') : '');
+    return JSON.stringify([rest, this.job.t, this.job.xyZero, this.job.w, this.job.h, tp.shapes.map((sid) => { const e = index.get(sid); return e ? [e.shape, e.parent] : null; })], (k, v) => (k === 'src' || k === 'model' ? undefined : v))
+      + (tp.type === 'relief' ? tp.shapes.map((sid) => (this.images.has(sid) ? 'i' + (this.images.get(sid)._rev || 0) : '-')).join('') : '');
   }
 
   _scheduleCompute() {
@@ -746,8 +758,8 @@ export class CncWorkspace extends LaserWorkspace {
     return files.filter((f) => !isModel(f));
   }
 
-  openModelStudio(file = null) {
-    const studio = depthMapStudio(this);
+  openModelStudio(file = null, opts = {}) {
+    const studio = depthMapStudio(this, opts);
     if (file) studio.loadFile(file);
     return studio;
   }
@@ -844,7 +856,8 @@ export class CncWorkspace extends LaserWorkspace {
     pv.view.setMaterialColor((MATERIALS[this.job.material] || MATERIALS.softwood).color);
     pv.view.setStock(stock, false);
     pv.view.setPath(pv.moves);
-    pv.sim = new Simulator(stock, this.app.settings.smoke ? 160 : 420);
+    // a finer grid where there is a mouse: a phone or tablet draws the coarser one without stalling
+    pv.sim = new Simulator(stock, this.app.settings.smoke ? 160 : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 420 : 600);
     if (resetView) pv.view.view('iso');
     pv.slider.value = 1000;
     this._animate(pv.events.length, 30);

@@ -158,32 +158,63 @@ export class PathView3D {
     if (!this.surface || this.surface.userData.nx !== nx || this.surface.userData.ny !== ny) {
       if (this.surface) { this.stockGroup.remove(this.surface); this.surface.geometry.dispose(); this.surface.material.dispose(); }
       const g = new THREE.BufferGeometry();
-      const pos = new Float32Array(nx * ny * 3), col = new Float32Array(nx * ny * 3);
+      const pos = new Float32Array(nx * ny * 3);
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = (j * nx + i) * 3; pos[k] = stock.x0 + Math.min(stock.w, i * cell); pos[k + 1] = stock.y0 + Math.min(stock.h, j * cell); }
       const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
       let q = 0;
       for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = a; idx[q++] = d; idx[q++] = c; }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
       g.setIndex(new THREE.BufferAttribute(idx, 1));
-      this.surface = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true, side: THREE.DoubleSide }));
+      g.setAttribute('aSmoothN', new THREE.BufferAttribute(new Float32Array(nx * ny * 3), 3));
+      g.setAttribute('aSmooth', new THREE.BufferAttribute(new Float32Array(nx * ny), 1));
+      // The colour goes by height, worked out for every pixel: the untouched top in one colour, anything
+      // cut in another that darkens with depth. (Coloured corner by corner, an upright wall came out as a
+      // row of light and dark teeth.)
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
+      const u = { uTop: { value: new THREE.Color() }, uCut: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uThick: { value: 1 } };
+      mat.userData.carve = u;
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, u);
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nattribute vec3 aSmoothN;\nattribute float aSmooth;\nvarying vec3 vSmoothN;\nvarying float vSmooth;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarveZ = position.z;\nvSmoothN = normalMatrix * aSmoothN;\nvSmooth = aSmooth;');
+        // A gently sloping surface (a relief) is lit smoothly, from the slope at each point; a triangle that
+        // touches a wall keeps its own flat face, so walls stay crisp.
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;')
+          .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vSmooth > 0.999) { vec3 sn = normalize(vSmoothN); normal = dot(sn, normal) < 0.0 ? -sn : sn; }')
+          .replace('#include <color_fragment>', 'diffuseColor.rgb = vCarveZ > -0.004 ? uTop : mix(uCut, uDeep, clamp(-vCarveZ / uThick, 0.0, 1.0));');
+      };
+      this.surface = new THREE.Mesh(g, mat);
       this.surface.userData = { nx, ny };
       this.stockGroup.add(this.surface);
     }
-    const pos = this.surface.geometry.getAttribute('position'), col = this.surface.geometry.getAttribute('color');
-    const t = Math.max(0.01, stock.t), c = new THREE.Color(), o = { x: 0, y: 0 };
-    const x1 = stock.x0 + stock.w, y1 = stock.y0 + stock.h, smooth = typeof sim.offsetAt === 'function';
-    for (let k = 0; k < H.length; k++) {
-      const z = H[k], i = k % nx, j = (k - i) / nx;
-      // points beside a wall are drawn on the edge the bit really cut, so walls are smooth, not stepped
-      if (smooth) sim.offsetAt(i, j, o);
-      pos.array[k * 3] = Math.max(stock.x0, Math.min(x1, stock.x0 + i * cell + o.x));
-      pos.array[k * 3 + 1] = Math.max(stock.y0, Math.min(y1, stock.y0 + j * cell + o.y));
-      pos.array[k * 3 + 2] = z;
-      if (z > -1e-4) c.copy(this.colors.top); else c.copy(this.colors.cut).lerp(this.colors.deep, Math.min(1, -z / t));
-      col.array[k * 3] = c.r; col.array[k * 3 + 1] = c.g; col.array[k * 3 + 2] = c.b;
+    const pos = this.surface.geometry.getAttribute('position'), o = { x: 0, y: 0 };
+    const cu = this.surface.material.userData.carve;
+    cu.uTop.value.copy(this.colors.top); cu.uCut.value.copy(this.colors.cut); cu.uDeep.value.copy(this.colors.deep); cu.uThick.value = Math.max(0.01, stock.t);
+    const x1 = stock.x0 + stock.w, y1 = stock.y0 + stock.h;
+    // points beside a wall are drawn on the edge the bit really cut, so walls are smooth, not stepped
+    if (!this._px || this._px.length !== H.length) { this._px = new Float64Array(H.length); this._py = new Float64Array(H.length); }
+    const px = this._px, py = this._py;
+    const kind = sim.layout(px, py);
+    {
+      // the slope at every point that is not beside a wall
+      const sn = this.surface.geometry.getAttribute('aSmoothN'), sm = this.surface.geometry.getAttribute('aSmooth'), N = sn.array, S = sm.array;
+      const lim = cell * 2.5, inv = 1 / cell;
+      for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+        const z = H[k], l = i > 0 ? H[k - 1] : z, r = i < nx - 1 ? H[k + 1] : z, d = j > 0 ? H[k - nx] : z, u2 = j < ny - 1 ? H[k + nx] : z;
+        const ok = !kind[k] && Math.abs(l - z) < lim && Math.abs(r - z) < lim && Math.abs(d - z) < lim && Math.abs(u2 - z) < lim;
+        S[k] = ok ? 1 : 0;
+        const gx = ((r - l) * inv) / (i > 0 && i < nx - 1 ? 2 : 1), gy = ((u2 - d) * inv) / (j > 0 && j < ny - 1 ? 2 : 1), f = 1 / Math.sqrt(gx * gx + gy * gy + 1);
+        N[k * 3] = -gx * f; N[k * 3 + 1] = -gy * f; N[k * 3 + 2] = f;
+      }
+      sn.needsUpdate = true; sm.needsUpdate = true;
     }
-    pos.needsUpdate = true; col.needsUpdate = true;
+    void o; void cell;
+    for (let k = 0; k < H.length; k++) {
+      pos.array[k * 3] = Math.max(stock.x0, Math.min(x1, px[k]));
+      pos.array[k * 3 + 1] = Math.max(stock.y0, Math.min(y1, py[k]));
+      pos.array[k * 3 + 2] = H[k];
+    }
+    pos.needsUpdate = true;
     this.surface.geometry.computeBoundingSphere();
     this.render();
   }

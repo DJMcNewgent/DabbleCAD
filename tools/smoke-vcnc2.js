@@ -9,7 +9,7 @@ const shot = async (name) => { if (!dir) return; await wait(700); await window.d
 const out = {}; const fails = [];
 const check = (name, cond, info) => { if (!cond) fails.push(name + (info !== undefined ? ' -> ' + JSON.stringify(info) : '')); };
 const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
-const settle = async () => { await wait(250); for (let i = 0; i < 300; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length) break; await wait(50); } await wait(60); };
+const settle = async () => { await wait(250); for (let i = 0; i < 2400; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length) break; await wait(50); } await wait(60); };
 const closeDialogs = () => document.querySelectorAll('.modal-head .btn').forEach((b) => b.click());
 const key = (t) => C.gcode.toolKey(t);
 
@@ -136,10 +136,86 @@ await settle();
     out.relief = [top, foot];
     check('relief-carved', top > -1.5 && foot < -3.5 && foot >= -6.05, [top, foot]);
     await shot('vcnc-relief');
+
+    // how smooth: the finishing passes follow the choice, and the shape of the bit's end
+    check('surface-choice', !!ws.cutPanel.querySelector('[data-key="vc-finish"]') && ws.cutOf(pic).finish === 'normal');
+    const stepOf = () => { ws._compute(); return ws.doc.toolpaths.find((t) => t.mode === 'finish').stepover; };
+    const normal = stepOf();
+    ws.setCut({ finish: 'fine' }); const fine = stepOf();
+    ws.setCut({ finish: 'draft' }); const draft = stepOf();
+    ws.setCut({ finish: 'nonsense' });
+    check('surface-steps', fine < normal && normal < draft && ws.cutOf(pic).finish === 'draft', [fine, normal, draft]);
+    ws.setCut({ finish: 'normal' });
+    {
+      // a pointed bit has to pass close together: a wide step would leave tall ridges
+      const vb = ws.bits().filter((b) => b.type === 'vbit').sort((a, b) => (a.angle || 60) - (b.angle || 60))[0];
+      const ball = ws.bits().find((b) => b.type === 'ball');
+      const was = ws.job.detailBit;
+      ws.job.detailBit = JSON.parse(JSON.stringify(vb)); ws.commit();
+      const sv = stepOf(), ridge = Math.max(0, sv - (vb.tip || 0)) / 2 / Math.tan((((vb.angle || 60) / 2) * Math.PI) / 180);
+      check('pointed-bit-close-passes', sv <= 0.2 && ridge < 0.2, [sv, ridge]);
+      await wait(200);
+      check('pointed-bit-advice', /ball-nose/.test(ws.cutPanel.textContent) && /apart/.test(ws.cutPanel.textContent), ws.cutPanel.textContent.slice(-200));
+      ws._compute(); await wait(400); await settle();
+      {
+        // carved with it, the slope of the pyramid is even: no ridges between the passes
+        const stock = ws.stock(), sim = ws.preview.sim;
+        const at = (p) => { const q = ws.toJob(p); return sim.H[Math.round((q[1] - stock.y0) / sim.cell) * sim.nx + Math.round((q[0] - stock.x0) / sim.cell)]; };
+        const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, w = b.x1 - b.x0;
+        let rough = 0, n = 0;
+        // up the face of the pyramid, across the passes: every step should be about the same
+        const hs = []; for (let k = 0; w * 0.1 + k * sim.cell < w * 0.42; k++) hs.push(at([cx, cy - w * 0.1 - k * sim.cell]));
+        for (let k = 1; k < hs.length - 1; k++) { rough = Math.max(rough, Math.abs(hs[k + 1] - 2 * hs[k] + hs[k - 1])); n++; }
+        out.reliefRough = +rough.toFixed(3);
+        check('relief-no-ridges', n >= 4 && rough < 0.3 && hs[0] > hs[hs.length - 1] + 1, [rough, hs.map((v) => +v.toFixed(2))]);
+      }
+      if (ball) { ws.job.detailBit = JSON.parse(JSON.stringify(ball)); ws.commit(); check('round-bit-wider-passes', stepOf() > sv, [stepOf(), sv]); }
+      ws.job.detailBit = was; ws.commit();
+    }
+
+    // the settings of the model can be opened again and changed
+    check('model-kept', !!pic.model && !!pic.model.data && pic.model.o && pic.model.o.view === 'top' && pic.model.w > 0, pic.model && Object.keys(pic.model));
+    await wait(200);
+    const editBtn = ws.cutPanel.querySelector('[data-key="vc-edit-model"]');
+    check('edit-model-button', !!editBtn);
+    {
+      const before = { src: pic.src, w: pic.w, id: pic.id, n: ws.doc.shapes.length, c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2] };
+      if (editBtn) editBtn.click(); else ws.editModel(pic);
+      await wait(900);
+      const st = ws.modelStudio;
+      const btns = [...document.querySelectorAll('.modal .btn')].map((x) => x.textContent.trim());
+      check('edit-opens-studio', !!st && st.edit && !!st.getSource() && btns.includes('Update the relief') && !btns.includes('Add to the material'), btns);
+      check('edit-keeps-view-choice', !!st && st.options.view === 'top' && near(st.options.widthMM, before.w, 0.01), st && [st.options.view, st.options.widthMM]);
+      st.options.invert = true; st.options.smooth = 2; st.update();
+      await st.apply();
+      await wait(600);
+      const now = ws.doc.shapes.find((x) => x.id === before.id), nb = now ? L.model.boundsOf([now]) : null;
+      check('edit-replaces-in-place', !!now && ws.doc.shapes.length === before.n && now.src !== before.src && now.rev === 1 && now.model.o.invert === true && now.model.o.smooth === 2
+        && near((nb.x0 + nb.x1) / 2, before.c[0], 0.05) && near((nb.y0 + nb.y1) / 2, before.c[1], 0.05) && ws.cutOf(now).mode === 'relief' && near(ws.cutOf(now).depth, 6), now && [now.rev, now.model.o, ws.cutOf(now)]);
+      check('edit-image-current', !!now && ws.images.get(now.id) && ws.images.get(now.id)._rev === 1);
+      ws._compute(); await settle();
+      {
+        // swapped over: the middle of the pyramid is now the deepest part
+        const stock = ws.stock(), sim = ws.preview.sim, q = ws.toJob(before.c);
+        const mid = sim.H[Math.round((q[1] - stock.y0) / sim.cell) * sim.nx + Math.round((q[0] - stock.x0) / sim.cell)];
+        check('edit-recarved', mid < -3.5, mid);
+      }
+      // without the model itself (the design was closed and opened again) the kept heights still open
+      ws._modelRaw.clear();
+      const st2 = ws.editModel(now);
+      await wait(700);
+      check('edit-from-kept-heights', !!st2 && st2.edit && !!st2.getSource() && st2.getSource().w === now.model.w && st2.options.invert === true, st2 && st2.getSource() && st2.getSource().w);
+      if (st2) st2.close();
+      // Undo brings the first picture back, on the material and in the carving
+      ws.undo(); await wait(900);
+      const back = ws.doc.shapes.find((x) => x.id === before.id);
+      check('edit-undo', !!back && back.src === before.src && !back.rev && (ws.images.get(back.id)._rev || 0) === 0, back && back.rev);
+      ws.select([before.id]);
+    }
     ws.setCut({ mode: 'none' }); ws._compute();
     check('picture-not-cut', ws.doc.toolpaths.length === 0);
     ws.setCut({ mode: 'fill' });
-    check('picture-never-a-pocket', ws.cutOf(pic).mode === 'none');
+    check('picture-never-a-pocket', ws.cutOf(ws.doc.shapes.find((x) => x.id === pic.id)).mode === 'none');
   }
 }
 

@@ -9,7 +9,17 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 3 December 2026 (version 2.2.0)
+## Update: 3 December 2026 (version 2.3.0)
+
+New in version 2.3:
+
+- **Visual CNC, reliefs come out smooth:** the finishing passes of a relief are now as close
+  together as the bit needs (they were far too wide for pointed and engraving bits, which left
+  ridges), with a **Surface** choice of Draft, Normal or Fine.
+- **Visual CNC, edit a 3D model again:** select a relief and choose **Edit model settings…** to
+  reopen it in the Depth Map Studio and change its levels, smoothing, size or viewing side.
+- **3D preview:** carved surfaces are shown smoother and in finer detail, and the last notches
+  on curved walls are gone.
 
 New in version 2.2:
 
@@ -479,7 +489,9 @@ the carved piece is on the right; every change you make is carved again straight
 - **3D models:** **3D model** (or Import, or dropping the file on the window) opens an STL
   file in the Depth Map Studio and puts it on the material as a relief. Select it to set the
   depth. It is roughed out, then finished (by the detail bit when there is one). A picture
-  can be carved as a relief in the same way: bright is high, dark is deep.
+  can be carved as a relief in the same way: bright is high, dark is deep. **Surface** (Draft,
+  Normal, Fine) sets how close together the finishing passes are; a ball-nose bit gives the
+  smoothest result. **Edit model settings…** reopens the relief in the Depth Map Studio.
 - **Cut settings:** automatic speeds, or your own feed, plunge, spindle speed, depth
   per pass and stepover.
 - Parts cut all the way through get holding **tabs**; pockets are cut first and parts

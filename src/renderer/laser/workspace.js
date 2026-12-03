@@ -70,9 +70,12 @@ export class LaserWorkspace {
 
   _loadImages() {
     walkShapes(this.doc.shapes, (s) => {
-      if (s.type !== 'image' || this.images.has(s.id)) return;
+      // (a picture that was replaced, or put back by Undo, carries another revision number)
+      const have = this.images.get(s.id), rev = s.rev || 0;
+      if (s.type !== 'image' || (have && (have._rev || 0) === rev)) return;
       const img = new Image();
-      img.onload = () => { this.images.set(s.id, img); this.redraw(); };
+      img._rev = rev;
+      img.onload = () => { this.images.set(s.id, img); this.redraw(); if (have && this._scheduleCompute) this._scheduleCompute(); };
       img.src = s.src;
     });
   }

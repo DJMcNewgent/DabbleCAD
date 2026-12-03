@@ -2,7 +2,7 @@
 // (grayscale relief) with adjustable levels, then engrave it or export it.
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-import { zipSync, zlibSync } from 'three/examples/jsm/libs/fflate.module.js';
+import { zipSync, zlibSync, unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { h, modal, button, toast, clear } from '../ui/dom.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
@@ -157,16 +157,37 @@ function bytesToDataUrl(bytes, mime) {
   return `data:${mime};base64,${btoa(bin)}`;
 }
 
+/** The heights a relief was made from, packed small enough to keep in the design (16 bits a point; 0 = no model there). */
+export function packSource(src) {
+  const n = src.w * src.h, u = new Uint8Array(n * 2);
+  for (let i = 0; i < n; i++) { const v = src.mask[i] ? 1 + Math.round(Math.max(0, Math.min(1, src.data[i])) * 65534) : 0; u[i * 2] = v & 255; u[i * 2 + 1] = v >> 8; }
+  return bytesToDataUrl(zlibSync(u, { level: 6 }), 'application/octet-stream').split(',')[1];
+}
+export function unpackSource(rec) {
+  const bin = atob(rec.data), z = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) z[i] = bin.charCodeAt(i);
+  const u = unzlibSync(z), n = rec.w * rec.h, data = new Float32Array(n), mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) { const v = u[i * 2] | (u[i * 2 + 1] << 8); if (v) { mask[i] = 1; data[i] = (v - 1) / 65534; } }
+  const mm = rec.mm || [];
+  return { w: rec.w, h: rec.h, data, mask, widthMM: mm[0], heightMM: mm[1], depthMM: mm[2] };
+}
+// the settings that shape the height map itself (the rest belong to laser engraving or to the preview)
+const MODEL_KEYS = ['view', 'res', 'black', 'white', 'gamma', 'outMin', 'outMax', 'invert', 'smooth', 'background'];
+
 const METALS = { Brass: 0xd9b45a, Copper: 0xc97b4a, Steel: 0xb9bec6, Aluminium: 0xd5d9de, Titanium: 0x8e8f96, Wood: 0xb98a5a, Slate: 0x4b5058 };
 
 // ---------------------------------------------------------------- studio dialog
-export function depthMapStudio(ws) {
+export function depthMapStudio(ws, opts = {}) {
   // opened from a CNC tab, the picture is carved as a relief instead of engraved
   const forCnc = typeof ws.prepareHeightMap === 'function';
+  // opened again on a relief that is already on the material: it starts from the settings that made it
+  const edit = forCnc && opts.edit && opts.edit.shape ? opts.edit : null;
   const m = modal({ title: 'Depth Map Studio', width: 1080, onClose: () => { alive = false; if (renderer) { renderer.dispose(); renderer = null; } } });
   m.body.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
   let alive = true, source = null, processed = null, raw = null, sourceImage = null, renderer = null, tab = 'map';
   const o = { view: 'top', res: 800, black: 0, white: 100, gamma: 1, outMin: 0, outMax: 100, invert: false, smooth: 0, background: 'low', slices: 24, posterize: false, dither: true, widthMM: 50, depthMM: 1, perPass: 0.05, spot: 0.05, metal: 'Brass', relief: 12 };
+  if (edit && edit.shape.model && edit.shape.model.o) for (const k of MODEL_KEYS) if (k in edit.shape.model.o) o[k] = edit.shape.model.o[k];
+  let sourceLabel = edit && edit.shape.model ? edit.shape.model.label || '' : '';
 
   const view2d = h('canvas', { class: 'dm-canvas' });
   const view3d = h('div', { class: 'dm-3d' });
@@ -218,9 +239,11 @@ export function depthMapStudio(ws) {
       check('Invert (swap high and low)', 'invert'),
       select('Background', 'background', [['low', 'Lowest (black)'], ['high', 'Highest (white)']]),
       button({ label: 'Auto levels', cls: 'btn-outline', title: 'Stretch the used range to full black and white', onClick: () => autoLevels() })),
-    h('div', { class: 'dm-group' }, h('h4', {}, 'Engraving'),
-      widthField, number('Total depth', 'depthMM', 0.05, 0.01, 'mm'), number('Depth per pass', 'perPass', 0.005, 0.001, 'mm'), number('Laser spot size', 'spot', 0.005, 0.005, 'mm'),
-      slider('Slices', 'slices', 2, 256, 1, (v) => v), check('Anti-band dithering on 8-bit output', 'dither'), advice),
+    forCnc ? h('div', { class: 'dm-group' }, h('h4', {}, 'Size on the material'), widthField,
+      h('div', { class: 'insp-note' }, 'How deep it is carved is set on the material, with the picture selected.'))
+      : h('div', { class: 'dm-group' }, h('h4', {}, 'Engraving'),
+        widthField, number('Total depth', 'depthMM', 0.05, 0.01, 'mm'), number('Depth per pass', 'perPass', 0.005, 0.001, 'mm'), number('Laser spot size', 'spot', 0.005, 0.005, 'mm'),
+        slider('Slices', 'slices', 2, 256, 1, (v) => v), check('Anti-band dithering on 8-bit output', 'dither'), advice),
     h('div', { class: 'dm-group' }, h('h4', {}, '3D preview'),
       select('Material', 'metal', Object.keys(METALS).map((k) => [k, k])), slider('Relief height', 'relief', 1, 40, 1, (v) => v + '%')));
 
@@ -234,7 +257,8 @@ export function depthMapStudio(ws) {
     h('span', { style: { flex: 1 } }),
     button({ label: 'Close', cls: 'btn-outline', onClick: () => m.close() }),
     forCnc ? null : button({ label: 'Add as slice passes', cls: 'btn-outline', title: 'Place one mask per slice on its own layer, so the laser cuts the relief pass by pass', onClick: () => addSlicesToLaser() }),
-    forCnc ? button({ label: 'Add to the material', cls: 'btn-primary', title: 'Place the height map on the material, to be carved as a 3D relief: bright is high, dark is deep', onClick: () => addToLaser() })
+    forCnc ? (edit ? button({ label: 'Update the relief', cls: 'btn-primary', title: 'Put the changed height map in place of the one on the material', onClick: () => updateOnMaterial() })
+      : button({ label: 'Add to the material', cls: 'btn-primary', title: 'Place the height map on the material, to be carved as a 3D relief: bright is high, dark is deep', onClick: () => addToLaser() }))
       : button({ label: 'Add to laser workspace', cls: 'btn-primary', title: 'Place the depth map on the bed as a grayscale engraving', onClick: () => addToLaser() })));
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -278,6 +302,7 @@ export function depthMapStudio(ws) {
 
   function setSource(src, label) {
     source = src;
+    sourceLabel = label;
     if (src.widthMM) { o.widthMM = +src.widthMM.toFixed(2); widthField.querySelector('input').value = o.widthMM; }
     info.textContent = `${label} · ${src.w} × ${src.h} px`;
     update();
@@ -453,18 +478,42 @@ export function depthMapStudio(ws) {
     const path = await platform.saveDialog({ title: 'Export slice masks', defaultName: 'depth-map-slices.zip', filters: [{ name: 'Zip archive', extensions: ['zip'] }], data: zipSync(files) });
     if (path) toast('Saved ' + path);
   }
+  /** What is kept with a relief so that it can be opened here again. */
+  function modelRecord() {
+    const keep = {};
+    for (const k of MODEL_KEYS) keep[k] = o[k];
+    const rec = { label: sourceLabel, kind: raw ? 'model' : 'picture', o: keep, w: source.w, h: source.h, mm: [source.widthMM, source.heightMM, source.depthMM] };
+    // (a very large one is not stored in the design: it can still be edited until the app is closed)
+    if (source.w * source.h <= 2600000) rec.data = packSource(source);
+    return rec;
+  }
+  async function updateOnMaterial() {
+    if (!need()) return;
+    const { w, h: hgt } = source;
+    const src = bytesToDataUrl(encodeGrayPNG(processed, w, hgt, 8, false), 'image/png');
+    const img = new Image();
+    await new Promise((res) => { img.onload = res; img.src = src; });
+    const id = edit.shape.id;
+    if (raw) ws.keepModelSource(id, raw);
+    const ok = ws.updateHeightMap(id, { src, img, pw: w, ph: hgt, widthMM: o.widthMM, model: modelRecord() });
+    m.close();
+    toast(ok ? 'The relief is updated.' : 'That picture is no longer on the material.', ok ? 'info' : 'warn');
+  }
   async function addToLaser() {
     if (!need()) return;
     const { w, h: hgt } = source;
-    const src = bytesToDataUrl(encodeGrayPNG(processed, w, hgt, 8, o.dither), 'image/png');
+    // (the fine noise that hides banding in a laser engraving would only roughen a carved surface)
+    const src = bytesToDataUrl(encodeGrayPNG(processed, w, hgt, 8, o.dither && !forCnc), 'image/png');
     const img = new Image();
     await new Promise((res) => { img.onload = res; img.src = src; });
     const widthMM = Math.max(1, o.widthMM), heightMM = (widthMM * hgt) / w;
     const L = ws.doc.currentLayer, layer = layerOf(ws.doc, L);
     const shape = makeImage(L, ws.machine.bedW / 2 - widthMM / 2, ws.machine.bedH / 2 - heightMM / 2, widthMM, heightMM, src, w, hgt);
     ws.images.set(shape.id, img);
-    if (forCnc) ws.prepareHeightMap(shape, o);
-    else {
+    if (forCnc) {
+      ws.prepareHeightMap(shape, o);
+      if (typeof ws.updateHeightMap === 'function') { shape.model = modelRecord(); if (raw) ws.keepModelSource(shape.id, raw); }
+    } else {
       layer.image.mode = 'grayscale';
       layer.interval = Math.max(0.02, +Math.max(o.spot, widthMM / w).toFixed(3));
     }
@@ -516,6 +565,19 @@ export function depthMapStudio(ws) {
   // drag and drop a file onto the studio
   m.el.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
   m.el.addEventListener('drop', async (e) => { e.preventDefault(); e.stopPropagation(); const f = e.dataTransfer.files[0]; if (f) loadFile({ name: f.name, data: await f.arrayBuffer() }); });
+  if (edit) {
+    const mdl = edit.shape.model;
+    try {
+      if (edit.raw) { raw = edit.raw; rebuildSource(); }
+      else {
+        // the model itself is gone (the design was closed since): its heights were kept, the side it is seen from is fixed
+        viewRow.style.display = 'none'; resRow.style.display = 'none';
+        setSource(unpackSource(mdl), mdl.label || 'Height map');
+      }
+      o.widthMM = +edit.shape.w.toFixed(2);
+      widthField.querySelector('input').value = o.widthMM;
+    } catch (err) { toast(`The saved model could not be opened: ${err.message || err}`, 'warn', 5000); }
+  }
   update();
-  return { loadFile, useDesign, options: o, getProcessed: () => processed, getSource: () => source, getZoom: () => ({ ...zoom }), addSlices: addSlicesToLaser, setTab: (t) => { tab = t; o.posterize = t === 'slices'; update(); }, close: () => m.close() };
+  return { loadFile, useDesign, options: o, update, edit: !!edit, apply: () => (edit ? updateOnMaterial() : addToLaser()), getProcessed: () => processed, getSource: () => source, getZoom: () => ({ ...zoom }), addSlices: addSlicesToLaser, setTab: (t) => { tab = t; o.posterize = t === 'slices'; update(); }, close: () => m.close() };
 }

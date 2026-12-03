@@ -5,7 +5,7 @@ import { h, clear, button, icon, toast, modal, popupMenu, confirmDialog } from '
 import { platform } from '../platform.js';
 import { calcInput } from '../core/expr.js';
 import { LaserWorkspace } from '../laser/workspace.js';
-import { deep, flatten, translate } from '../laser/model.js';
+import { deep, flatten, translate, apply, mul, walkShapes } from '../laser/model.js';
 import * as tools from '../laser/tools.js';
 import { CncWorkspace } from './workspace.js';
 import { PathView3D } from './view3d.js';
@@ -34,6 +34,22 @@ export const BIT_CHOICES = [
   ['main', 'Main bit only'],
   ['detail', 'Detail bit only'],
 ];
+// how smooth a relief is finished: the ridge left between two passes (mm), the closest the passes ever
+// get (mm), and for a flat-ended bit the share of its width it moves over
+const FINISHES = { draft: { ridge: 0.05, min: 0.2, flat: 0.25 }, normal: { ridge: 0.02, min: 0.12, flat: 0.15 }, fine: { ridge: 0.008, min: 0.08, flat: 0.08 } };
+const FINISH_CHOICES = [['draft', 'Draft: quickest, fine lines show'], ['normal', 'Normal'], ['fine', 'Fine: smoothest, takes longest']];
+/**
+ * How far apart the finishing passes of a relief are, in mm. It follows the shape of the bit's end: a
+ * round end can step far and still leave a low ridge, a pointed one has to step by about its tip.
+ */
+export function reliefStepover(tool, finish = 'normal') {
+  const q = FINISHES[finish] || FINISHES.normal, r = tool.dia / 2;
+  let s;
+  if (tool.type === 'ball') s = Math.sqrt(8 * r * q.ridge);
+  else if (tool.type === 'vbit') s = (tool.tip || 0) + 2 * q.ridge * Math.tan((((tool.angle || 60) / 2) * Math.PI) / 180);
+  else s = tool.dia * q.flat;
+  return +Math.max(q.min, Math.min(tool.dia * 0.5, s)).toFixed(3);
+}
 const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close', relief: 'cncTexture' };
 const ORDER = { fill: 0, on: 1, inside: 2, outside: 3 }; // parts are cut free last
 const FEED_KEYS = ['feed', 'plunge', 'rpm', 'passDepth', 'stepover'];
@@ -190,7 +206,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     const t = this.job.t;
     if (s.type === 'image') {
       const c = s.cut || {};
-      return { mode: c.mode === 'relief' ? 'relief' : 'none', depth: Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth())), tabs: false, invert: !!c.invert, bit: 'auto' };
+      return { mode: c.mode === 'relief' ? 'relief' : 'none', depth: Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth())), tabs: false, invert: !!c.invert, bit: 'auto', finish: FINISHES[c.finish] ? c.finish : 'normal' };
     }
     const c = s.cut || {}, closed = this._closed(s);
     let mode = CUT_MODES.some((m) => m[0] === c.mode) ? c.mode : closed ? 'fill' : 'on';
@@ -221,10 +237,10 @@ export class VisualCncWorkspace extends CncWorkspace {
       const pic = s.type === 'image', p = { ...patch };
       // a picture is carved as a relief or not at all; a drawn shape is never a relief
       if ('mode' in p && (pic ? !PICTURE_MODES.some((m) => m[0] === p.mode) : p.mode === 'relief')) delete p.mode;
-      if (pic) { delete p.tabs; delete p.bit; } else delete p.invert;
+      if (pic) { delete p.tabs; delete p.bit; if ('finish' in p && !FINISHES[p.finish]) delete p.finish; } else { delete p.invert; delete p.finish; }
       if (!Object.keys(p).length) continue;
       const now = this.cutOf(s);
-      s.cut = pic ? { mode: now.mode, depth: now.depth, invert: now.invert, ...p } : { mode: now.mode, depth: now.depth, tabs: now.tabs, bit: now.bit, ...p };
+      s.cut = pic ? { mode: now.mode, depth: now.depth, invert: now.invert, finish: now.finish, ...p } : { mode: now.mode, depth: now.depth, tabs: now.tabs, bit: now.bit, ...p };
       if ('depth' in p) s.cut.depth = Math.min(this.job.t, Math.max(0, +p.depth || 0));
       any = true;
     }
@@ -305,7 +321,7 @@ export class VisualCncWorkspace extends CncWorkspace {
         rough.push(r);
       }
       const f = mk('finish', fine, detail ? 'finishing (detail bit)' : 'finishing');
-      f.stepover = +Math.max(0.15, fine.dia * (fine.type === 'ball' ? 0.12 : 0.2)).toFixed(2);
+      f.stepover = reliefStepover(fine, c.finish);
       (detail ? finish : rough).push(f);
     }
     const mainCuts = cuts.filter((tp) => toolKey(tp.tool) === toolKey(bit)), detailCuts = cuts.filter((tp) => toolKey(tp.tool) !== toolKey(bit));
@@ -410,8 +426,20 @@ export class VisualCncWorkspace extends CncWorkspace {
       h('div', { class: 'vc-depth-row' }, button({ label: 'Half', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t / 2 }) }), button({ label: 'All the way through', cls: 'btn-ghost', onClick: () => this.setCut({ depth: j.t }) })))), passes);
     const fineBit = this.detailBit();
     if (pics) {
+      const last = fineBit || bit, step = reliefStepover(last, cut.finish);
+      const advice = last.type === 'ball' ? '' : last.type === 'vbit'
+        ? ' A pointed bit has to pass very close together, so this takes long and fine lines can still show. A ball-nose bit (a tapered one for small detail) gives a smoother surface in less time.'
+        : ' A flat-ended bit leaves small steps on slopes. A ball-nose bit gives a smooth surface.';
       p.append(checkRow('Dark is high', cut.invert, (v) => this.setCut({ invert: v }), 'Normally the bright parts of the picture stay high and the dark parts are cut deep. Tick this to swap them.'),
-        h('div', { class: 'insp-note' }, fineBit ? `Roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : 'A ball-nose bit gives the smoothest surface. Add a detail bit (the Bit button) to rough with a big bit and finish with a fine one.'));
+        selectRow('Surface', cut.finish, FINISH_CHOICES, (v) => this.setCut({ finish: v }), { key: 'vc-finish', title: 'How close together the finishing passes are: closer is smoother and takes longer' }),
+        h('div', { class: 'insp-note' }, (fineBit ? `Roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}` : `Finished with the ${toolLabel(bit, j.units)}`) + `, passes ${u.show(step)} ${u.name} apart.` + advice
+          + (fineBit ? '' : ' Add a detail bit (the Bit button) to rough with a big bit and finish with a fine one.')));
+      const one = sel.length === 1 ? sel[0] : null;
+      if (one && (one.model || (this._modelRaw && this._modelRaw.has(one.id)))) {
+        const b = button({ label: 'Edit model settings…', icon: 'cncTexture', cls: 'btn-outline', title: 'Open the Depth Map Studio again: levels, smoothing, background, size, and for a 3D model the side it is seen from', onClick: () => this.editModel(one) });
+        b.dataset.key = 'vc-edit-model';
+        p.append(b);
+      }
       return;
     }
     if (fineBit) {
@@ -462,7 +490,35 @@ export class VisualCncWorkspace extends CncWorkspace {
     if (k < 1) { shape.w *= k; shape.h *= k; }
     // the material lies from (0, 0) to (width, height) in the drawing
     shape.m = translate((j.w - shape.w) / 2, (j.h - shape.h) / 2);
-    shape.cut = { mode: 'relief', depth: +Math.min(j.t * 0.6, Math.max(this.defaultDepth(), 5)).toFixed(2), invert: false };
+    shape.cut = { mode: 'relief', depth: +Math.min(j.t * 0.6, Math.max(this.defaultDepth(), 5)).toFixed(2), invert: false, finish: 'normal' };
+  }
+
+  /** The model a height picture was made from, kept while the app is open so its view can still be changed. */
+  keepModelSource(id, raw) { (this._modelRaw || (this._modelRaw = new Map())).set(id, raw); }
+
+  /** Open the Depth Map Studio again on a height picture, with the settings it was made with. */
+  editModel(shape) {
+    const raw = this._modelRaw ? this._modelRaw.get(shape.id) : null;
+    if (!raw && !(shape.model && shape.model.data)) return toast('The settings of this picture were not kept. Open the model again with the 3D model button.', 'warn', 6000);
+    this.modelStudio = this.openModelStudio(null, { edit: { shape, raw } });
+    return this.modelStudio;
+  }
+
+  /** The Depth Map Studio hands back a height picture that was edited: it takes the place of the old one, where it lies. */
+  updateHeightMap(id, { src, img, pw, ph, widthMM, model }) {
+    let s = null;
+    walkShapes(this.doc.shapes, (x) => { if (x.id === id) s = x; });
+    if (!s) return false;
+    const before = apply(s.m, [s.w / 2, s.h / 2]);
+    const w = widthMM > 0 && Math.abs(widthMM - s.w) > 0.005 ? widthMM : s.w;
+    s.src = src; s.pw = pw; s.ph = ph; s.model = model; s.rev = (s.rev || 0) + 1;
+    s.w = w; s.h = (w * ph) / pw;
+    const after = apply(s.m, [s.w / 2, s.h / 2]);
+    s.m = mul(translate(before[0] - after[0], before[1] - after[1]), s.m);
+    img._rev = s.rev;
+    this.images.set(id, img);
+    this.commit();
+    return true;
   }
   heightMapNote() { return 'Added as a 3D relief. Select it to set how deep it is carved.'; }
 
