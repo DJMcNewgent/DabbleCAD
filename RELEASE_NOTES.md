@@ -1,3 +1,25 @@
+Version 2.4 adds an optional AI model that works out the depth of an ordinary photo, so a photo can be carved or engraved as a relief.
+
+**Depth from a photo**
+
+- **Picture is: a height map, or a photo.** A height map already says how high everything is: bright is high. An ordinary photo does not, and read that way a dark object on a bright background comes out as a hole. In the Depth Map Studio, set **Picture is** to **A photo (AI depth)** and the app works out how near each part of the photo is and uses that as the height.
+- **The model is optional and you are asked first.** The first time, the app asks before fetching the model (Depth Anything V2 Small, about 95 MB) from huggingface.co. It is checked against a known checksum and kept on your computer, so this happens once. After that it works offline.
+- **Your pictures stay on your computer.** The model runs inside the app. Nothing is uploaded.
+- It takes a few seconds for each photo. Levels, smoothing, invert and the rest work on the result as on any height map, and **Edit model settings…** in Visual CNC opens it again.
+- This works wherever the Depth Map Studio opens: Visual CNC, CNC and Laser.
+
+**Good to know**
+
+- **Desktop app only** (Windows, Mac, Linux). The choice is not shown in the Android app: the model is too heavy to promise there.
+- The model gives the shape of the scene as the camera saw it, not measurements. Things near the camera come out high, the background low. Use the black point to drop the background and the white point to flatten the front. Fine surface texture is not picked up; a real height map or an STL model still gives the most detail.
+- A picture that is already a height map (grey, bright is high) should stay on **A height map**: the model would not improve it.
+- The app download is about 15 MB larger, for the engine that runs the model.
+- The model has been tried on one test photo on Windows, and the screens around it by automated tests. It has not been tried on a Mac or on Linux, nor on a wide range of photos.
+
+Download `DabbleCAD-2.4.0-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.3 makes 3D reliefs in Visual CNC come out properly, and lets you go back and change a model after it is on the material.
 
 **Visual CNC**

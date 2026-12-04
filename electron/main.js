@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeTheme, net } = r
 const { spawn } = require('node:child_process');
 const netSocket = require('node:net');
 const { registerUpdater } = require('./updater');
+const { registerModels } = require('./models');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -445,6 +446,7 @@ ipcMain.handle('dialog:pick-app', async () => {
 });
 
 registerUpdater({ ipcMain, app, net, shell, getWindow: () => win, getSettings: () => settings, getDownloadDir: () => chosenDownloadDir(), smoke: !!SMOKE, argValue });
+registerModels({ ipcMain, app, net, getWindow: () => win });
 ipcMain.handle('shell:open-external', (_e, url) => {
   if (typeof url === 'string' && /^https:\/\/github\.com\/DJMcNewgent\//.test(url)) shell.openExternal(url);
 });

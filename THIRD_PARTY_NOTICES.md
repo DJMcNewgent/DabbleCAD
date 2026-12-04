@@ -21,6 +21,8 @@ distributed under the MIT license reproduced below.
 - **QR Code Generator for JavaScript**: Copyright (c) 2009 Kazuhiko Arase.
   <https://github.com/kazuhikoarase/qrcode-generator>
   The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+- **ONNX Runtime Web**: Copyright (c) Microsoft Corporation.
+  <https://github.com/microsoft/onnxruntime>
 - **fflate 0.8.3**, included through Three.js: Copyright (c) 2026 Arjun Barrett.
   <https://github.com/101arrowz/fflate>
 
@@ -43,6 +45,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Depth Anything V2 Small (optional download)
+
+Not shipped with the app: downloaded only when the user asks for depth from a photo.
+Copyright the Depth Anything V2 authors. <https://github.com/DepthAnything/Depth-Anything-V2>
+ONNX conversion from <https://huggingface.co/onnx-community/depth-anything-v2-small>.
+Licensed under the Apache License, Version 2.0.
 
 ## Manifold (manifold-3d)
 

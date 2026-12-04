@@ -7,6 +7,7 @@ import { h, modal, button, toast, clear } from '../ui/dom.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
 import { makeImage, makeGroup, layerOf } from './model.js';
+import * as depthai from '../core/depthai.js';
 
 const VIEWS = {
   top: { u: [1, 0, 0], v: [0, 1, 0], d: [0, 0, 1], label: 'Top' },
@@ -172,7 +173,7 @@ export function unpackSource(rec) {
   return { w: rec.w, h: rec.h, data, mask, widthMM: mm[0], heightMM: mm[1], depthMM: mm[2] };
 }
 // the settings that shape the height map itself (the rest belong to laser engraving or to the preview)
-const MODEL_KEYS = ['view', 'res', 'black', 'white', 'gamma', 'outMin', 'outMax', 'invert', 'smooth', 'background'];
+const MODEL_KEYS = ['interpret', 'view', 'res', 'black', 'white', 'gamma', 'outMin', 'outMax', 'invert', 'smooth', 'background'];
 
 const METALS = { Brass: 0xd9b45a, Copper: 0xc97b4a, Steel: 0xb9bec6, Aluminium: 0xd5d9de, Titanium: 0x8e8f96, Wood: 0xb98a5a, Slate: 0x4b5058 };
 
@@ -185,7 +186,7 @@ export function depthMapStudio(ws, opts = {}) {
   const m = modal({ title: 'Depth Map Studio', width: 1080, onClose: () => { alive = false; if (renderer) { renderer.dispose(); renderer = null; } } });
   m.body.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
   let alive = true, source = null, processed = null, raw = null, sourceImage = null, renderer = null, tab = 'map';
-  const o = { view: 'top', res: 800, black: 0, white: 100, gamma: 1, outMin: 0, outMax: 100, invert: false, smooth: 0, background: 'low', slices: 24, posterize: false, dither: true, widthMM: 50, depthMM: 1, perPass: 0.05, spot: 0.05, metal: 'Brass', relief: 12 };
+  const o = { interpret: 'height', view: 'top', res: 800, black: 0, white: 100, gamma: 1, outMin: 0, outMax: 100, invert: false, smooth: 0, background: 'low', slices: 24, posterize: false, dither: true, widthMM: 50, depthMM: 1, perPass: 0.05, spot: 0.05, metal: 'Brass', relief: 12 };
   if (edit && edit.shape.model && edit.shape.model.o) for (const k of MODEL_KEYS) if (k in edit.shape.model.o) o[k] = edit.shape.model.o[k];
   let sourceLabel = edit && edit.shape.model ? edit.shape.model.label || '' : '';
 
@@ -224,13 +225,18 @@ export function depthMapStudio(ws, opts = {}) {
   };
   const widthField = number('Width', 'widthMM', 1, 1, 'mm');
   const viewRow = select('View from', 'view', Object.entries(VIEWS).map(([k, v]) => [k, v.label]), true);
+  // a photo is not a height map: an optional model can work out how near each part of it is
+  const interpretRow = select('Picture is', 'interpret', [['height', 'A height map'], ['ai', 'A photo (AI depth)']], true);
+  interpretRow.title = 'A height map already says how high everything is. For an ordinary photo, a depth model can work it out: it is downloaded once (about 95 MB) and runs on this computer.';
+  interpretRow.style.display = 'none';
+  const showInterpret = () => { interpretRow.style.display = sourceImage && depthai.available() ? '' : 'none'; };
   const resRow = select('Resolution', 'res', [[400, '400 px'], [800, '800 px'], [1200, '1200 px'], [1600, '1600 px'], [2400, '2400 px']], true);
   controls.append(
     h('div', { class: 'dm-group' }, h('h4', {}, 'Source'),
       h('div', { class: 'lz-row' },
         button({ label: 'Open STL or image', icon: 'import', cls: 'btn-outline', onClick: () => openFile() }),
         button({ label: 'Use 3D design', icon: 'cube', cls: 'btn-outline', title: 'Build the depth map from the shapes in the 3D workspace', onClick: () => useDesign() })),
-      viewRow, resRow),
+      interpretRow, viewRow, resRow),
     h('div', { class: 'dm-group' }, h('h4', {}, 'Levels'),
       slider('Black point', 'black', 0, 99, 0.1, (v) => v + '%'), slider('White point', 'white', 1, 100, 0.1, (v) => v + '%'),
       slider('Midtones (gamma)', 'gamma', 0.2, 4, 0.02, (v) => v.toFixed(2)),
@@ -303,12 +309,67 @@ export function depthMapStudio(ws, opts = {}) {
   function setSource(src, label) {
     source = src;
     sourceLabel = label;
-    if (src.widthMM) { o.widthMM = +src.widthMM.toFixed(2); widthField.querySelector('input').value = o.widthMM; }
+    if (src.widthMM && !edit) { o.widthMM = +src.widthMM.toFixed(2); widthField.querySelector('input').value = o.widthMM; }
     info.textContent = `${label} · ${src.w} × ${src.h} px`;
     update();
   }
 
+  const megabytes = (n) => Math.round(n / 1048576) + ' MB';
+  /** Ask before anything is fetched, then show the download. Resolves true when the model is on the computer. */
+  function fetchDepthModel(st) {
+    return new Promise((resolve) => {
+      let done = false, running = false;
+      const d = modal({ title: 'Depth from a photo', width: 480, onClose: () => { if (running) depthai.cancelDownload(); if (!done) resolve(false); } });
+      const text = h('p', { class: 'modal-text' }, `To work out the depth of a photo, DabbleCAD uses the ${st.name || 'depth'} model. It is downloaded once from huggingface.co (${megabytes(st.size || 0)}) and kept on this computer. Your pictures are never sent anywhere: the model runs here.`);
+      const detail = h('div', { class: 'insp-note' });
+      const bar = h('div', { class: 'update-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', style: { display: 'none' } }, h('i'));
+      const actions = h('div', { class: 'modal-actions' });
+      const go = button({ label: 'Download the model', cls: 'btn-primary', onClick: async () => {
+        running = true; go.disabled = true; bar.style.display = ''; detail.textContent = 'Starting…';
+        const res = await depthai.download((p) => {
+          const pct = p.total ? Math.min(100, Math.round((p.received / p.total) * 100)) : 0;
+          bar.firstChild.style.width = pct + '%'; bar.setAttribute('aria-valuenow', String(pct));
+          detail.textContent = `${megabytes(p.received)} of ${megabytes(p.total || st.size || 0)}`;
+        });
+        running = false;
+        if (res && res.ok) { done = true; resolve(true); d.close(); return; }
+        bar.style.display = 'none'; go.disabled = false;
+        detail.textContent = res && res.cancelled ? '' : `The download did not work: ${(res && res.error) || 'unknown error'}. Check the internet connection and try again.`;
+      } });
+      go.dataset.key = 'dm-model-download';
+      actions.append(button({ label: 'Cancel', cls: 'btn-outline', onClick: () => d.close() }), go);
+      d.body.append(text, detail, bar, actions);
+    });
+  }
+  let aiRun = 0;
+  const setInterpret = (v) => { o.interpret = v; interpretRow.querySelector('select').value = v; };
+  async function aiSource() {
+    const my = ++aiRun, pic = sourceImage;
+    try {
+      if (!pic.depth) {
+        const st = await depthai.status();
+        if (!st || !st.present) {
+          if (!(await fetchDepthModel(st || {}))) { if (my === aiRun && alive) { setInterpret('height'); rebuildSource(); } return; }
+        }
+        if (my !== aiRun || !alive) return;
+        info.textContent = 'Working out the depth of the photo… this can take half a minute.';
+        await new Promise((r) => setTimeout(r, 30)); // let the note show before the work starts
+        pic.depth = await depthai.estimateDepth(pic.img);
+      }
+      if (my !== aiRun || !alive || sourceImage !== pic || o.interpret !== 'ai') return;
+      const base = heightFromImage(pic.img, +o.res);
+      base.data = depthai.resample(pic.depth.data, pic.depth.w, pic.depth.h, base.w, base.h);
+      setSource(base, pic.label + ' · depth by AI');
+    } catch (err) {
+      if (my !== aiRun || !alive) return;
+      toast(`The depth could not be worked out: ${err.message || err}`, 'warn', 6000);
+      setInterpret('height'); rebuildSource();
+    }
+  }
   function rebuildSource() {
+    showInterpret();
+    if (sourceImage && o.interpret === 'ai' && depthai.available()) { aiSource(); return; }
+    aiRun++;
     try {
       if (raw) { const s = heightFromTriangles(raw.positions, o.view, +o.res); setSource(s, raw.label); }
       else if (sourceImage) setSource(heightFromImage(sourceImage.img, +o.res), sourceImage.label);
@@ -494,7 +555,7 @@ export function depthMapStudio(ws, opts = {}) {
     const img = new Image();
     await new Promise((res) => { img.onload = res; img.src = src; });
     const id = edit.shape.id;
-    if (raw) ws.keepModelSource(id, raw);
+    if (raw || sourceImage) ws.keepModelSource(id, raw || sourceImage);
     const ok = ws.updateHeightMap(id, { src, img, pw: w, ph: hgt, widthMM: o.widthMM, model: modelRecord() });
     m.close();
     toast(ok ? 'The relief is updated.' : 'That picture is no longer on the material.', ok ? 'info' : 'warn');
@@ -512,7 +573,7 @@ export function depthMapStudio(ws, opts = {}) {
     ws.images.set(shape.id, img);
     if (forCnc) {
       ws.prepareHeightMap(shape, o);
-      if (typeof ws.updateHeightMap === 'function') { shape.model = modelRecord(); if (raw) ws.keepModelSource(shape.id, raw); }
+      if (typeof ws.updateHeightMap === 'function') { shape.model = modelRecord(); if (raw || sourceImage) ws.keepModelSource(shape.id, raw || sourceImage); }
     } else {
       layer.image.mode = 'grayscale';
       layer.interval = Math.max(0.02, +Math.max(o.spot, widthMM / w).toFixed(3));
@@ -568,10 +629,11 @@ export function depthMapStudio(ws, opts = {}) {
   if (edit) {
     const mdl = edit.shape.model;
     try {
-      if (edit.raw) { raw = edit.raw; rebuildSource(); }
+      if (edit.raw && edit.raw.img) { sourceImage = edit.raw; viewRow.style.display = 'none'; rebuildSource(); }
+      else if (edit.raw) { raw = edit.raw; rebuildSource(); }
       else {
         // the model itself is gone (the design was closed since): its heights were kept, the side it is seen from is fixed
-        viewRow.style.display = 'none'; resRow.style.display = 'none';
+        viewRow.style.display = 'none'; resRow.style.display = 'none'; o.interpret = 'height';
         setSource(unpackSource(mdl), mdl.label || 'Height map');
       }
       o.widthMM = +edit.shape.w.toFixed(2);
@@ -579,5 +641,5 @@ export function depthMapStudio(ws, opts = {}) {
     } catch (err) { toast(`The saved model could not be opened: ${err.message || err}`, 'warn', 5000); }
   }
   update();
-  return { loadFile, useDesign, options: o, update, edit: !!edit, apply: () => (edit ? updateOnMaterial() : addToLaser()), getProcessed: () => processed, getSource: () => source, getZoom: () => ({ ...zoom }), addSlices: addSlicesToLaser, setTab: (t) => { tab = t; o.posterize = t === 'slices'; update(); }, close: () => m.close() };
+  return { loadFile, useDesign, options: o, update, edit: !!edit, interpretRow, setInterpret: (v) => { setInterpret(v); rebuildSource(); }, apply: () => (edit ? updateOnMaterial() : addToLaser()), getProcessed: () => processed, getSource: () => source, getZoom: () => ({ ...zoom }), addSlices: addSlicesToLaser, setTab: (t) => { tab = t; o.posterize = t === 'slices'; update(); }, close: () => m.close() };
 }

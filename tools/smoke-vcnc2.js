@@ -219,6 +219,54 @@ await settle();
   }
 }
 
+// ---------------------------------------------------------------- 4b. the depth of a photo, worked out by a model
+{
+  const D = window.dabbleLib.depthai, hooks = D._test.hooks;
+  let have = false, asked = 0, ran = 0;
+  hooks.status = async () => ({ known: true, name: 'Depth Anything V2 Small', size: 99060839, present: have });
+  hooks.download = async (onProgress) => { asked++; onProgress({ received: 50, total: 100 }); await wait(80); have = true; return { ok: true }; };
+  // a stand-in for the model: near in the middle, far at the edges, whatever the picture shows
+  hooks.estimate = async () => { ran++; const n = 28, data = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) data[y * n + x] = Math.max(0, 1 - Math.hypot(x - 13.5, y - 13.5) / 14); return { w: n, h: n, data }; };
+  check('depth-resample', (() => { const r = D.resample(new Float32Array([0, 1, 0, 1]), 2, 2, 4, 2); return near(r[0], 0, 1e-6) && near(r[3], 1, 1e-6) && r[1] > 0.1 && r[1] < r[2] && r[2] < 0.9; })());
+  check('depth-normalise', (() => { const r = D.normalise(new Float32Array([2, 4, 6])); return near(r[0], 0, 1e-6) && near(r[1], 0.5, 1e-6) && near(r[2], 1, 1e-6); })());
+  // a white picture with a black middle: by brightness the middle is the lowest part
+  const cv = document.createElement('canvas'); cv.width = cv.height = 120; const cx = cv.getContext('2d');
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, 120, 120); cx.fillStyle = '#000'; cx.fillRect(40, 40, 40, 40);
+  const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+  const st = ws.openModelStudio({ name: 'photo.png', data: await blob.arrayBuffer() });
+  await wait(900);
+  const mid = (s) => s.data[Math.round(s.h / 2) * s.w + Math.round(s.w / 2)];
+  const s0 = st.getSource();
+  check('photo-choice-shown', st.interpretRow.style.display !== 'none' && st.options.interpret === 'height' && mid(s0) < 0.1, [st.interpretRow.style.display, mid(s0)]);
+  // nothing is fetched without asking; Cancel goes back to reading it as a height map
+  st.setInterpret('ai'); await wait(400);
+  let btn = document.querySelector('[data-key="dm-model-download"]');
+  check('photo-asks-first', !!btn && asked === 0 && ran === 0 && /huggingface\.co/.test(btn.closest('.modal').textContent) && /never sent/.test(btn.closest('.modal').textContent));
+  if (btn) [...btn.closest('.modal').querySelectorAll('.btn')].find((b) => b.textContent.trim() === 'Cancel').click();
+  await wait(400);
+  check('photo-cancel', asked === 0 && ran === 0 && st.options.interpret === 'height' && st.interpretRow.querySelector('select').value === 'height' && mid(st.getSource()) < 0.1);
+  // agreed: it is downloaded, the depth is worked out, and the middle comes out high
+  st.setInterpret('ai'); await wait(400);
+  btn = document.querySelector('[data-key="dm-model-download"]');
+  if (btn) btn.click();
+  await wait(900);
+  const s1 = st.getSource();
+  check('photo-depth', asked === 1 && ran === 1 && s1 !== s0 && s1.w === s0.w && mid(s1) > 0.85 && s1.data[2 * s1.w + 2] < 0.2 && !document.querySelector('[data-key="dm-model-download"]'), [asked, ran, mid(s1)]);
+  // the model is there now: no question, and the depth already worked out is used again
+  st.setInterpret('height'); await wait(300); st.setInterpret('ai'); await wait(500);
+  check('photo-depth-kept', asked === 1 && ran === 1 && mid(st.getSource()) > 0.85, [asked, ran]);
+  ws.doc.shapes = []; ws.commit();
+  await st.apply(); await wait(600);
+  const pic = ws.doc.shapes.find((s) => s.type === 'image');
+  check('photo-on-material', !!pic && pic.model && pic.model.o.interpret === 'ai' && ws.cutOf(pic).mode === 'relief', pic && pic.model && pic.model.o);
+  // opened again, it is still read as a photo
+  const st2 = pic ? ws.editModel(pic) : null; await wait(700);
+  check('photo-edit', !!st2 && st2.options.interpret === 'ai' && st2.interpretRow.style.display !== 'none' && mid(st2.getSource()) > 0.85 && ran === 1, st2 && [st2.options.interpret, ran]);
+  if (st2) st2.close();
+  hooks.status = hooks.download = hooks.estimate = null;
+  check('photo-desktop-only', D.available() === !!(window.dabbleNative && window.dabbleNative.modelStatus));
+}
+
 // ---------------------------------------------------------------- 5. two bits in one job
 {
   ws.doc.shapes = []; ws.commit();

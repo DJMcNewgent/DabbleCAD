@@ -1,7 +1,7 @@
 {
   "name": "dabblecad",
   "productName": "DabbleCAD",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "One offline, open-source app for 3D design, laser projects, and depth maps. Tinkercad-style modeling; runs locally, no account needed.",
   "main": "electron/main.js",
   "author": "DJMcNewgent",
@@ -38,6 +38,7 @@
     "electron": "^45.3.2",
     "electron-builder": "26.18.0",
     "manifold-3d": "^3.5.5",
+    "onnxruntime-web": "^1.31.1",
     "opentype.js": "^2.0.0",
     "qrcode-generator": "^2.0.4",
     "three": "^0.187.0",

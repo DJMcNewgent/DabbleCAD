@@ -9,7 +9,14 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 3 December 2026 (version 2.3.0)
+## Update: 4 December 2026 (version 2.4.0)
+
+New in version 2.4:
+
+- **Depth from a photo (optional AI model):** in the Depth Map Studio, tell the app a picture is
+  **a photo** and it works out how near each part is, instead of reading brightness as height.
+  The model (Depth Anything V2 Small, about 95 MB) is downloaded once, only when you ask, and
+  runs on your computer. Desktop app only.
 
 New in version 2.3:
 
@@ -173,6 +180,11 @@ The one thing the app does online by itself: when it starts, it asks GitHub whet
 newer release exists and shows a note if so. The request carries nothing about you or
 your designs, fails silently when you are offline, and can be switched off under
 **Settings → Updates**.
+
+One more download happens only if you ask for it: the optional depth model for photos
+(Depth Map Studio, **Picture is: A photo**). The app asks first, fetches the model from
+huggingface.co once, checks it, and keeps it on your computer. Your pictures are never
+sent anywhere; the model runs locally and works offline from then on.
 
 ### Updating
 
@@ -492,6 +504,8 @@ the carved piece is on the right; every change you make is carved again straight
   can be carved as a relief in the same way: bright is high, dark is deep. **Surface** (Draft,
   Normal, Fine) sets how close together the finishing passes are; a ball-nose bit gives the
   smoothest result. **Edit model settings…** reopens the relief in the Depth Map Studio.
+  For an ordinary photo, set **Picture is** to **A photo (AI depth)** in the studio: an
+  optional model works out the depth (see Works offline).
 - **Cut settings:** automatic speeds, or your own feed, plunge, spindle speed, depth
   per pass and stepover.
 - Parts cut all the way through get holding **tabs**; pockets are cut first and parts
@@ -693,7 +707,8 @@ Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
 Version 1.0.0 was released under the MIT License.
 
 Built with Electron, Three.js, Manifold, three-mesh-bvh, three-bvh-csg, OpenType.js,
-Clipper, QR Code Generator, and Roboto. See
+Clipper, QR Code Generator, ONNX Runtime, and Roboto. The optional depth model is
+Depth Anything V2 Small. See
 [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses.
 
 **Special thanks** to Reddit user
