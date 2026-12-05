@@ -9,9 +9,9 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 5 December 2026 (version 2.4.1)
+## Update: 5 December 2026 (version 2.4.2)
 
-New in version 2.4.1, from tester feedback:
+New in version 2.4.2, from tester feedback:
 
 - **Width is along X and Length along Y** in the Shape panel, the way Tinkercad names them.
 - **The size numbers face you:** the two footprint sizes sit on the sides of the shape nearest

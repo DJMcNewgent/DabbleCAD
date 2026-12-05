@@ -134,10 +134,10 @@ export class Gizmo {
     }
     for (const i of [0, 1]) {
       const ex = this._handle('gz-edge', 'Drag to resize');
-      add(ex, (b, c) => [i ? b.max.x : b.min.x, c.y, b.min.z]);
+      (this.edgeItems || (this.edgeItems = [])).push(add(ex, (b, c) => [i ? b.max.x : b.min.x, c.y, b.min.z]));
       ex.addEventListener('pointerdown', (e) => this._scaleDrag(e, { x: i }));
       const ey = this._handle('gz-edge', 'Drag to resize');
-      add(ey, (b, c) => [c.x, i ? b.max.y : b.min.y, b.min.z]);
+      this.edgeItems.push(add(ey, (b, c) => [c.x, i ? b.max.y : b.min.y, b.min.z]));
       ey.addEventListener('pointerdown', (e) => this._scaleDrag(e, { y: i }));
     }
     // seen from below the shape, the height handle and lift arrow move to its bottom
@@ -310,12 +310,21 @@ export class Gizmo {
         if (it === this.topItem) this.topAt = { x: p.x, y: p.y };
         let x = p.x, y = it.rot === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
         if (it.clear) {
-          // seen at a flat angle the number would slide onto the square beside it: keep it a set distance away
-          const q = it.clear(b, c, o), hp = {};
-          vp.project(v.set(q[0], q[1], q[2]).applyMatrix4(ed.frame), hp);
-          if (!hp.behind) {
-            const need = this.coarse ? 40 : 30, dx = x - hp.x, dy = y - hp.y, d = Math.hypot(dx, dy);
-            if (d < need) { if (d > 0.5) { x = hp.x + (dx / d) * need; y = hp.y + (dy / d) * need; } else y = hp.y + need; }
+          // Seen at a flat angle the number would slide onto the square beside it, or onto the square of
+          // another side that lines up with it: keep it a set distance from all four, its own first.
+          const need = this.coarse ? 40 : 30, own = it.clear(b, c, o), hp = {};
+          const spots = [own, ...this.edgeItems.map((e) => e.pos(b, c, o))];
+          for (let pass = 0; pass < 3; pass++) {
+            let moved = false;
+            for (const q of spots) {
+              vp.project(v.set(q[0], q[1], q[2]).applyMatrix4(ed.frame), hp);
+              if (hp.behind) continue;
+              const dx = x - hp.x, dy = y - hp.y, d = Math.hypot(dx, dy);
+              if (d >= need - 0.01) continue;
+              if (d > 0.5) { x = hp.x + (dx / d) * need; y = hp.y + (dy / d) * need; } else y = hp.y + need;
+              moved = true;
+            }
+            if (!moved) break;
           }
         }
         it.el.style.transform = `translate(${Math.round(x + (it.dx || 0))}px, ${Math.round(y + (it.dy || 0))}px) translate(-50%, -50%)`;
