@@ -218,6 +218,8 @@ await app.closeOtherTabs();
     let n = 0, far = 0, over = 0, sides = new Set();
     const edges = () => [...document.querySelectorAll('.gz-edge')].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
     for (const radius of [110, 150, 220, 300, 400, 550, 700, 900]) for (const phi of [0.3, 0.5, 0.7, 0.9, 1.05, 1.2, 1.33, 1.45]) for (let k = 0; k < 24; k++) {
+      // thousands of drawings in one go starve the graphics process of a software renderer: let it catch up
+      if (k % 8 === 0) await wait(16);
       vp.radius = radius; vp.phi = phi; vp.theta = ((k + 0.37) / 24) * 2 * Math.PI; vp.renderNow(); vp.renderNow();
       const es = edges();
       if (es.length !== 4) continue;
@@ -225,7 +227,7 @@ await app.closeOtherTabs();
         const l = rect('.gz-label-' + key);
         if (!l.width) continue;
         n++;
-        if (es.some((e) => !apart(l, e))) { over++; if (!out.over) out.over = [radius, phi, k, key]; }
+        if (es.some((e) => !apart(l, e))) over++;
         // seen from above, the nearer side of the shape is the lower one on the screen: the number is by the
         // square of that side (its own two squares are the two it is nearest to in line with it)
         const c = mid(l), byDist = es.map((e) => ({ e, d: Math.hypot(mid(e)[0] - c[0], mid(e)[1] - c[1]) })).sort((a, b) => a.d - b.d);
