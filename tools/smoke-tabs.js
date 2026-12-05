@@ -212,6 +212,36 @@ await app.closeOtherTabs();
   // (handles sit on whole pixels, so a few pixels either way; it was 42 before)
   check('rot-z-off-corner', corner > 52 && corner < 66, corner);
   await shot('rotate-handles-clear');
+
+  // the two footprint sizes are on the sides nearest the viewer, and never lie over a square
+  {
+    let n = 0, far = 0, over = 0, sides = new Set();
+    const edges = () => [...document.querySelectorAll('.gz-edge')].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
+    for (const radius of [150, 400, 900]) for (const phi of [0.5, 0.9, 1.2, 1.45]) for (let k = 0; k < 16; k++) {
+      vp.radius = radius; vp.phi = phi; vp.theta = ((k + 0.37) / 16) * 2 * Math.PI; vp.renderNow(); vp.renderNow();
+      const es = edges();
+      if (es.length !== 4) continue;
+      for (const key of ['x', 'y']) {
+        const l = rect('.gz-label-' + key);
+        if (!l.width) continue;
+        n++;
+        if (es.some((e) => !apart(l, e))) over++;
+        // seen from above, the nearer side of the shape is the lower one on the screen: the number is by the
+        // square of that side (its own two squares are the two it is nearest to in line with it)
+        const c = mid(l), byDist = es.map((e) => ({ e, d: Math.hypot(mid(e)[0] - c[0], mid(e)[1] - c[1]) })).sort((a, b) => a.d - b.d);
+        const lowest = Math.max(...es.map((e) => mid(e)[1]));
+        if (mid(byDist[0].e)[1] < lowest - 12 && mid(byDist[0].e)[1] < mid(byDist[3].e)[1] - 1 && byDist[0].d > byDist[3].d) far++;
+      }
+      sides.add(app.gizmo.near.x + '' + app.gizmo.near.y);
+    }
+    check('size-labels-face-viewer', n > 300 && over === 0 && far === 0 && sides.size === 4, [n, over, far, [...sides]]);
+    // from each quarter the number of the X size is on the side of the shape the camera is on
+    const camSide = () => { const cam = vp.camera.getWorldPosition(new lib.THREE.Vector3()); const b = app.gizmo.box, lx = rect('.gz-label-x'), ly = rect('.gz-label-y'); return [cam.x > (b.min.x + b.max.x) / 2 ? 1 : 0, cam.y > (b.min.y + b.max.y) / 2 ? 1 : 0, !!lx.width && !!ly.width]; };
+    let agree = 0, tried = 0;
+    for (let k = 0; k < 16; k++) { vp.radius = 300; vp.phi = 1; vp.theta = ((k + 0.37) / 16) * 2 * Math.PI; vp.renderNow(); vp.renderNow(); const s = camSide(); tried++; if (s[2] && s[0] === app.gizmo.near.x && s[1] === app.gizmo.near.y) agree++; }
+    check('size-labels-follow-camera', tried === 16 && agree === 16, [agree, tried]);
+    await shot('size-labels-near');
+  }
   app.viewport.home(); await wait(900);
 }
 

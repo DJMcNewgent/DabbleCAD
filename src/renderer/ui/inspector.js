@@ -131,7 +131,7 @@ export class Inspector {
     };
     return this._section('edges', 'Edges', [
       slider('round', 'Outside edges (mm)', 'Rounds the edges that stick out', { max: 25 }),
-      pick('roundEdges', 'Which outside edges', [['all', 'All'], ['upper', 'All but the bottom'], ['top', 'Top only'], ['bottom', 'Bottom only'], ['sides', 'Sides only']], EDGE_SETS.includes(first.roundEdges) ? first.roundEdges : 'all'),
+      pick('roundEdges', 'Which outside edges', [['all', 'All'], ['upper', 'All but the bottom'], ['topbottom', 'Top and bottom'], ['top', 'Top only'], ['bottom', 'Bottom only'], ['sides', 'Sides only']], EDGE_SETS.includes(first.roundEdges) ? first.roundEdges : 'all'),
       slider('fillet', 'Inside corners (mm)', 'Fills the corners where two faces meet, which makes a part stronger'),
       pick('roundStyle', 'Style', [['round', 'Round'], ['bevel', 'Bevel']], first.roundStyle === 'bevel' ? 'bevel' : 'round'),
       slider('roundSegs', 'Segments', 'How smooth a round is: steps around each quarter circle. High values look smoother but take longer',
@@ -147,7 +147,7 @@ export class Inspector {
     return d;
   }
 
-  /** Length, width and height sliders for shapes whose radius or bevel keeps its size. */
+  /** Width (X), length (Y) and height sliders for shapes whose radius or bevel keeps its size. */
   _sizeRows(node) {
     const ed = this.editor;
     const size = ed.shapeSize(node);
@@ -177,8 +177,8 @@ export class Inspector {
       ];
     }
     return [
-      row(0, 'Length (mm)', 'Size along the shape\'s own X axis. The radius keeps its size'),
-      row(1, 'Width (mm)', 'Size along the shape\'s own Y axis. The radius keeps its size'),
+      row(0, 'Width (mm)', 'Size along the shape\'s own X axis. The radius keeps its size'),
+      row(1, 'Length (mm)', 'Size along the shape\'s own Y axis. The radius keeps its size'),
       row(2, 'Height (mm)', 'Size along the shape\'s own Z axis. The radius keeps its size'),
     ];
   }

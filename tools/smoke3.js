@@ -168,6 +168,9 @@ ed.select([d1.id]);
     check('edges-top', same(top) && near(top.floor, 20, 0.05) && near(top.roof, 16, 0.05) && top.corner && near(top.vol, 7925, 15), top);
     const bottom = shape({ round: 2, roundEdges: 'bottom' });
     check('edges-bottom', same(bottom) && near(bottom.floor, 16, 0.05) && near(bottom.roof, 20, 0.05) && near(bottom.vol, top.vol, 2), bottom);
+    // top and bottom together: both rounded, the upright edges still sharp
+    const both = shape({ round: 2, roundEdges: 'topbottom' });
+    check('edges-top-and-bottom', same(both) && near(both.floor, 16, 0.05) && near(both.roof, 16, 0.05) && near(8000 - both.vol, 2 * (8000 - top.vol), 6), both);
     const sides = shape({ round: 2, roundEdges: 'sides' });
     check('edges-sides', same(sides) && near(sides.floor, 20, 0.05) && near(sides.roof, 20, 0.05) && !sides.corner && near(sides.vol, 7925, 15), sides);
     const upper = shape({ round: 2, roundEdges: 'upper' });
@@ -182,7 +185,7 @@ ed.select([d1.id]);
     // the dropdown in the inspector drives the same setting
     ed.patchSelection({ round: 1, roundEdges: 'all' }); await wait(60);
     const which = document.querySelector('select[aria-label="Which outside edges"]');
-    check('edges-ui', !!which && !!document.querySelector('input[aria-label="Inside corners (mm)"]') && which.options.length === 5);
+    check('edges-ui', !!which && !!document.querySelector('input[aria-label="Inside corners (mm)"]') && which.options.length === 6 && [...which.options].some((o) => o.textContent === 'Top and bottom'));
     if (which) { which.value = 'sides'; which.dispatchEvent(new Event('change')); await wait(250); }
     check('edges-ui-applies', ed.node(eb.id).roundEdges === 'sides', ed.node(eb.id).roundEdges);
     ed.select([eb.id]); ed.deleteSelection();

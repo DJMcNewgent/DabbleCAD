@@ -9,6 +9,15 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 5 December 2026 (version 2.4.1)
+
+New in version 2.4.1, from tester feedback:
+
+- **Width is along X and Length along Y** in the Shape panel, the way Tinkercad names them.
+- **The size numbers face you:** the two footprint sizes sit on the sides of the shape nearest
+  the viewer, and keep off the squares in the middle of the sides.
+- **Edges → Which outside edges** has a new **Top and bottom** choice.
+
 ## Update: 4 December 2026 (version 2.4.0)
 
 New in version 2.4:
@@ -81,7 +90,7 @@ Also new since version 1.5.0:
 - **Touch screens:** one finger orbits, two fingers pan and zoom, press and hold opens the menu
   or starts a selection box. The shape list scrolls with a finger: tap a shape, then tap where
   it should go. Small windows and phones get a layout that fits.
-- **Exact sizes in the Shape panel:** Length, Width and Height for boxes, cylinders and polygons;
+- **Exact sizes in the Shape panel:** Width (X), Length (Y) and Height for boxes, cylinders and polygons;
   Diameter and Height for the tube. Radius, bevel, wall thickness and rounded edges stay the same
   size in millimetres when a shape is resized.
 - **Smoother curves:** bevel and edge Segments go up to 120, with an Auto option that picks just

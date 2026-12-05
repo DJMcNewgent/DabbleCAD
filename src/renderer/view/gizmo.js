@@ -185,8 +185,11 @@ export class Gizmo {
       this.labels[key] = it;
       return it;
     };
-    label('x', (b, c, o) => [c.x, b.min.y - o * 0.75, b.min.z], { group: 'dims' });
-    label('y', (b, c, o) => [b.max.x + o * 0.75, c.y, b.min.z], { group: 'dims' });
+    // the two footprint sizes sit on the sides of the shape that face the viewer, a little way off the
+    // square in the middle of that side (`clear`), so the number never lies over the square
+    this.near = { x: 1, y: 0 }; // which end of each axis faces the viewer: 0 = min, 1 = max
+    label('x', (b, c, o) => [c.x, this.near.y ? b.max.y + o * 0.75 : b.min.y - o * 0.75, b.min.z], { group: 'dims', clear: (b, c) => [c.x, this.near.y ? b.max.y : b.min.y, b.min.z] });
+    label('y', (b, c, o) => [this.near.x ? b.max.x + o * 0.75 : b.min.x - o * 0.75, c.y, b.min.z], { group: 'dims', clear: (b, c) => [this.near.x ? b.max.x : b.min.x, c.y, b.min.z] });
     label('z', (b, c) => [b.min.x, b.min.y, c.z], { group: 'dims', dx: -30 });
     this.elevItem = label('e', (b, c) => [c.x, c.y, zEnd(b)], { group: 'elev', dx: 44, dy: -30 });
     label('rx', (b, c) => [b.min.x, b.min.y, b.min.z], { group: 'ruler', dx: -4, dy: 22 });
@@ -278,6 +281,12 @@ export class Gizmo {
     if (b && !this.dragging) {
       const cam = vp.camera.getWorldPosition(new THREE.Vector3()).applyMatrix4(ed.frameInv);
       this.below = cam.z < Math.min(0, b.min.z);
+      // (a little past the middle before a number changes sides, so it does not flicker there)
+      const mid = b.getCenter(new THREE.Vector3()), slack = 0.02;
+      for (const a of ['x', 'y']) {
+        const d = (cam[a] - mid[a]) / Math.max(1e-6, Math.hypot(cam.x - mid.x, cam.y - mid.y));
+        if (this.near[a] ? d < -slack : d > slack) this.near[a] = this.near[a] ? 0 : 1;
+      }
     }
     if (this.liftItem) {
       this.liftItem.dy = this.below ? 34 : -34;
@@ -299,8 +308,17 @@ export class Gizmo {
         it.el.style.display = '';
         if (it.face) this._tilt(it, arr, o, p);
         if (it === this.topItem) this.topAt = { x: p.x, y: p.y };
-        const y = it.rot === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
-        it.el.style.transform = `translate(${Math.round(p.x + (it.dx || 0))}px, ${Math.round(y + (it.dy || 0))}px) translate(-50%, -50%)`;
+        let x = p.x, y = it.rot === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
+        if (it.clear) {
+          // seen at a flat angle the number would slide onto the square beside it: keep it a set distance away
+          const q = it.clear(b, c, o), hp = {};
+          vp.project(v.set(q[0], q[1], q[2]).applyMatrix4(ed.frame), hp);
+          if (!hp.behind) {
+            const need = this.coarse ? 40 : 30, dx = x - hp.x, dy = y - hp.y, d = Math.hypot(dx, dy);
+            if (d < need) { if (d > 0.5) { x = hp.x + (dx / d) * need; y = hp.y + (dy / d) * need; } else y = hp.y + need; }
+          }
+        }
+        it.el.style.transform = `translate(${Math.round(x + (it.dx || 0))}px, ${Math.round(y + (it.dy || 0))}px) translate(-50%, -50%)`;
       }
       this._layoutHeightBar(b, show.dims);
       this._layoutElevBar(b, show.elev);

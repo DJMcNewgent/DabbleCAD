@@ -209,7 +209,7 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
         const wide = tubeOf(); wide.matrix = [3, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
         const wi = Sol.inspectSolid(Geo.getGeometry(wide)), wv = wi.volume * 9;
         check('tube-true-wall', wi.closed && near(wv, K * (900 - 27.5 * 27.5) * 20, 3), wv);
-        for (const edges of ['all', 'upper', 'top', 'bottom']) {
+        for (const edges of ['all', 'upper', 'topbottom', 'top', 'bottom']) {
           Geo.stats.roundSkipped = null;
           const t0 = performance.now();
           const rg = Geo.getGeometry({ ...tb, round: 1, roundEdges: edges }), ri = Sol.inspectSolid(rg);
@@ -237,7 +237,7 @@ window.addEventListener('unhandledrejection', (e) => errors.push('rejection: ' +
         check('tube-hex-resize', near(hex2[0], 24, 1e-3) && near(hex2[1], 24 * Math.sqrt(3) / 2, 1e-2) && near(hex2[2], 6, 1e-3), hex2);
         ed.setShapeSize(0, 40);
         ed.emit('selection');
-        check('tube-oval-shows-length-width', labels().slice(0, 3).join('|') === 'Length (mm)|Width (mm)|Height (mm)', labels().slice(0, 3));
+        check('tube-oval-shows-length-width', labels().slice(0, 3).join('|') === 'Width (mm)|Length (mm)|Height (mm)', labels().slice(0, 3));
         ed.replaceNodes([tb.id], [], { select: false });
       }
     }

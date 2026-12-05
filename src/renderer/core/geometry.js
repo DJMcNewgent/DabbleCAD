@@ -178,7 +178,8 @@ function buildGroup(node) {
 
 export const ROUND_LIMIT = 6000; // triangles; beyond this the operation takes too long to be usable
 export const SLOW_ROUND_LIMIT = 1200; // the same, for the slower jobs: top-only, bottom-only and inside corners
-export const EDGE_SETS = ['all', 'upper', 'top', 'bottom', 'sides'];
+// 'topbottom': the top and the bottom edges are rounded, the upright edges stay sharp
+export const EDGE_SETS = ['all', 'upper', 'topbottom', 'top', 'bottom', 'sides'];
 const edgeSet = (v) => (EDGE_SETS.includes(v) ? v : 'all');
 export const MAX_ROUND_SEGS = 120; // past about 48 a round looks and prints the same, only slower
 const AUTO_MAX = 48; // 'Auto' never goes past this
@@ -308,14 +309,14 @@ function roundOutline(api, s, k, r, bevel, segs) {
 function roundEdges(base, radius, style, edges, segs) {
   edges = edgeSet(edges);
   const bevel = style === 'bevel';
-  const slow = edges === 'top' || edges === 'bottom';
+  const slow = edges === 'top' || edges === 'bottom' || edges === 'topbottom';
   const limit = slow ? SLOW_ROUND_LIMIT : ROUND_LIMIT;
   const tris = triCount(base);
   if (tris < 4 || tris > limit) { stats.roundSkipped = tris > limit ? 'detail' : 'empty'; return base.clone(); }
   const bb = base.boundingBox;
   const size = [bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z];
   const c = [(bb.max.x + bb.min.x) / 2, (bb.max.y + bb.min.y) / 2, (bb.max.z + bb.min.z) / 2];
-  const room = edges === 'all' ? Math.min(...size) / 2 : edges === 'sides' ? Math.min(size[0], size[1]) / 2 : Math.min(size[0] / 2, size[1] / 2, size[2]);
+  const room = edges === 'all' || edges === 'topbottom' ? Math.min(...size) / 2 : edges === 'sides' ? Math.min(size[0], size[1]) / 2 : Math.min(size[0] / 2, size[1] / 2, size[2]);
   const r = Math.min(radius, room - 0.05);
   if (!(r > 0.01)) return base.clone();
   const flat = base.index ? base.toNonIndexed() : base;
@@ -323,6 +324,10 @@ function roundEdges(base, radius, style, edges, segs) {
     const { Manifold } = api;
     if (edges === 'top') return k(roundTop(api, s, k, r, bevel, segs)).simplify(0.005);
     if (edges === 'bottom') return k(k(roundTop(api, k(s.mirror([0, 0, 1])), k, r, bevel, segs)).mirror([0, 0, 1])).simplify(0.005);
+    if (edges === 'topbottom') {
+      const upper = k(roundTop(api, s, k, r, bevel, segs));
+      return k(k(roundTop(api, k(upper.mirror([0, 0, 1])), k, r, bevel, segs)).mirror([0, 0, 1])).simplify(0.005);
+    }
     if (edges === 'sides') { const exact = roundOutline(api, s, k, r, bevel, segs); if (exact) return exact; }
     // the tool that is swept around the shrunken solid, and how much height it adds
     let tool, anchorZ = c[2], grow = 2 * r;

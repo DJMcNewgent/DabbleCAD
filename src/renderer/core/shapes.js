@@ -98,7 +98,7 @@ function tube(p, s, round = null) {
   if (round) {
     const extra = { c: clamp(round.r, 0, max), n: round.bevel ? 1 : Math.max(1, Math.round(round.segs)) };
     if (round.edges !== 'bottom' && extra.c > top.c) top = extra;
-    if ((round.edges === 'all' || round.edges === 'bottom') && extra.c > bottom.c) bottom = extra;
+    if ((round.edges === 'all' || round.edges === 'bottom' || round.edges === 'topbottom') && extra.c > bottom.c) bottom = extra;
   }
   // corners as [inset from the outer wall, z], walked outer bottom, outer top, inner top, inner bottom
   const prof = [];

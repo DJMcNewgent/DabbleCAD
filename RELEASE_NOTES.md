@@ -1,3 +1,18 @@
+Version 2.4.1 is three things a tester asked for in the 3D design.
+
+- **Width is along X, Length along Y.** The Shape panel named them the other way round. They now match Tinkercad: Width is the size along X, Length the size along Y. Only the names moved; your designs and their sizes are unchanged.
+- **The size numbers face you.** The two numbers for the footprint of a selected shape were fixed to its front and right. They are now on the two sides nearest to where you are looking from, and they keep a set distance from the square in the middle of that side, so a number no longer covers it.
+- **Edges: Top and bottom.** **Which outside edges** has a new choice, **Top and bottom**, which rounds (or bevels) both and leaves the upright edges sharp.
+
+**Good to know**
+
+- The height number is still placed beside the dashed height line; it does not move with the view.
+- Checked by automated tests on the desktop, not by hand on a touch screen.
+
+Download `DabbleCAD-2.4.1-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.4 adds an optional AI model that works out the depth of an ordinary photo, so a photo can be carved or engraved as a relief.
 
 **Depth from a photo**
