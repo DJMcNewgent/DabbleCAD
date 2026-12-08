@@ -37,8 +37,9 @@ await settle();
     if (d > 1e-6) moved++;
     if (d > sim.cell * 2 + 1e-6) far++;
   }
+  // (how many wall points there are depends on the font the machine has for the text)
   out.walls = [walls, moved];
-  check('walls-smoothed', walls > 200 && moved > walls * 0.85 && far === 0, [walls, moved, far]);
+  check('walls-smoothed', walls > 100 && moved > walls * 0.85 && far === 0, [walls, moved, far]);
   // the drawn surface uses those places
   const pos = ws.preview.view.surface.geometry.getAttribute('position').array;
   let off = 0;
