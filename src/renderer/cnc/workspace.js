@@ -857,11 +857,14 @@ export class CncWorkspace extends LaserWorkspace {
     pv.view.setStock(stock, false);
     pv.view.setPath(pv.moves);
     // a finer grid where there is a mouse: a phone or tablet draws the coarser one without stalling
-    pv.sim = new Simulator(stock, this.app.settings.smoke ? 160 : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 420 : 600);
+    pv.sim = new Simulator(stock, this._simRes(stock));
     if (resetView) pv.view.view('iso');
     pv.slider.value = 1000;
     this._animate(pv.events.length, 30);
   }
+
+  /** How many squares the 3D view has along the longer side of the material. A finer grid where there is a mouse: a phone or tablet draws the coarser one without stalling. */
+  _simRes(stock) { void stock; return this.app.settings.smoke ? 160 : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 420 : 600; }
 
   /** Carve up to an event index, a slice per frame so the window stays responsive. */
   _animate(target, frames) {

@@ -1,3 +1,18 @@
+Version 2.5.2 makes a whole part smooth in the 3D view of Visual CNC, and lets you drag its tabs and flip pins.
+
+- **No more stepped walls.** A wall that runs at a slant was drawn as a row of small steps, with stripes down it, and so were holes and the sides of the part. The 3D view of a job with a whole part now works on a much finer grid (about 0.1 mm on a small piece of material, where it was 0.3 mm or more), each wall is lit evenly, and the outline of the model is kept more finely.
+- **Tabs and flip pins can be dragged.** An orange tab dot or a pink pin could only be caught by the thin line round it, so a click on it took the part instead, or nothing. Now the whole dot is the handle: press on it and drag.
+
+**Good to know**
+
+- The finer picture takes a second or two to appear after a change, on a large job.
+- A whole part that is already in a design keeps the outline it was stored with. Bring the model in again to get the finer one.
+- Checked by automated tests and by the 3D preview, not yet on a real machine.
+
+Download `DabbleCAD-2.5.2-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.5.1 fixes what a first try of whole parts in Visual CNC showed up.
 
 - **The 3D view of a whole part is clean.** Walls and edges were drawn ragged, with dark teeth along them, and did not look like the model. The picture now follows the shape that will be cut.

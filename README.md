@@ -9,6 +9,14 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 8 December 2026 (version 2.5.2)
+
+New in version 2.5.2:
+
+- **Whole parts, smooth walls:** the 3D view of a part carved from both sides works on a much
+  finer grid, so slanting walls, holes and the sides of the part are no longer drawn as steps.
+- **Tabs and flip pins can be dragged:** press anywhere on the orange or pink dot and drag.
+
 ## Update: 8 December 2026 (version 2.5.1)
 
 New in version 2.5.1, from a first try of whole parts:

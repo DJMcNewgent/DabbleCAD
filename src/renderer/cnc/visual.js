@@ -397,6 +397,19 @@ export class VisualCncWorkspace extends CncWorkspace {
     if (!parts.length) this.face = 'A';
   }
 
+  /**
+   * A whole part is looked at closely, walls and all, and on the usual grid a slanting wall shows as
+   * steps. Its grid is as fine as about a million squares allow (a third of that on a phone or
+   * tablet): 0.1 mm on a small piece of material.
+   */
+  _simRes(stock) {
+    const base = super._simRes(stock);
+    if (!this.hasPart() || this.app.settings.smoke) return base;
+    const touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const cell = Math.max(0.08, Math.sqrt((stock.w * stock.h) / (touch ? 300000 : 1000000)));
+    return Math.max(base, Math.min(2400, Math.round(Math.max(stock.w, stock.h) / cell)));
+  }
+
   /** Is a whole part (carved from both sides) in the job? */
   hasPart() { return this.doc.shapes.some((s) => two.isPart(s) && this.cutOf(s).mode === 'part'); }
 
@@ -674,6 +687,18 @@ export class VisualCncWorkspace extends CncWorkspace {
         : tabSel ? 'A small bridge that holds the part in the material. Drag it: it goes to the point of the part\'s outline nearest to the dot.'
           : 'Drag these where you want them.'),
       h('div', { class: 'insp-note' }, 'Delete removes it, Duplicate makes another. Sizes are set on the card of the part.'));
+  }
+
+  /** A flip pin or a tab is picked anywhere on its dot (and a little round it), and before the part it lies on. */
+  hit(pt) {
+    const reach = 9 / this.view.scale;
+    let best = null, bd = Infinity;
+    for (const s of this.doc.shapes) {
+      if (!s.role || this.layerLocked(s)) continue;
+      const b = boundsOf([s]), d = Math.hypot(pt[0] - (b.x0 + b.x1) / 2, pt[1] - (b.y0 + b.y1) / 2);
+      if (d <= Math.max(reach, Math.max(b.w, b.h) / 2 + 3 / this.view.scale) && d < bd) { bd = d; best = s; }
+    }
+    return best || super.hit(pt);
   }
 
   _drawNodes(ctx, C) {

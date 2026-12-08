@@ -200,6 +200,23 @@ const t = ws.job.t;
   ws.cutPanel.querySelector('[data-key="vc-add-tab"]').click(); await wait(200);
   check('add-tab', tabsOf().length === 5 && ws.selected().length === 1 && ws.selected()[0].role === 'tab', tabsOf().length);
   check('tab-card', /^Tab/.test(ws.cutPanel.textContent), ws.cutPanel.textContent.slice(0, 60));
+  // a tab or a pin is picked by its middle, not only its thin outline, and before the part under it
+  {
+    const tb = tabsOf()[0], c = L.model.boundsOf([tb]), mid = [(c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2];
+    const pn = pinsOf()[0], pc = L.model.boundsOf([pn]);
+    check('tab-picked-by-middle', ws.hit(mid) === tb && ws.hit([mid[0] + 1.5, mid[1] - 1]) === tb, (ws.hit(mid) || {}).type);
+    check('pin-picked-by-middle', ws.hit([(pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2]) === pn);
+    check('part-still-picked', ws.hit([(B.x0 + B.x1) / 2 + 6, (B.y0 + B.y1) / 2 + 6]) === part);
+    // and it drags with the mouse
+    const cv = ws.canvas, r = cv.getBoundingClientRect(), s0 = ws.toScreen(mid), s1 = ws.toScreen([mid[0] + 12, mid[1] + 9]);
+    const ev = (type, p, buttons) => cv.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: r.left + p[0], clientY: r.top + p[1], button: 0, buttons, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+    ev('pointerdown', s0, 1); ev('pointermove', [(s0[0] + s1[0]) / 2, (s0[1] + s1[1]) / 2], 1); ev('pointermove', s1, 1); ev('pointerup', s1, 0);
+    await wait(150);
+    const c2 = L.model.boundsOf([tb]);
+    out.dragged = [r2((c2.x0 + c2.x1) / 2 - mid[0]), r2((c2.y0 + c2.y1) / 2 - mid[1])];
+    check('tab-drags', Math.hypot(out.dragged[0], out.dragged[1]) > 8 && ws.selected().length === 1 && ws.selected()[0] === tb, out.dragged);
+    tb.m = L.model.translate(c.x0, c.y0); ws.select([part.id]); ws.commit(); await wait(100);
+  }
   // a marker is not something to cut
   check('markers-not-cut', ws.doc.toolpaths.length === 5 && ws.cutOf(tabsOf()[0]).mode === 'none', ws.doc.toolpaths.map((x) => x.id));
   ws.select([part.id]); await wait(200);

@@ -11,11 +11,13 @@ const WOOD = new THREE.Color('#dcbf8f'), CUT = new THREE.Color('#9a6a3c'), DEEP 
  * wide), so it is taken from a blurred copy of the grid: that follows the run of the wall, and the
  * wall is lit evenly instead of square by square.
  */
-let softA = null, softB = null, softX = null, softY = null, softW = null;
+let softA = null, softB = null, softC = null, softX = null, softY = null, softW = null, softK = null;
+const RING = [1, 0, -1, 0, 0, 1, 0, -1, 1, 1, -1, 1, 1, -1, -1, -1];
 function softNormals(H, nx, ny, cell, N) {
   const n = nx * ny;
-  if (!softA || softA.length !== n) { softA = new Float32Array(n); softB = new Float32Array(n); softX = new Float32Array(n); softY = new Float32Array(n); softW = new Uint8Array(n); }
-  const R = 2, blur = (src, dst, step, len, lines, lineStep) => {
+  if (!softA || softA.length !== n) { softA = new Float32Array(n); softB = new Float32Array(n); softX = new Float32Array(n); softY = new Float32Array(n); softW = new Uint8Array(n); softC = new Float32Array(n); softK = new Uint8Array(n); }
+  // (wide enough to take in several steps of a wall that runs at a slant across the grid)
+  const R = 5, blur = (src, dst, step, len, lines, lineStep) => {
     for (let q = 0; q < lines; q++) {
       const base = q * lineStep;
       let sum = 0, cnt = 0;
@@ -48,6 +50,10 @@ function softNormals(H, nx, ny, cell, N) {
     } else {
       gx = (((i < nx - 1 ? B[k + 1] : B[k]) - (i > 0 ? B[k - 1] : B[k])) * inv) / sx;
       gy = (((j < ny - 1 ? B[k + nx] : B[k]) - (j > 0 ? B[k - nx] : B[k])) * inv) / sy;
+      // a wall is upright: only which way it faces is taken from the blurred copy, so every square
+      // of it is lit alike (how steep the blur makes it changes from square to square, in stripes)
+      const g = Math.sqrt(gx * gx + gy * gy);
+      if (g > 1e-6) { gx *= 6 / g; gy *= 6 / g; }
     }
     const f = 1 / Math.sqrt(gx * gx + gy * gy + 1);
     N[k * 3] = -gx * f; N[k * 3 + 1] = -gy * f; N[k * 3 + 2] = f;

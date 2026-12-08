@@ -376,7 +376,13 @@ export function defaultPins(ws, box) {
 }
 
 /** Put a model on the material as a whole part. raw: { positions, label }. Returns the new shape. */
-export async function addPart(ws, raw, { view = 'top', width = 0, res = 700 } = {}) {
+export async function addPart(ws, raw, { view = 'top', width = 0, res = 0 } = {}) {
+  // As fine as about 1.2 million points allow, so the outline and the holes of the part are smooth: a
+  // long thin part gets more points along its length than a square one.
+  if (!(res > 0)) {
+    const look = partFromTriangles(raw.positions, view, 64), long = Math.max(look.w, look.h), short = Math.max(2, Math.min(look.w, look.h));
+    res = Math.round(Math.max(700, Math.min(2000, Math.sqrt((1200000 * long) / short))));
+  }
   const part = partFromTriangles(raw.positions, view, res), j = ws.job;
   const fit = Math.min(1, (j.w * 0.8) / part.mm[0], (j.h * 0.8) / part.mm[1], j.t / part.mm[2]);
   const w = width > 0 ? width : part.mm[0] * fit, hgt = (w * part.h) / part.w;
