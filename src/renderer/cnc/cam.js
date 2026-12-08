@@ -733,7 +733,11 @@ function reliefOp(hm, tp, tool) {
     const pts = [];
     for (let c = 0; c < nCols; c++) {
       const ci = alongX ? c : rI, cj = alongX ? rI : c;
-      pts.push([hm.x0 + ci * hm.cell, hm.y0 + cj * hm.cell, drop(ci, cj)]);
+      const p = [hm.x0 + ci * hm.cell, hm.y0 + cj * hm.cell, drop(ci, cj)], q = pts[pts.length - 1];
+      // At a wall the bit goes straight down, or straight up, over the lower of the two points, where
+      // it is known to fit. Going down on a slant, its edge would nick the top of the wall on the way.
+      if (q && Math.abs(p[2] - q[2]) > 0.3) pts.push(p[2] < q[2] ? [p[0], p[1], q[2]] : [q[0], q[1], p[2]]);
+      pts.push(p);
     }
     // the hop to the next row happens at this row's far end: find the height that clears the rows it skips over
     const endC = flip ? 0 : nCols - 1;

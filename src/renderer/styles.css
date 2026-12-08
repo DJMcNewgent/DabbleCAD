@@ -809,6 +809,10 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .vc-card-text small { font-size: 11px; color: var(--muted); line-height: 1.35; }
 .vc-card-text .vc-note { font-style: italic; }
 .vc-card-tools { position: absolute; right: 2px; top: 2px; display: flex; }
+.vc-cut { max-height: calc(100% - 42px); overflow-y: auto; overscroll-behavior: contain; }
+.vc-units { position: absolute; left: 30px; bottom: 8px; z-index: 3; }
+.vc-units .btn { height: 24px; padding: 0 9px; font-size: 12px; }
+.vc-wrap .laser-coords { left: 112px; }
 .vc-choices { max-height: none; }
 .vc-choice { flex-direction: column; align-items: center; text-align: center; padding: 14px 12px; gap: 10px; }
 .vc-choice .vc-card-text { align-items: center; }

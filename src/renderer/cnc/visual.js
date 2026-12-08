@@ -134,7 +134,14 @@ export class VisualCncWorkspace extends CncWorkspace {
     this.ctx = this.canvas.getContext('2d');
     this.coords = h('div', { class: 'laser-coords' });
     this.cutPanel = h('div', { class: 'vc-cut', role: 'group', 'aria-label': 'How the selected shape is cut' });
-    this.wrap = h('div', { class: 'laser-canvas-wrap' }, this.canvas, this.coords, this.cutPanel);
+    // millimetres or inches, always at hand
+    this.unitSeg = h('div', { class: 'segmented vc-units', role: 'group', 'aria-label': 'Units' });
+    for (const [id, label, tip] of [['mm', 'mm', 'Show every size in millimetres'], ['in', 'in', 'Show every size in inches']]) {
+      const b = button({ label, title: tip, onClick: () => { if (this.job.units === id) return; this.job.units = id; this.commit(); } });
+      b.dataset.units = id;
+      this.unitSeg.append(b);
+    }
+    this.wrap = h('div', { class: 'laser-canvas-wrap vc-wrap' }, this.canvas, this.coords, this.unitSeg, this.cutPanel);
     this.previewEl = h('div', { class: 'vc-preview' });
     // not shown in this tab, but the shared editor and the CNC code expect them to exist
     this.jobPanel = h('div'); this.tpPanel = h('div'); this.outPanel = h('div');
@@ -493,12 +500,18 @@ export class VisualCncWorkspace extends CncWorkspace {
       this.faceSeg.style.display = part ? '' : 'none';
       for (const b of this.faceSeg.children) b.classList.toggle('active', b.dataset.face === (this.face || 'A'));
     }
-    if (!this.hasPart()) { this._under = null; pv.view.setUnder(null); return; }
-    const other = (this.face || 'A') === 'A' ? 'B' : 'A', stock = this.stock(), flip = two.flipOf(this);
+    // a carved form is lit from its own shape: the wall smoothing that suits outlines makes it ragged
+    pv.sim.soft = this.hasPart();
+    if (pv.sim.soft) pv.view.setSurface(pv.sim);
+    // side A is the material with only side A carved: nothing can be cut underneath it yet. Side B is
+    // the piece turned over, with side A already done below: the finished part.
+    if (!this.hasPart() || (this.face || 'A') === 'A') { this._under = null; pv.view.setUnder(null); return; }
+    const other = 'A', stock = this.stock(), flip = two.flipOf(this);
     const key = JSON.stringify([other, flip, stock, pv.sim.nx, pv.sim.ny]) + this.doc.toolpaths.filter((tp) => faceOf(tp) === other).map((tp) => (this.computed.get(tp.id) || {}).key).join('#');
     if (this._under && this._under.key === key && this._under.ready) { pv.view.setUnder(this._under.sim, flip); pv.view.setSurface(pv.sim); return; }
     const prog = this.program(other), events = expandMoves(prog, this.outOpts());
     const sim = new Simulator(stock, Math.max(stock.w, stock.h) / pv.sim.cell);
+    sim.soft = true;
     const u = this._under = { key, sim, ready: false };
     pv.view.setUnder(null);
     const per = Math.max(4000, Math.ceil(events.length / 16));
@@ -605,6 +618,7 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** The card of a whole part: its size in the material, the turn, the tabs and the flip pins. */
   _partCard(p, s) {
     const j = this.job, u = this.u, cut = this.cutOf(s), info = two.partInfo(this, s);
+    const show1 = (mm) => u.show(Math.round(mm * 10) / 10);
     const modes = h('div', { class: 'vc-modes', role: 'radiogroup', 'aria-label': 'Kind of cut' });
     for (const [id, label, tip] of PART_MODES) {
       const b = h('button', { class: 'vc-mode' + (cut.mode === id ? ' on' : ''), type: 'button', title: tip, role: 'radio', 'aria-checked': cut.mode === id ? 'true' : 'false' }, icon(MODE_ICON[id], 18), h('span', {}, label));
@@ -631,8 +645,9 @@ export class VisualCncWorkspace extends CncWorkspace {
     const addPin = button({ label: 'Add a flip pin', icon: 'plus', cls: 'btn-outline', title: 'Puts a pink circle on the material. Drag it clear of the part.', onClick: () => addMarker('pin') });
     addPin.dataset.key = 'vc-add-pin';
     p.append(
-      h('div', { class: 'insp-note' }, `${u.show(info.w)} × ${u.show(info.h)} ${u.name}, ${u.show(info.Hm)} ${u.name} thick, in ${u.show(j.t)} ${u.name} material. `
-        + (info.fits ? (info.zoff > 0.05 ? `${u.show(info.zoff)} ${u.name} is cut away above and below it.` : 'It uses the whole thickness.') : 'It is too thick for this material: make it smaller.')),
+      h('div', { class: 'insp-note' }, `${show1(info.w)} × ${show1(info.h)} ${u.name}, ${show1(info.Hm)} ${u.name} thick, in ${u.show(j.t)} ${u.name} material. `
+        + (info.fits ? (info.zoff > 0.05 ? `${show1(info.zoff)} ${u.name} is cut away above and below it.` : 'It uses the whole thickness.') : 'It is too thick for this material: make it smaller.')
+        + (info.fits && info.zoff > Math.max(3, info.Hm * 0.25) ? ` Material nearer ${show1(Math.ceil(info.Hm + 1))} ${u.name} thick would be much quicker to carve, and the part would not sit at the bottom of a deep pit.` : '')),
       selectRow('Surface', cut.finish, FINISH_CHOICES, (v) => this.setCut({ finish: v }), { key: 'vc-finish', title: 'How close together the finishing passes are: closer is smoother and takes longer' }),
       h('div', { class: 'insp-note' }, (fineBit ? `Each side is roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : `Each side is roughed out and finished with the ${toolLabel(bit, j.units)}.`) + (((fineBit || bit).type === 'ball') ? '' : ' A ball-nose bit gives a smoother surface.')),
       selectRow('Turn the material over', two.flipOf(this), two.FLIPS, (v) => { j.flip = v; this.commit(); }, { key: 'vc-flip', title: 'How you turn the piece over between side A and side B. The pink line in the drawing is the line it turns about.' }),
@@ -675,6 +690,7 @@ export class VisualCncWorkspace extends CncWorkspace {
   }
 
   _renderStatus() {
+    if (this.unitSeg) for (const b of this.unitSeg.children) b.classList.toggle('active', b.dataset.units === (this.job.units === 'in' ? 'in' : 'mm'));
     const n = this.doc.shapes.filter((x) => !x.role).length, j = this.job, u = this.u, s = this.summary();
     this.statusBar.textContent = (this.hasPart() ? `Side ${this.face || 'A'} · ` : '') + `${n} shape${n === 1 ? '' : 's'} · ${s.cuts} cut${s.cuts === 1 ? '' : 's'} · ${toolLabel(this.bit(), j.units)} in ${(MATERIALS[j.material] || MATERIALS.softwood).name} · material ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`;
   }

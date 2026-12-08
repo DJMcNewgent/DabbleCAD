@@ -9,7 +9,6 @@ import { h, modal, button, toast, clear } from '../ui/dom.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
 import { makeImage, makeEllipse, boundsOf, apply, invert, translate } from '../laser/model.js';
-import { encodeGrayPNG } from '../laser/depthmap.js';
 import { numRow, selectRow } from './ui.js';
 
 // which way is up: u and v lie across the material, d points up out of side A
@@ -94,9 +93,18 @@ export function unpackPart(rec) {
 
 /** A grey picture of one side of the part, for the drawing and the dialog: bright is near, black is empty. */
 export function partPicture(part, side = 'top') {
-  const n = part.w * part.h, v = new Float32Array(n), src = side === 'top' ? part.top : part.bot;
-  for (let i = 0; i < n; i++) v[i] = part.mask[i] ? 0.22 + 0.78 * (side === 'top' ? src[i] : 1 - src[i]) : 0;
-  return 'data:image/png;base64,' + toB64(encodeGrayPNG(v, part.w, part.h, 8, false));
+  // only the part itself is in the picture: around it the material shows through
+  const n = part.w * part.h, src = side === 'top' ? part.top : part.bot;
+  const cv = document.createElement('canvas');
+  cv.width = part.w; cv.height = part.h;
+  const ctx = cv.getContext('2d'), im = ctx.createImageData(part.w, part.h), d = im.data;
+  for (let i = 0; i < n; i++) {
+    if (!part.mask[i]) continue;
+    const g = Math.round(255 * (0.3 + 0.7 * (side === 'top' ? src[i] : 1 - src[i])));
+    d[i * 4] = g; d[i * 4 + 1] = g; d[i * 4 + 2] = g; d[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  return cv.toDataURL('image/png');
 }
 
 /**
@@ -289,7 +297,11 @@ export function partHeightmap(ws, s, face, res = {}) {
   const b = boundsOf([s]);
   const so = res.stepover || 0.5, margin = moatW + 1;
   const size = Math.max(b.w, b.h) + 2 * margin;
-  const cell = Math.max(0.08, size / 1600, Math.min(Math.max(size / 700, so / 2), so));
+  // roughing and finishing work from the same fine grid, whatever their passes are apart: a coarse one
+  // gives the outline steps, which the wide roughing bit would cut into the part and the frame.
+  // The passes are a whole number of squares apart.
+  const target = Math.max(0.08, size / 1600, Math.min(0.2, size / 900));
+  const cell = so > target ? so / Math.round(so / target) : target;
   // the corners in the drawing, as job coordinates on this face
   const onFace = (p) => (face === 'B' ? mirrorJob(ws, p) : p);
   const p1 = onFace(ws.toJob([b.x0 - margin, b.y1 + margin])), p2 = onFace(ws.toJob([b.x1 + margin, b.y0 - margin]));

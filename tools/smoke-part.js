@@ -14,7 +14,7 @@ const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
 const settle = async () => {
   await wait(250);
   { const pv = ws.preview; if (pv && pv.sim && pv.events && !pv.playing) pv.sim.run(pv.events, pv.sections); }
-  for (let i = 0; i < 2400; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length && (!ws.hasPart() || (ws._under && ws._under.ready))) break; await wait(50); }
+  for (let i = 0; i < 2400; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length && (!ws.hasPart() || ws.face !== 'B' || (ws._under && ws._under.ready))) break; await wait(50); }
   await wait(60);
 };
 const closeDialogs = () => document.querySelectorAll('.modal-head .btn').forEach((b) => b.click());
@@ -109,8 +109,14 @@ const stock = ws.stock();
 const simAt = (sim, q) => sim.H[Math.round((q[1] - stock.y0) / sim.cell) * sim.nx + Math.round((q[0] - stock.x0) / sim.cell)];
 const t = ws.job.t;
 {
-  const simA = ws.preview.sim, simB = ws._under && ws._under.sim;
-  check('other-side-ready', !!simB && ws._under.ready && !!ws.preview.view.underMesh && ws.preview.view.underMesh.visible !== false);
+  // side A shows the material with only side A carved: nothing can be cut underneath it yet
+  const simA = ws.preview.sim;
+  check('side-a-alone', !ws.preview.view.underMesh && !ws._under && simA.soft === true);
+  await shot('part-side-a');
+  // side B, the piece turned over, has side A done underneath: the finished part
+  ws.setFace('B'); await settle();
+  const simB = ws.preview.sim;
+  check('other-side-ready', simB !== simA && !!ws._under && ws._under.ready && !!ws.preview.view.underMesh && !!ws.preview.view.edgeMesh);
   // what is left at a point of the drawing: the material, less what each side took
   const left = (p) => { const q = ws.toJob(p); return t + simAt(simA, q) + simAt(simB, T.mirrorJob(ws, q)); };
   const cx = (B.x0 + B.x1) / 2, cy = (B.y0 + B.y1) / 2, k = info.k;
@@ -159,7 +165,7 @@ const t = ws.job.t;
   // the flip pin holes go right through, at the pin and nowhere on the other side's job
   const hole = T.pinHoles(ws)[0];
   check('pin-hole-through', simAt(simA, ws.toJob(hole.at)) <= -t + 0.01, simAt(simA, ws.toJob(hole.at)));
-  await shot('part-side-a');
+  ws.setFace('A'); await settle();
 }
 
 // ---------------------------------------------------------------- 5. side B
@@ -281,12 +287,24 @@ const t = ws.job.t;
   const v = ws.preview.view, st = ws.stock(), cx = st.x0 + st.w / 2, cy = st.y0 + st.h / 2;
   const look = async (x, y, z, name) => { v.controls.target.set(cx, cy, -9); v.camera.position.set(cx + x, cy + y, z); v.controls.update(); v.render(); await shot(name); };
   await look(-50, -90, 80, 'part-3d-above');
+  ws.setFace('B'); await settle();
+  await look(-50, -90, 80, 'part-3d-b-above');
   await look(-50, -90, -95, 'part-3d-below');
   await look(0, -150, -9, 'part-3d-edge');
   // the underside drawn is the other side's job, turned over: under the knob it is the plain egg
   const um = v.underMesh, zs = um.geometry.getAttribute('position').array;
   let lo = 0; for (let i = 2; i < zs.length; i += 3) lo = Math.min(lo, zs[i]);
   check('under-surface-placed', near(lo, -18, 0.01) && um.geometry.getAttribute('position').count === ws.preview.sim.H.length, lo);
+  // millimetres or inches, on the drawing
+  const ub = [...ws.unitSeg.children];
+  check('units-switch', ub.length === 2 && ub[0].classList.contains('active'));
+  ub[1].click(); await wait(200);
+  check('units-inches', ws.job.units === 'in' && ub[1].classList.contains('active') && / in$/.test(ws.statusBar.textContent) && /in thick/.test((ws.select([s.id]), ws.cutPanel.textContent)), ws.statusBar.textContent);
+  ub[0].click(); await wait(200);
+  check('units-mm-again', ws.job.units === 'mm' && ub[0].classList.contains('active'));
+  // the card of a part is long: it scrolls inside the drawing, it does not run off the window
+  const cr = ws.cutPanel.getBoundingClientRect(), wr = ws.wrap.getBoundingClientRect();
+  check('card-fits', cr.bottom <= wr.bottom + 0.5 && ws.cutPanel.scrollHeight > ws.cutPanel.clientHeight, [cr.bottom, wr.bottom, ws.cutPanel.scrollHeight, ws.cutPanel.clientHeight]);
   void s;
 }
 

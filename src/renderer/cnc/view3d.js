@@ -5,6 +5,55 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
 const WOOD = new THREE.Color('#dcbf8f'), CUT = new THREE.Color('#9a6a3c'), DEEP = new THREE.Color('#5d3d22');
 
+/**
+ * Which way the surface faces at every point of a height grid, for lighting a carved form smoothly.
+ * On a gentle slope it is the slope there. Beside a wall the grid cannot say (the wall is one square
+ * wide), so it is taken from a blurred copy of the grid: that follows the run of the wall, and the
+ * wall is lit evenly instead of square by square.
+ */
+let softA = null, softB = null, softX = null, softY = null, softW = null;
+function softNormals(H, nx, ny, cell, N) {
+  const n = nx * ny;
+  if (!softA || softA.length !== n) { softA = new Float32Array(n); softB = new Float32Array(n); softX = new Float32Array(n); softY = new Float32Array(n); softW = new Uint8Array(n); }
+  const R = 2, blur = (src, dst, step, len, lines, lineStep) => {
+    for (let q = 0; q < lines; q++) {
+      const base = q * lineStep;
+      let sum = 0, cnt = 0;
+      for (let i = 0; i <= R && i < len; i++) { sum += src[base + i * step]; cnt++; }
+      for (let i = 0; i < len; i++) {
+        dst[base + i * step] = sum / cnt;
+        const add = i + R + 1, drop = i - R;
+        if (add < len) { sum += src[base + add * step]; cnt++; }
+        if (drop >= 0) { sum -= src[base + drop * step]; cnt--; }
+      }
+    }
+  };
+  blur(H, softA, 1, nx, ny, nx); blur(softA, softB, nx, ny, nx, 1);
+  blur(softB, softA, 1, nx, ny, nx); blur(softA, softB, nx, ny, nx, 1);
+  const lim = cell * 2.5, inv = 1 / cell, dead = 0.012, B = softB, W = softW;
+  // the points that stand at the top or the foot of a wall
+  for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+    const z = H[k];
+    W[k] = (i > 0 && Math.abs(H[k - 1] - z) >= lim) || (i < nx - 1 && Math.abs(H[k + 1] - z) >= lim) || (j > 0 && Math.abs(H[k - nx] - z) >= lim) || (j < ny - 1 && Math.abs(H[k + nx] - z) >= lim) ? 1 : 0;
+  }
+  for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+    // (a point beside a wall is often nicked a little by the round side of the bit: the slope of the
+    // surface next to it is taken without it, or every nick shows as a dark tooth)
+    const z = H[k], l = i > 0 && !W[k - 1] ? H[k - 1] : z, r = i < nx - 1 && !W[k + 1] ? H[k + 1] : z, d = j > 0 && !W[k - nx] ? H[k - nx] : z, u = j < ny - 1 && !W[k + nx] ? H[k + nx] : z;
+    const sx = i > 0 && i < nx - 1 ? 2 : 1, sy = j > 0 && j < ny - 1 ? 2 : 1;
+    let gx, gy;
+    softX[k] = 0; softY[k] = 0;
+    if (!W[k]) {
+      gx = Math.abs(r - l) < dead ? 0 : ((r - l) * inv) / sx; gy = Math.abs(u - d) < dead ? 0 : ((u - d) * inv) / sy;
+    } else {
+      gx = (((i < nx - 1 ? B[k + 1] : B[k]) - (i > 0 ? B[k - 1] : B[k])) * inv) / sx;
+      gy = (((j < ny - 1 ? B[k + nx] : B[k]) - (j > 0 ? B[k - nx] : B[k])) * inv) / sy;
+    }
+    const f = 1 / Math.sqrt(gx * gx + gy * gy + 1);
+    N[k * 3] = -gx * f; N[k * 3 + 1] = -gy * f; N[k * 3 + 2] = f;
+  }
+}
+
 export class PathView3D {
   constructor(container, { antialias = true } = {}) {
     this.container = container;
@@ -166,12 +215,21 @@ export class PathView3D {
     const pos = this.surface.geometry.getAttribute('position'), o = { x: 0, y: 0 };
     const cu = this.surface.material.userData.carve;
     cu.uTop.value.copy(this.colors.top); cu.uCut.value.copy(this.colors.cut); cu.uDeep.value.copy(this.colors.deep); cu.uThick.value = Math.max(0.01, stock.t);
+    // a finishing pass that skims the top by a hundredth of a millimetre has not cut it
+    cu.uSkin.value = sim.soft ? 0.03 : 0.004;
     const x1 = stock.x0 + stock.w, y1 = stock.y0 + stock.h;
     // points beside a wall are drawn on the edge the bit really cut, so walls are smooth, not stepped
     if (!this._px || this._px.length !== H.length) { this._px = new Float64Array(H.length); this._py = new Float64Array(H.length); }
     const px = this._px, py = this._py;
-    const kind = sim.layout(px, py);
-    {
+    const kind = sim.soft ? null : sim.layout(px, py);
+    if (sim.soft) {
+      // a carved form (a whole part): every point stays on the grid and is lit from the lie of the surface around it
+      const sn = this.surface.geometry.getAttribute('aSmoothN'), sm = this.surface.geometry.getAttribute('aSmooth');
+      softNormals(H, nx, ny, cell, sn.array);
+      for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) { px[k] = stock.x0 + i * cell + softX[k]; py[k] = stock.y0 + j * cell + softY[k]; }
+      sm.array.fill(1);
+      sn.needsUpdate = true; sm.needsUpdate = true;
+    } else {
       // the slope at every point that is not beside a wall
       const sn = this.surface.geometry.getAttribute('aSmoothN'), sm = this.surface.geometry.getAttribute('aSmooth'), N = sn.array, S = sm.array;
       const lim = cell * 2.5, inv = 1 / cell;
@@ -212,7 +270,7 @@ export class PathView3D {
     // cut in another that darkens with depth. (Coloured corner by corner, an upright wall came out as a
     // row of light and dark teeth.)
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
-    const u = { uTop: { value: new THREE.Color() }, uCut: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uThick: { value: 1 }, uFlip: { value: under ? 1 : 0 }, uBase: { value: 0 } };
+    const u = { uTop: { value: new THREE.Color() }, uCut: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uThick: { value: 1 }, uFlip: { value: under ? 1 : 0 }, uBase: { value: 0 }, uSkin: { value: under ? 0.03 : 0.004 } };
     mat.userData.carve = u;
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, u);
@@ -220,9 +278,9 @@ export class PathView3D {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarveZ = uFlip > 0.5 ? uBase - position.z : position.z;\nvOwnZ = position.z;\nvOther = aOther;\nvSmoothN = normalMatrix * aSmoothN;\nvSmooth = aSmooth;');
       // A gently sloping surface (a relief) is lit smoothly, from the slope at each point; a triangle that
       // touches a wall keeps its own flat face, so walls stay crisp.
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nvarying float vOther;\nvarying float vOwnZ;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;\nuniform float uFlip;')
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nvarying float vOther;\nvarying float vOwnZ;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;\nuniform float uFlip;\nuniform float uSkin;')
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vSmooth > 0.999) { vec3 sn = normalize(vSmoothN); normal = dot(sn, normal) < 0.0 ? -sn : sn; }')
-        .replace('#include <color_fragment>', 'if (uFlip > 0.5 ? vOther <= vOwnZ + 0.002 : vOther >= vOwnZ - 0.002) discard;\ndiffuseColor.rgb = vCarveZ > -0.004 ? uTop : mix(uCut, uDeep, clamp(-vCarveZ / uThick, 0.0, 1.0));');
+        .replace('#include <color_fragment>', 'if (uFlip > 0.5 ? vOther <= vOwnZ + 0.002 : vOther >= vOwnZ - 0.002) discard;\ndiffuseColor.rgb = vCarveZ > -uSkin ? uTop : mix(uCut, uDeep, clamp(-vCarveZ / uThick, 0.0, 1.0));');
     };
     const mesh = new THREE.Mesh(g, mat);
     mesh.userData = { nx, ny };
@@ -248,12 +306,17 @@ export class PathView3D {
       pos[k * 3] = fx ? 2 * stock.x0 + stock.w - x : x;
       pos[k * 3 + 1] = fx ? y : 2 * stock.y0 + stock.h - y;
       pos[k * 3 + 2] = -t - H[k];
-      const z = H[k], l = i > 0 ? H[k - 1] : z, r = i < nx - 1 ? H[k + 1] : z, d = j > 0 ? H[k - nx] : z, u2 = j < ny - 1 ? H[k + nx] : z;
-      S[k] = Math.abs(l - z) < lim && Math.abs(r - z) < lim && Math.abs(d - z) < lim && Math.abs(u2 - z) < lim ? 1 : 0;
-      const gx = ((r - l) * inv) / (i > 0 && i < nx - 1 ? 2 : 1), gy = ((u2 - d) * inv) / (j > 0 && j < ny - 1 ? 2 : 1), f = 1 / Math.sqrt(gx * gx + gy * gy + 1);
-      // the same slope, turned over with the material
-      N[k * 3] = (fx ? gx : -gx) * f; N[k * 3 + 1] = (fx ? -gy : gy) * f; N[k * 3 + 2] = -f;
+      void lim; void inv;
     }
+    // the same slopes as the top face has, turned over with the material
+    softNormals(H, nx, ny, cell, N);
+    for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+      const x = stock.x0 + Math.min(stock.w, i * cell) + softX[k], y = stock.y0 + Math.min(stock.h, j * cell) + softY[k];
+      pos[k * 3] = fx ? 2 * stock.x0 + stock.w - x : x;
+      pos[k * 3 + 1] = fx ? y : 2 * stock.y0 + stock.h - y;
+    }
+    for (let k = 0; k < H.length; k++) { N[k * 3] = fx ? -N[k * 3] : N[k * 3]; N[k * 3 + 1] = fx ? N[k * 3 + 1] : -N[k * 3 + 1]; N[k * 3 + 2] = -N[k * 3 + 2]; }
+    S.fill(1);
     const cu = mesh.material.userData.carve;
     cu.uTop.value.copy(this.colors.top); cu.uCut.value.copy(this.colors.cut); cu.uDeep.value.copy(this.colors.deep); cu.uThick.value = Math.max(0.01, t); cu.uBase.value = -t;
     g.computeBoundingSphere();

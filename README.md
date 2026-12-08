@@ -9,6 +9,16 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 8 December 2026 (version 2.5.1)
+
+New in version 2.5.1, from a first try of whole parts:
+
+- **Whole parts look like the model:** the 3D view of a part carved from both sides is clean,
+  and the roughing pass follows the outline exactly. Side A shows only side A; Side B shows
+  the finished part.
+- **Visual CNC, mm or in:** a switch at the bottom left of the drawing. The card of a whole
+  part scrolls, and says when the material is much thicker than the part.
+
 ## Update: 8 December 2026 (version 2.5.0)
 
 New in version 2.5.0:

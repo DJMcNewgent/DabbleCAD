@@ -1,3 +1,22 @@
+Version 2.5.1 fixes what a first try of whole parts in Visual CNC showed up.
+
+- **The 3D view of a whole part is clean.** Walls and edges were drawn ragged, with dark teeth along them, and did not look like the model. The picture now follows the shape that will be cut.
+- **Roughing follows the outline exactly.** The roughing pass of a whole part worked from a much coarser grid than the finishing pass, so its edge was stepped and could cut a little into the outline of the part. Both passes now work from the same fine grid.
+- **Straight down at a wall.** In a relief or a whole part, the bit now goes straight down (and comes straight up) beside a wall, where it is known to fit, and no longer on a slant.
+- **Side A shows side A.** With Side A chosen, the 3D view shows the material with only side A carved: nothing can be cut underneath it yet. Side B shows the piece turned over, with side A done below it: the finished part.
+- **The card no longer runs off the window.** The card of a whole part is long. It now scrolls inside the drawing, so the warnings at its foot can be read.
+- **mm or in, always at hand.** A small **mm / in** switch sits at the bottom left of the Visual CNC drawing.
+- **Material much thicker than the part.** The card says so, and what thickness would suit: thick material means hours of extra cutting and a part at the bottom of a deep pit.
+- The picture of a whole part in the drawing no longer has a black box round it, and its sizes are shown rounded.
+
+**Good to know**
+
+- Checked by automated tests and by the 3D preview, not yet on a real machine. Try it in scrap or foam first.
+
+Download `DabbleCAD-2.5.1-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.5.0 carves a 3D model as a whole part, from both sides, in Visual CNC.
 
 Until now a 3D model was always carved as a relief: only what is seen from above, with a flat back. That suits a coin or a plaque. It does not suit a part that is to be cut out of the material, which has an underside too.
