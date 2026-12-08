@@ -107,6 +107,10 @@ await settle();
   const A = [0, 0, 0], B = [40, 0, 0], Cc = [40, 40, 0], D = [0, 40, 0], T = [20, 20, 15];
   const stl = 'solid p\n' + tri(A, B, T) + tri(B, Cc, T) + tri(Cc, D, T) + tri(D, A, T) + tri(A, Cc, B) + tri(A, D, Cc) + 'endsolid p\n';
   ws.importData([{ name: 'pyramid.stl', data: new TextEncoder().encode(stl).buffer }]);
+  await wait(500);
+  // a model can be a relief or a whole part: it asks, and this one is a relief
+  check('model-asks', document.querySelectorAll('.modal .vc-choice').length === 2);
+  document.querySelector('.vc-choice[data-key="model-relief"]').click();
   await wait(900);
   const studio = ws.modelStudio;
   const title = [...document.querySelectorAll('.modal .modal-title')].map((t) => t.textContent);

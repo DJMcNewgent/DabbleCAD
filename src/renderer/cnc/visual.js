@@ -5,11 +5,13 @@ import { h, clear, button, icon, toast, modal, popupMenu, confirmDialog } from '
 import { platform } from '../platform.js';
 import { calcInput } from '../core/expr.js';
 import { LaserWorkspace } from '../laser/workspace.js';
-import { deep, flatten, translate, apply, mul, walkShapes } from '../laser/model.js';
+import { deep, flatten, translate, apply, mul, walkShapes, boundsOf } from '../laser/model.js';
 import * as tools from '../laser/tools.js';
 import { CncWorkspace } from './workspace.js';
 import { PathView3D } from './view3d.js';
 import { restGroups } from './cam.js';
+import { Simulator } from './sim.js';
+import * as two from './twoside.js';
 import { MATERIALS, MATERIAL_GROUPS, TOOL_TYPES, recommend } from './tooldb.js';
 import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure } from './gcode.js';
 import { numRow, selectRow, checkRow } from './ui.js';
@@ -50,7 +52,13 @@ export function reliefStepover(tool, finish = 'normal') {
   else s = tool.dia * q.flat;
   return +Math.max(q.min, Math.min(tool.dia * 0.5, s)).toFixed(3);
 }
-const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close', relief: 'cncTexture' };
+// a whole part (both sides of a 3D model) is carved, or left alone
+export const PART_MODES = [
+  ['part', 'Carve the whole part', 'Carve the top on side A, turn the material over, and carve the underside on side B'],
+  ['none', 'Do not cut', 'Leave this part out of the job'],
+];
+const MODE_ICON = { fill: 'cncPocket', outside: 'cncProfile', inside: 'lrect', on: 'lline', none: 'close', relief: 'cncTexture', part: 'cube' };
+const faceOf = (tp) => tp.face || 'A';
 const ORDER = { fill: 0, on: 1, inside: 2, outside: 3 }; // parts are cut free last
 const FEED_KEYS = ['feed', 'plunge', 'rpm', 'passDepth', 'stepover'];
 
@@ -77,7 +85,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     this.toolbar = h('div', { class: 'toolbar laser-toolbar vc-toolbar', role: 'toolbar', 'aria-label': 'Visual CNC tools' },
       this.matBtn, this.bitBtn, this.cutBtn, h('span', { class: 'sep' }),
       tb('import', 'Import SVG, DXF, pictures or an STL model (Ctrl+I)', () => this.importDialog(), 'Import'),
-      tb('cncTexture', 'Carve a 3D model: open an STL file (or a picture) and turn it into a relief', () => this.openModelStudio(), '3D model'),
+      tb('cncTexture', 'Carve a 3D model: as a relief from one side, or as a whole part from both sides', () => two.modelChoiceDialog(this), '3D model'),
       tb('cube', 'Bring the outline of the 3D design into the drawing', () => tools.from3D(this), 'From 3D'),
       menuBtn('Shapes', 'star', () => dialogs.SHAPES.map(([id, label]) => ({ label, onClick: () => dialogs.insertShape(this, id) }))),
       h('span', { class: 'sep' }),
@@ -182,7 +190,15 @@ export class VisualCncWorkspace extends CncWorkspace {
     const paths = h('input', { type: 'checkbox' });
     paths.addEventListener('change', () => view.setPathVisible(paths.checked));
     slider.addEventListener('input', () => this._scrub(+slider.value / 1000));
-    bar.append(button({ icon: 'play', title: 'Watch the job being cut from the start', onClick: () => this._play() }), slider,
+    // a whole part is carved from both sides: each side is a job of its own
+    this.faceSeg = h('div', { class: 'segmented vc-faces', role: 'tablist', 'aria-label': 'Side of the material' });
+    for (const [id, label, tip] of [['A', 'Side A', 'The first side: the flip pin holes, the top of the part, and every other cut'], ['B', 'Side B', 'The material turned over: the underside of the part']]) {
+      const b = button({ label, title: tip, onClick: () => this.setFace(id) });
+      b.dataset.face = id;
+      this.faceSeg.append(b);
+    }
+    this.faceSeg.style.display = 'none';
+    bar.append(this.faceSeg, button({ icon: 'play', title: 'Watch the job being cut from the start', onClick: () => this._play() }), slider,
       h('label', { class: 'check', title: 'Show the route the bit takes' }, paths, 'Path'),
       button({ label: 'Top', cls: 'btn-ghost', onClick: () => view.view('top') }), button({ label: '3D', cls: 'btn-ghost', onClick: () => view.view('iso') }));
     this.previewEl.append(info);
@@ -204,6 +220,12 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** How a top-level shape is cut: { mode, depth (mm, never more than the material), tabs }. */
   cutOf(s) {
     const t = this.job.t;
+    // a flip pin or a tab is a marker, not something to cut round
+    if (s.role) return { mode: 'none', depth: 0, tabs: false, bit: 'auto', role: s.role };
+    if (two.isPart(s)) {
+      const c = s.cut || {};
+      return { mode: c.mode === 'none' ? 'none' : 'part', depth: t, tabs: false, invert: false, bit: 'auto', finish: FINISHES[c.finish] ? c.finish : 'normal' };
+    }
     if (s.type === 'image') {
       const c = s.cut || {};
       return { mode: c.mode === 'relief' ? 'relief' : 'none', depth: Math.min(t, Math.max(0, isFinite(c.depth) ? c.depth : this.defaultDepth())), tabs: false, invert: !!c.invert, bit: 'auto', finish: FINISHES[c.finish] ? c.finish : 'normal' };
@@ -224,7 +246,8 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** The bits this job uses, in the order they go in the machine. */
   jobBits() {
     const seen = new Map();
-    for (const tp of this.doc.toolpaths) { const c = this.computed.get(tp.id); if (c) for (const sec of c.sections) if (sec.paths.length && !seen.has(toolKey(sec.tool))) seen.set(toolKey(sec.tool), sec.tool); }
+    const face = this.face || 'A';
+    for (const tp of this.doc.toolpaths) { if (faceOf(tp) !== face) continue; const c = this.computed.get(tp.id); if (c) for (const sec of c.sections) if (sec.paths.length && !seen.has(toolKey(sec.tool))) seen.set(toolKey(sec.tool), sec.tool); }
     return [...seen.values()];
   }
 
@@ -236,7 +259,8 @@ export class VisualCncWorkspace extends CncWorkspace {
     for (const s of this.selected()) {
       const pic = s.type === 'image', p = { ...patch };
       // a picture is carved as a relief or not at all; a drawn shape is never a relief
-      if ('mode' in p && (pic ? !PICTURE_MODES.some((m) => m[0] === p.mode) : p.mode === 'relief')) delete p.mode;
+      if (s.role) continue;
+      if ('mode' in p && (pic ? !(two.isPart(s) ? PART_MODES : PICTURE_MODES).some((m) => m[0] === p.mode) : p.mode === 'relief' || p.mode === 'part')) delete p.mode;
       if (pic) { delete p.tabs; delete p.bit; if ('finish' in p && !FINISHES[p.finish]) delete p.finish; } else { delete p.invert; delete p.finish; }
       if (!Object.keys(p).length) continue;
       const now = this.cutOf(s);
@@ -272,10 +296,11 @@ export class VisualCncWorkspace extends CncWorkspace {
       if (!groups.has(key)) groups.set(key, { which, mode: c.mode, depth: c.depth, through, tabs, ids: [], ...extra });
       groups.get(key).ids.push(s.id);
     };
-    const reliefs = [];
+    const reliefs = [], parts = [];
     for (const s of this.doc.shapes) {
       const c = this.cutOf(s);
       if (c.mode === 'none' || !(c.depth > 0.001)) continue;
+      if (c.mode === 'part') { parts.push([s, c]); continue; }
       if (c.mode === 'relief') { reliefs.push([s, c]); continue; }
       if (!detail || c.bit === 'main') want('main', c, s);
       else if (c.bit === 'detail') want('detail', c, s);
@@ -324,12 +349,101 @@ export class VisualCncWorkspace extends CncWorkspace {
       f.stepover = reliefStepover(fine, c.finish);
       (detail ? finish : rough).push(f);
     }
+    // a whole part: each side is roughed out and finished like a relief, from that side's own height map
+    const sideB = [], pins = [];
+    const lim = { strength: this.cfg.strength, maxFeed: this.cfg.maxFeed, maxRpm: this.cfg.maxRpm };
+    for (const [s, c] of parts) for (const face of ['A', 'B']) {
+      const mk = (mode, tool, label) => {
+        const tp = this.newToolpath('relief', [s.id]);
+        tp.id = `v:part|${face}|${mode}|${s.id}`;
+        tp.face = face; tp.whole = true;
+        tp.tool = deep(tool); tp.mode = mode; tp.depth = j.t; tp.invert = false; tp.angle = 0;
+        tp.name = `Whole part, side ${face}, ${label}`;
+        const own = !feeds.auto && tool === bit, rec = recommend(tool, j.material, lim);
+        tp.auto = false;
+        for (const k of FEED_KEYS) tp[k] = own ? feeds[k] : rec[k];
+        return tp;
+      };
+      const fine = detail || bit;
+      const r = mk('rough', bit, 'roughing');
+      r.allowance = 0.5;
+      r.stepover = +(bit.dia * 0.4).toFixed(2);
+      const f = mk('finish', fine, detail ? 'finishing (detail bit)' : 'finishing');
+      f.stepover = reliefStepover(fine, c.finish);
+      if (face === 'A') { rough.push(r); (detail ? finish : rough).push(f); } else sideB.push(r, f);
+    }
+    // the holes for the dowels the material is turned over on: first of all, while nothing has moved
+    const holes = parts.length ? two.pinHoles(this) : [];
+    if (holes.length) {
+      const pin = two.pinOf(this), narrow = pin.dia - bit.dia < 0.2;
+      const tp = this.newToolpath(narrow ? 'drill' : 'pocket', []);
+      tp.id = 'v:pins'; tp.pins = true; tp.intoBed = true; tp.through = false;
+      tp.tool = deep(bit);
+      tp.name = `Holes for ${holes.length} flip pin${holes.length === 1 ? '' : 's'}`;
+      tp.depth = +(j.t + pin.into).toFixed(3);
+      tp.auto = feeds.auto;
+      if (!tp.auto) for (const k of FEED_KEYS) tp[k] = feeds[k];
+      pins.push(tp);
+    }
     const mainCuts = cuts.filter((tp) => toolKey(tp.tool) === toolKey(bit)), detailCuts = cuts.filter((tp) => toolKey(tp.tool) !== toolKey(bit));
-    this.doc.toolpaths = [...rough, ...mainCuts, ...finish, ...detailCuts];
+    this.doc.toolpaths = [...pins, ...rough, ...mainCuts, ...finish, ...detailCuts, ...sideB];
+    if (!parts.length) this.face = 'A';
+  }
+
+  /** Is a whole part (carved from both sides) in the job? */
+  hasPart() { return this.doc.shapes.some((s) => two.isPart(s) && this.cutOf(s).mode === 'part'); }
+
+  /** Show, and work on, one side of the material: 'A' or 'B'. */
+  setFace(face) {
+    const next = face === 'B' && this.hasPart() ? 'B' : 'A';
+    if (next === (this.face || 'A')) return;
+    this.face = next;
+    this._jobTime = null;
+    this._compute();
+    if (this.preview) this._startPreview();
+    this._renderVisual();
+    this._renderStatus();
+    this.redraw();
+  }
+
+  /** The job of one side: everything that is switched on for it, in cutting order. */
+  program(face = this.face || 'A') {
+    CncWorkspace.prototype._compute.call(this);
+    const sections = [], warnings = [];
+    for (const tp of this.doc.toolpaths) {
+      if (!tp.enabled || faceOf(tp) !== face) continue;
+      const c = this.computed.get(tp.id);
+      if (!c) continue;
+      sections.push(...c.sections);
+      for (const w of c.warnings) warnings.push(`${tp.name}: ${w}`);
+    }
+    const j = this.job, u = this.u, part = this.hasPart();
+    const zero = { bl: 'front left corner', br: 'front right corner', tl: 'back left corner', tr: 'back right corner', c: 'centre' }[j.xyZero];
+    const notes = [`Material ${u.show(j.w)} x ${u.show(j.h)} x ${u.show(j.t)} ${u.name}`, `XY zero: ${zero}. Z zero: ${j.zZero === 'bed' ? 'machine bed' : 'top of the material'}`];
+    if (part) notes.push(face === 'A' ? 'Side A of a part carved from both sides. Run this first.' : `Side B: the material is turned over ${two.flipOf(this) === 'x' ? 'left to right' : 'front to back'} onto the flip pins. XY zero stays where it was.`);
+    return { name: (this.app.editor.doc.name || 'Job') + (part ? ` - side ${face}` : ''), sections, warnings, notes };
+  }
+
+  _gcodeBase() { return this.app._fileBase() + (this.hasPart() ? ` - side ${this.face || 'A'}` : ''); }
+
+  _keyFor(tp, res) {
+    const key = super._keyFor(tp, res);
+    if (tp.pins) return key + '|' + JSON.stringify([two.pinOf(this), two.pinHoles(this).map((p) => p.at)]);
+    if (!tp.whole) return key;
+    const s = this.doc.shapes.find((x) => x.id === tp.shapes[0]);
+    return key + '|' + JSON.stringify([two.flipOf(this), two.tabOf(this), two.moatWidth(this), s ? two.tabPoints(this, s) : null]);
   }
 
   /** A detail-bit pocket works on what the main bit could not reach, not on the whole shape. */
   geomFor(tp, res) {
+    if (tp.pins) {
+      const r = two.pinOf(this).dia / 2;
+      return { heightmap: null, groups: two.pinHoles(this).map((hole) => { const c = this.toJob(hole.at), pts = []; for (let i = 0; i < 48; i++) { const a = (i / 48) * Math.PI * 2; pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); } return [{ closed: true, pts }]; }) };
+    }
+    if (tp.whole) {
+      const s = this.doc.shapes.find((x) => x.id === tp.shapes[0]);
+      return { groups: [], heightmap: s && two.isPart(s) ? two.partHeightmap(this, s, faceOf(tp), res) : null };
+    }
     const g = super.geomFor(tp, res);
     if (tp.restOf > 0 && g.groups.length) g.groups = restGroups(g.groups, tp.restOf / 2, tp.tool.dia / 2);
     return g;
@@ -343,23 +457,59 @@ export class VisualCncWorkspace extends CncWorkspace {
     if (stockKey !== this._stockKey) { this._stockKey = stockKey; if (!changed && this.preview) this._startPreview(); }
     // one estimate for the whole job, travel between cuts included, so every place that shows it agrees
     if (changed || this._jobTime == null) {
-      const sections = this.doc.toolpaths.flatMap((tp) => (this.computed.get(tp.id) || { sections: [] }).sections);
+      const face = this.face || 'A';
+      const sections = this.doc.toolpaths.filter((tp) => faceOf(tp) === face).flatMap((tp) => (this.computed.get(tp.id) || { sections: [] }).sections);
       this._jobTime = sections.length ? measure(expandMoves({ sections }, this.outOpts()), this.outOpts()).time : 0;
     }
     this._renderEstimate();
+    this._renderStatus();
     return changed;
   }
 
   load(doc) {
+    this.face = 'A'; this._under = null; this._partCache = null;
     super.load(doc);
     if (this.preview) { this._stockKey = null; this._compute(); this._startPreview(true); }
   }
 
   /** Total cutting time and anything that needs a look, from the worked-out toolpaths. */
   summary() {
-    const warnings = [];
-    for (const tp of this.doc.toolpaths) { const c = this.computed.get(tp.id); if (c) warnings.push(...c.warnings); }
-    return { time: this._jobTime || 0, warnings: [...new Set(warnings)], cuts: this.doc.toolpaths.length };
+    const warnings = [], face = this.face || 'A', mine = this.doc.toolpaths.filter((tp) => faceOf(tp) === face);
+    for (const tp of mine) { const c = this.computed.get(tp.id); if (c) warnings.push(...c.warnings); }
+    warnings.push(...two.partWarnings(this));
+    return { time: this._jobTime || 0, warnings: [...new Set(warnings)], cuts: mine.length };
+  }
+
+  /**
+   * With a whole part in the job, the 3D view shows the other side of the material as well, as it is
+   * when that side's job is done: the part is seen whole. That side is worked out in the background.
+   */
+  _startPreview(resetView = false) {
+    super._startPreview(resetView);
+    const pv = this.preview;
+    cancelAnimationFrame(this._underRaf);
+    if (this.faceSeg) {
+      const part = this.hasPart();
+      this.faceSeg.style.display = part ? '' : 'none';
+      for (const b of this.faceSeg.children) b.classList.toggle('active', b.dataset.face === (this.face || 'A'));
+    }
+    if (!this.hasPart()) { this._under = null; pv.view.setUnder(null); return; }
+    const other = (this.face || 'A') === 'A' ? 'B' : 'A', stock = this.stock(), flip = two.flipOf(this);
+    const key = JSON.stringify([other, flip, stock, pv.sim.nx, pv.sim.ny]) + this.doc.toolpaths.filter((tp) => faceOf(tp) === other).map((tp) => (this.computed.get(tp.id) || {}).key).join('#');
+    if (this._under && this._under.key === key && this._under.ready) { pv.view.setUnder(this._under.sim, flip); pv.view.setSurface(pv.sim); return; }
+    const prog = this.program(other), events = expandMoves(prog, this.outOpts());
+    const sim = new Simulator(stock, Math.max(stock.w, stock.h) / pv.sim.cell);
+    const u = this._under = { key, sim, ready: false };
+    pv.view.setUnder(null);
+    const per = Math.max(4000, Math.ceil(events.length / 16));
+    const step = () => {
+      if (this._under !== u) return;
+      sim.run(events, prog.sections, Math.min(events.length, sim.done + per));
+      if (sim.done < events.length) { this._underRaf = requestAnimationFrame(step); return; }
+      u.ready = true;
+      if (this.preview) { this.preview.view.setUnder(sim, flip); this.preview.view.setSurface(this.preview.sim); }
+    };
+    step();
   }
 
   // ---------------------------------------------------------------- panels
@@ -386,6 +536,8 @@ export class VisualCncWorkspace extends CncWorkspace {
     // the card over the drawing: how the selected shapes are cut
     const p = clear(this.cutPanel);
     const sel = this.selected(), pics = sel.length > 0 && sel.every((s) => s.type === 'image');
+    if (sel.length && sel.every((s) => s.role)) { p.classList.remove('empty'); return this._markerCard(p, sel); }
+    if (sel.length === 1 && two.isPart(sel[0])) { p.classList.remove('empty'); return this._partCard(p, sel[0]); }
     const list = pics ? sel : sel.filter((s) => s.type !== 'image');
     if (!list.length) {
       p.classList.add('empty');
@@ -450,9 +602,81 @@ export class VisualCncWorkspace extends CncWorkspace {
     if (cut.mode === 'fill' && (cut.bit === 'detail' && fineBit ? fineBit : bit).type === 'vbit') p.append(h('div', { class: 'insp-note' }, 'With a V-bit, a cleared shape is V-carved: sharp corners, sloping walls.'));
   }
 
+  /** The card of a whole part: its size in the material, the turn, the tabs and the flip pins. */
+  _partCard(p, s) {
+    const j = this.job, u = this.u, cut = this.cutOf(s), info = two.partInfo(this, s);
+    const modes = h('div', { class: 'vc-modes', role: 'radiogroup', 'aria-label': 'Kind of cut' });
+    for (const [id, label, tip] of PART_MODES) {
+      const b = h('button', { class: 'vc-mode' + (cut.mode === id ? ' on' : ''), type: 'button', title: tip, role: 'radio', 'aria-checked': cut.mode === id ? 'true' : 'false' }, icon(MODE_ICON[id], 18), h('span', {}, label));
+      b.dataset.mode = id;
+      b.addEventListener('click', () => this.setCut({ mode: id }));
+      modes.append(b);
+    }
+    p.append(h('div', { class: 'vc-cut-title' }, 'Whole part'), modes);
+    if (cut.mode === 'none') return;
+    const len = { unit: u.name, k: u.k, dp: u.dp, step: u.inch ? 0.01 : 0.5 };
+    const tab = two.tabOf(this), pin = two.pinOf(this), tabs = two.tabPoints(this, s).length, holes = two.pinHoles(this).length;
+    const setJob = (key, field) => (v) => { j[key] = { ...(key === 'pin' ? pin : tab), [field]: v }; two.resizeMarkers(this); this.commit(); };
+    const addMarker = (role) => {
+      const b = boundsOf([s]);
+      const at = role === 'tab' ? [b.x1, b.y0 + b.h * (0.2 + 0.15 * (tabs % 4))] : [Math.min(j.w - pin.dia, b.x1 + 14 + pin.dia), Math.max(pin.dia, b.y0 - 6)];
+      const m = two.makeMarker(this, role, at);
+      this.doc.shapes.push(m);
+      this.sel = [m.id];
+      this.commit();
+    };
+    const fineBit = this.detailBit(), bit = this.bit();
+    const addTab = button({ label: 'Add a tab', icon: 'plus', cls: 'btn-outline', title: 'Puts an orange dot beside the part. Drag it to where the bridge should be: it goes to the nearest point of the outline.', onClick: () => addMarker('tab') });
+    addTab.dataset.key = 'vc-add-tab';
+    const addPin = button({ label: 'Add a flip pin', icon: 'plus', cls: 'btn-outline', title: 'Puts a pink circle on the material. Drag it clear of the part.', onClick: () => addMarker('pin') });
+    addPin.dataset.key = 'vc-add-pin';
+    p.append(
+      h('div', { class: 'insp-note' }, `${u.show(info.w)} × ${u.show(info.h)} ${u.name}, ${u.show(info.Hm)} ${u.name} thick, in ${u.show(j.t)} ${u.name} material. `
+        + (info.fits ? (info.zoff > 0.05 ? `${u.show(info.zoff)} ${u.name} is cut away above and below it.` : 'It uses the whole thickness.') : 'It is too thick for this material: make it smaller.')),
+      selectRow('Surface', cut.finish, FINISH_CHOICES, (v) => this.setCut({ finish: v }), { key: 'vc-finish', title: 'How close together the finishing passes are: closer is smoother and takes longer' }),
+      h('div', { class: 'insp-note' }, (fineBit ? `Each side is roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : `Each side is roughed out and finished with the ${toolLabel(bit, j.units)}.`) + (((fineBit || bit).type === 'ball') ? '' : ' A ball-nose bit gives a smoother surface.')),
+      selectRow('Turn the material over', two.flipOf(this), two.FLIPS, (v) => { j.flip = v; this.commit(); }, { key: 'vc-flip', title: 'How you turn the piece over between side A and side B. The pink line in the drawing is the line it turns about.' }),
+      h('div', { class: 'le-sub' }, `Tabs (${tabs})`),
+      h('div', { class: 'insp-note' }, 'Small bridges that hold the part in the material until both sides are cut. Each orange dot is one: drag it, delete it, or add more. Cut them through and sand them off afterwards.'),
+      numRow('Tab width', tab.w, setJob('tab', 'w'), { ...len, min: 2, max: 60, key: 'vc-tab-w' }),
+      numRow('Tab thickness', tab.t, setJob('tab', 't'), { ...len, min: 0.5, max: j.t, key: 'vc-tab-t' }),
+      addTab,
+      h('div', { class: 'le-sub' }, `Flip pins (${holes} hole${holes === 1 ? '' : 's'})`),
+      h('div', { class: 'insp-note' }, 'Side A drills a hole for each pin, through the material and into the board under it. Push dowels in, and after the turn the piece drops back onto them in the same place. A pin away from the pink line gets a twin across it (the dashed circle).'),
+      numRow('Dowel diameter', pin.dia, setJob('pin', 'dia'), { ...len, min: 1, max: 30, key: 'vc-pin-dia' }),
+      numRow('Depth into the board below', pin.into, setJob('pin', 'into'), { ...len, min: 0, max: 40, key: 'vc-pin-into' }),
+      addPin,
+      ...two.partWarnings(this).map((w) => h('div', { class: 'cnc-note-warn' }, w)),
+      h('div', { class: 'insp-note' }, 'Side A and Side B, above the 3D view, switch between the two jobs. Carve… and Save G-code work on the side that is showing.'));
+  }
+
+  /** The card of flip pins or tabs that are selected. */
+  _markerCard(p, sel) {
+    const pinSel = sel.every((s) => s.role === 'pin'), tabSel = sel.every((s) => s.role === 'tab');
+    p.append(h('div', { class: 'vc-cut-title' }, pinSel ? (sel.length === 1 ? 'Flip pin' : `${sel.length} flip pins`) : tabSel ? (sel.length === 1 ? 'Tab' : `${sel.length} tabs`) : 'Flip pins and tabs'),
+      h('div', { class: 'insp-note' }, pinSel
+        ? 'A hole for a dowel, drilled on side A through the material and into the board under it. Drag it to a place clear of the part. Its twin across the pink line (the dashed circle) is drilled too, so the turned piece fits the same dowels.'
+        : tabSel ? 'A small bridge that holds the part in the material. Drag it: it goes to the point of the part\'s outline nearest to the dot.'
+          : 'Drag these where you want them.'),
+      h('div', { class: 'insp-note' }, 'Delete removes it, Duplicate makes another. Sizes are set on the card of the part.'));
+  }
+
+  _drawNodes(ctx, C) {
+    two.drawPartExtras(this, ctx);
+    super._drawNodes(ctx, C);
+  }
+
+  /** A 3D model that is imported can be a relief or a whole part: ask which. */
+  _importModel(files) {
+    const isModel = (f) => /\.stl$/i.test(f.name);
+    const model = files.find(isModel);
+    if (model) this.modelChoice = two.modelChoiceDialog(this, model);
+    return files.filter((f) => !isModel(f));
+  }
+
   _renderStatus() {
-    const n = this.doc.shapes.length, j = this.job, u = this.u, s = this.summary();
-    this.statusBar.textContent = `${n} shape${n === 1 ? '' : 's'} · ${s.cuts} cut${s.cuts === 1 ? '' : 's'} · ${toolLabel(this.bit(), j.units)} in ${(MATERIALS[j.material] || MATERIALS.softwood).name} · material ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`;
+    const n = this.doc.shapes.filter((x) => !x.role).length, j = this.job, u = this.u, s = this.summary();
+    this.statusBar.textContent = (this.hasPart() ? `Side ${this.face || 'A'} · ` : '') + `${n} shape${n === 1 ? '' : 's'} · ${s.cuts} cut${s.cuts === 1 ? '' : 's'} · ${toolLabel(this.bit(), j.units)} in ${(MATERIALS[j.material] || MATERIALS.softwood).name} · material ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}`;
   }
 
   // ---------------------------------------------------------------- drawing
@@ -542,6 +766,7 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** Copy the drawing and its worked-out toolpaths into the CNC tab, for the settings this tab does not show. */
   async openInCnc() {
     const cnc = this.app.cnc;
+    if (this.hasPart()) return toast('A whole part is carved from both sides, which the CNC tab cannot do. Carve it from here.', 'warn', 6000);
     const has = cnc.doc.shapes.length || cnc.doc.toolpaths.length;
     if (has && !(await confirmDialog('Replace the CNC drawing?', 'The CNC tab already has a drawing. It will be replaced by this one, with a toolpath for each kind of cut. You can undo this from Version history.', 'Replace'))) return;
     this._derive();
@@ -750,11 +975,15 @@ export function cutSettingsDialog(ws) {
 export function carveDialog(ws) {
   const out = ws.gcode(true);
   if (!out) { toast('There is nothing to cut yet. Draw a shape and give it a depth.', 'warn', 4500); return null; }
-  const m = modal({ title: 'Carve', width: 560 });
+  const part = ws.hasPart(), face = ws.face || 'A';
+  const m = modal({ title: part ? `Carve side ${face}` : 'Carve', width: 560 });
   quiet(m.body);
   const j = ws.job, u = ws.u, s = ws.summary(), mat = MATERIALS[j.material] || MATERIALS.softwood;
   const bits = ws.jobBits();
+  const pin = two.pinOf(ws), holes = two.pinHoles(ws).length, turn = two.flipOf(ws) === 'x' ? 'left to right, like a page' : 'front to back';
   const checks = [
+    ...(part && face === 'A' ? [`${holes} dowels of ${u.show(pin.dia)} ${u.name} are at hand, and the board under the piece may be drilled ${u.show(pin.into)} ${u.name} deep: this side drills the holes for them`] : []),
+    ...(part && face === 'B' ? [`Side A is carved, dowels are in the holes in the board, and the piece is turned over ${turn}, pushed down onto them`] : []),
     `${mat.name}, ${u.show(j.w)} × ${u.show(j.h)} × ${u.show(j.t)} ${u.name}, is clamped down and cannot move`,
     `The ${toolLabel(bits[0] || ws.bit(), j.units)} is in the machine and tight`,
     `X and Y zero are set at the ${{ bl: 'front left corner', br: 'front right corner', tl: 'back left corner', tr: 'back right corner', c: 'centre' }[j.xyZero]} of the piece, and Z zero on ${j.zZero === 'bed' ? 'the machine bed' : 'its top'}`,
@@ -766,6 +995,9 @@ export function carveDialog(ws) {
   m.body.append(
     h('div', { class: 'vc-carve-sum' }, h('b', {}, `About ${formatTime(s.time)}`), h('span', {}, `${s.cuts} cut${s.cuts === 1 ? '' : 's'} · deepest ${u.show(-out.stats.deepest)} ${u.name} · ${out.text.split('\n').length.toLocaleString()} lines of G-code for ${POSTS[ws.cfg.post].name.replace(/ \(.*/, '')}`)),
     ...s.warnings.map((w) => h('div', { class: 'cnc-note-warn' }, w)),
+    part ? h('div', { class: 'insp-note vc-part-steps' }, face === 'A'
+      ? 'This is side A of a part carved from both sides. When it is done, leave X and Y zero alone, push dowels into the holes, turn the piece over onto them, then choose Side B above the 3D view and carve that.'
+      : 'This is side B: the underside of the part. X and Y zero are the same as for side A; set Z zero on the new top. When it is done the part hangs in the material by its tabs: cut them and sand them off.') : null,
     bits.length > 1 ? h('div', { class: 'insp-note vc-two-bits' }, `This job uses ${bits.length} bits, in this order: ${bits.map((b) => toolLabel(b, j.units)).join(', then ')}. Sent to the machine, it stops for each change so you can swap the bit and set Z zero again. Save G-code makes one file for each bit.`) : null,
     h('div', { class: 'le-sub' }, 'Before you start'), ...boxes.map((b) => b.row),
     h('div', { class: 'insp-note' }, 'Run a new job high above the material first and watch it. Never leave a running machine alone.'),

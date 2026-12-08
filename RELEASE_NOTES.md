@@ -1,3 +1,26 @@
+Version 2.5.0 carves a 3D model as a whole part, from both sides, in Visual CNC.
+
+Until now a 3D model was always carved as a relief: only what is seen from above, with a flat back. That suits a coin or a plaque. It does not suit a part that is to be cut out of the material, which has an underside too.
+
+- **The app asks what the model is for.** Open an STL file in Visual CNC (**3D model**, Import, or drag it in) and choose **A relief, from one side** or **A whole part, from both sides**. The relief works as before.
+- **The whole form is shown.** A whole part is kept as its top and its underside. The 3D view shows the material with both sides carved, so you can turn it round and look at the part from above and from below.
+- **Side A and Side B.** Two buttons above the 3D view switch between the two jobs. Side A carves the top half. You turn the material over, and Side B carves the underside. **Carve…** and **Save G-code** work on the side that is showing, and the saved files are named *side A* and *side B*.
+- **Flip pins.** To put the material back in exactly the same place after the turn, side A first drills holes for dowels, through the material and into the board under it. They are the pink circles in the drawing: drag them where you want them, add more, or delete them. A pin away from the turning line gets a twin across it, so the turned piece drops onto the same dowels.
+- **Tabs.** Small bridges hold the part in the material until both sides are done. They are the orange dots: drag them, add more, or delete them, and set their width and thickness.
+- **It tells you what is wrong.** The part too thick for the material, a pin on the part, no tabs, too few pins: each is said in plain words before you carve.
+
+**Good to know**
+
+- The part sits in the middle of the thickness of the material. Making it wider makes it thicker too, in proportion.
+- X and Y zero stay where they were for side B. Set Z zero again on the new top.
+- Only what can be seen from straight above or straight below is carved. An overhang that neither side can see is left solid.
+- A job with a whole part is carved from Visual CNC; it cannot be sent to the CNC tab.
+- Checked by automated tests and by the 3D preview, not yet on a real machine. Try it in scrap or foam first.
+
+Download `DabbleCAD-2.5.0-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.4.4 fixes three things a tester found in the 3D design.
 
 - **Align no longer jumps to and fro.** Resting the pointer on an align dot shows what it would do. The dots used to follow the shapes as they moved, slide from under the pointer, and make the shapes jump between the two places. The dots now keep still while one is tried.

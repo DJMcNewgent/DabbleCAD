@@ -86,6 +86,7 @@ export class PathView3D {
     this.stock = { ...stock };
     this._empty(this.stockGroup);
     this.surface = null;
+    this.underMesh = null; this.edgeMesh = null; this.under = null;
     // zTop: where the top of the stock is in the program's coordinates (0, or the thickness when Z zero is the bed)
     const { x0, y0, w, h, t } = stock, top = stock.zTop || 0;
     const box = new THREE.BoxGeometry(w, h, t);
@@ -157,34 +158,9 @@ export class PathView3D {
     const { nx, ny, cell, H, stock } = sim;
     if (!this.surface || this.surface.userData.nx !== nx || this.surface.userData.ny !== ny) {
       if (this.surface) { this.stockGroup.remove(this.surface); this.surface.geometry.dispose(); this.surface.material.dispose(); }
-      const g = new THREE.BufferGeometry();
-      const pos = new Float32Array(nx * ny * 3);
+      this.surface = this._surfaceMesh(nx, ny, false);
+      const pos = this.surface.geometry.getAttribute('position').array;
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = (j * nx + i) * 3; pos[k] = stock.x0 + Math.min(stock.w, i * cell); pos[k + 1] = stock.y0 + Math.min(stock.h, j * cell); }
-      const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
-      let q = 0;
-      for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = a; idx[q++] = d; idx[q++] = c; }
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-      g.setAttribute('aSmoothN', new THREE.BufferAttribute(new Float32Array(nx * ny * 3), 3));
-      g.setAttribute('aSmooth', new THREE.BufferAttribute(new Float32Array(nx * ny), 1));
-      // The colour goes by height, worked out for every pixel: the untouched top in one colour, anything
-      // cut in another that darkens with depth. (Coloured corner by corner, an upright wall came out as a
-      // row of light and dark teeth.)
-      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
-      const u = { uTop: { value: new THREE.Color() }, uCut: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uThick: { value: 1 } };
-      mat.userData.carve = u;
-      mat.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, u);
-        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nattribute vec3 aSmoothN;\nattribute float aSmooth;\nvarying vec3 vSmoothN;\nvarying float vSmooth;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarveZ = position.z;\nvSmoothN = normalMatrix * aSmoothN;\nvSmooth = aSmooth;');
-        // A gently sloping surface (a relief) is lit smoothly, from the slope at each point; a triangle that
-        // touches a wall keeps its own flat face, so walls stay crisp.
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;')
-          .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vSmooth > 0.999) { vec3 sn = normalize(vSmoothN); normal = dot(sn, normal) < 0.0 ? -sn : sn; }')
-          .replace('#include <color_fragment>', 'diffuseColor.rgb = vCarveZ > -0.004 ? uTop : mix(uCut, uDeep, clamp(-vCarveZ / uThick, 0.0, 1.0));');
-      };
-      this.surface = new THREE.Mesh(g, mat);
-      this.surface.userData = { nx, ny };
       this.stockGroup.add(this.surface);
     }
     const pos = this.surface.geometry.getAttribute('position'), o = { x: 0, y: 0 };
@@ -216,7 +192,104 @@ export class PathView3D {
     }
     pos.needsUpdate = true;
     this.surface.geometry.computeBoundingSphere();
+    this._linkUnder(sim);
     this.render();
+  }
+
+  /** A grid of nx by ny points as a mesh, coloured by how deep it is cut. under: it is the other face of the stock. */
+  _surfaceMesh(nx, ny, under) {
+    const g = new THREE.BufferGeometry();
+    const idx = new Uint32Array((nx - 1) * (ny - 1) * 6);
+    let q = 0;
+    for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx[q++] = a; idx[q++] = b; idx[q++] = d; idx[q++] = a; idx[q++] = d; idx[q++] = c; }
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nx * ny * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.setAttribute('aSmoothN', new THREE.BufferAttribute(new Float32Array(nx * ny * 3), 3));
+    g.setAttribute('aSmooth', new THREE.BufferAttribute(new Float32Array(nx * ny), 1));
+    // how high the other face of the stock is at this point: where the two meet, the stock is cut through
+    g.setAttribute('aOther', new THREE.BufferAttribute(new Float32Array(nx * ny).fill(under ? 1e6 : -1e6), 1));
+    // The colour goes by height, worked out for every pixel: the untouched top in one colour, anything
+    // cut in another that darkens with depth. (Coloured corner by corner, an upright wall came out as a
+    // row of light and dark teeth.)
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide });
+    const u = { uTop: { value: new THREE.Color() }, uCut: { value: new THREE.Color() }, uDeep: { value: new THREE.Color() }, uThick: { value: 1 }, uFlip: { value: under ? 1 : 0 }, uBase: { value: 0 } };
+    mat.userData.carve = u;
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, u);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nattribute vec3 aSmoothN;\nattribute float aSmooth;\nattribute float aOther;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nvarying float vOther;\nvarying float vOwnZ;\nuniform float uFlip;\nuniform float uBase;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarveZ = uFlip > 0.5 ? uBase - position.z : position.z;\nvOwnZ = position.z;\nvOther = aOther;\nvSmoothN = normalMatrix * aSmoothN;\nvSmooth = aSmooth;');
+      // A gently sloping surface (a relief) is lit smoothly, from the slope at each point; a triangle that
+      // touches a wall keeps its own flat face, so walls stay crisp.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCarveZ;\nvarying vec3 vSmoothN;\nvarying float vSmooth;\nvarying float vOther;\nvarying float vOwnZ;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;\nuniform float uFlip;')
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vSmooth > 0.999) { vec3 sn = normalize(vSmoothN); normal = dot(sn, normal) < 0.0 ? -sn : sn; }')
+        .replace('#include <color_fragment>', 'if (uFlip > 0.5 ? vOther <= vOwnZ + 0.002 : vOther >= vOwnZ - 0.002) discard;\ndiffuseColor.rgb = vCarveZ > -0.004 ? uTop : mix(uCut, uDeep, clamp(-vCarveZ / uThick, 0.0, 1.0));');
+    };
+    const mesh = new THREE.Mesh(g, mat);
+    mesh.userData = { nx, ny };
+    return mesh;
+  }
+
+  /**
+   * The other face of the stock, as a second simulation has left it: a part that is carved from both
+   * sides is seen whole. sim: that side's Simulator (null takes it away). flip: how the material was
+   * turned to cut it, 'x' (left to right) or 'y' (front to back).
+   */
+  setUnder(sim, flip = 'x') {
+    if (this.underMesh) { this.stockGroup.remove(this.underMesh); this.underMesh.geometry.dispose(); this.underMesh.material.dispose(); this.underMesh = null; }
+    if (this.edgeMesh) { this.stockGroup.remove(this.edgeMesh); this.edgeMesh.geometry.dispose(); this.edgeMesh.material.dispose(); this.edgeMesh = null; }
+    this.under = sim ? { sim, flip } : null;
+    if (!sim) { if (this.surface && this._linked) { this.surface.geometry.getAttribute('aOther').array.fill(-1e6); this.surface.geometry.getAttribute('aOther').needsUpdate = true; this._linked = false; } this.render(); return; }
+    const { nx, ny, cell, H, stock } = sim, t = stock.t, fx = flip === 'x';
+    const mesh = this._surfaceMesh(nx, ny, true), g = mesh.geometry;
+    const pos = g.getAttribute('position').array, N = g.getAttribute('aSmoothN').array, S = g.getAttribute('aSmooth').array;
+    const lim = cell * 2.5, inv = 1 / cell;
+    for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+      const x = stock.x0 + Math.min(stock.w, i * cell), y = stock.y0 + Math.min(stock.h, j * cell);
+      pos[k * 3] = fx ? 2 * stock.x0 + stock.w - x : x;
+      pos[k * 3 + 1] = fx ? y : 2 * stock.y0 + stock.h - y;
+      pos[k * 3 + 2] = -t - H[k];
+      const z = H[k], l = i > 0 ? H[k - 1] : z, r = i < nx - 1 ? H[k + 1] : z, d = j > 0 ? H[k - nx] : z, u2 = j < ny - 1 ? H[k + nx] : z;
+      S[k] = Math.abs(l - z) < lim && Math.abs(r - z) < lim && Math.abs(d - z) < lim && Math.abs(u2 - z) < lim ? 1 : 0;
+      const gx = ((r - l) * inv) / (i > 0 && i < nx - 1 ? 2 : 1), gy = ((u2 - d) * inv) / (j > 0 && j < ny - 1 ? 2 : 1), f = 1 / Math.sqrt(gx * gx + gy * gy + 1);
+      // the same slope, turned over with the material
+      N[k * 3] = (fx ? gx : -gx) * f; N[k * 3 + 1] = (fx ? -gy : gy) * f; N[k * 3 + 2] = -f;
+    }
+    const cu = mesh.material.userData.carve;
+    cu.uTop.value.copy(this.colors.top); cu.uCut.value.copy(this.colors.cut); cu.uDeep.value.copy(this.colors.deep); cu.uThick.value = Math.max(0.01, t); cu.uBase.value = -t;
+    g.computeBoundingSphere();
+    this.underMesh = mesh;
+    this.stockGroup.add(mesh);
+    // with both faces drawn the material is a slab: close its four edges, so the inside is not seen from the side
+    {
+      const x0 = stock.x0, y0 = stock.y0, x1 = x0 + stock.w, y1 = y0 + stock.h;
+      const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], v = [];
+      for (let i = 0; i < 4; i++) { const a = c[i], b = c[(i + 1) % 4]; v.push(a[0], a[1], 0, a[0], a[1], -t, b[0], b[1], -t, a[0], a[1], 0, b[0], b[1], -t, b[0], b[1], 0); }
+      const eg = new THREE.BufferGeometry();
+      eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3));
+      eg.computeVertexNormals();
+      this.edgeMesh = new THREE.Mesh(eg, new THREE.MeshLambertMaterial({ color: this.colors.cut.clone(), side: THREE.DoubleSide }));
+      this.stockGroup.add(this.edgeMesh);
+    }
+    this.render();
+  }
+
+  /** Tell each face of the stock how high the other one is, so the places cut right through are left open. */
+  _linkUnder(sim) {
+    const top = this.surface.geometry.getAttribute('aOther');
+    const u = this.under, mesh = this.underMesh;
+    if (!u || !mesh || u.sim.nx !== sim.nx || u.sim.ny !== sim.ny) {
+      if (this._linked) { top.array.fill(-1e6); top.needsUpdate = true; this._linked = false; }
+      return;
+    }
+    const { nx, ny, H, stock } = sim, uH = u.sim.H, fx = u.flip === 'x', t = stock.t;
+    const other = mesh.geometry.getAttribute('aOther'), a = top.array, b = other.array;
+    for (let j = 0, k = 0; j < ny; j++) for (let i = 0; i < nx; i++, k++) {
+      const km = fx ? j * nx + (nx - 1 - i) : (ny - 1 - j) * nx + i;
+      a[k] = -t - uH[km];
+      b[km] = H[k];
+    }
+    top.needsUpdate = true; other.needsUpdate = true;
+    this._linked = true;
   }
 
   /** Put the bit at a position (null hides it). */

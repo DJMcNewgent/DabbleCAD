@@ -9,6 +9,18 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 8 December 2026 (version 2.5.0)
+
+New in version 2.5.0:
+
+- **Visual CNC, whole parts from both sides:** a 3D model (STL) can now be carved as a whole
+  part, not only as a relief. The app asks which you want when the model is opened. A whole
+  part is carved on **Side A**, the material is turned over, and **Side B** carves the
+  underside. The 3D view shows the complete form, top and underside.
+- **Flip pins and tabs you place yourself:** side A drills holes for dowels (the flip pins) so
+  the material goes back in the same place after the turn, and tabs hold the part until both
+  sides are done. Drag them in the drawing, add more, or delete them.
+
 ## Update: 7 December 2026 (version 2.4.4)
 
 New in version 2.4.4, from tester feedback:

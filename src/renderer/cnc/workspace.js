@@ -465,7 +465,7 @@ export class CncWorkspace extends LaserWorkspace {
         return { name: (tp.name || typeName(tp.type)) + (sec.role === 'clear' ? ' (clear the flat areas)' : ''), tool: sec.tool, feed: f.feed, plunge: f.plunge, rpm: f.rpm, paths: sec.paths };
       });
       const warnings = [...out.warnings];
-      if (res.depth > this.job.t + 0.31 && tp.type !== 'vcarve') warnings.push('This cuts deeper than the material is thick, into the bed below.');
+      if (res.depth > this.job.t + 0.31 && tp.type !== 'vcarve' && !tp.intoBed) warnings.push('This cuts deeper than the material is thick, into the bed below.');
       const draw = sections.map((sec) => {
         const p2 = new Path2D();
         for (const path of sec.paths) path.pts.forEach((q, i) => { if (i && !q[3]) p2.lineTo(q[0], q[1]); else p2.moveTo(q[0], q[1]); });
@@ -966,11 +966,14 @@ export class CncWorkspace extends LaserWorkspace {
     };
   }
 
+  /** What a saved G-code file is called, before its extension. */
+  _gcodeBase() { return this.app._fileBase(); }
+
   async saveGcode(split = this.cfg.splitByTool) {
     const out = this.gcode();
     if (!out) return;
     for (const w of out.program.warnings.slice(0, 4)) toast(w, 'warn', 6000);
-    const post = POSTS[this.cfg.post], base = this.app._fileBase();
+    const post = POSTS[this.cfg.post], base = this._gcodeBase();
     const filters = [{ name: 'G-code', extensions: [post.ext, 'gcode', 'nc', 'tap', 'ngc'].filter((v, i, a) => a.indexOf(v) === i) }];
     if (split && out.tools.length > 1) {
       // one file per bit, in cutting order, for machines where each bit change is a fresh start

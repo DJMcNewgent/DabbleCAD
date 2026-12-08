@@ -18,6 +18,7 @@ import * as depthai from './core/depthai.js';
 import * as laserBox from './laser/boxmaker.js';
 import * as laserExtras from './laser/extras.js';
 import * as cncCam from './cnc/cam.js';
+import * as cncTwoside from './cnc/twoside.js';
 import * as cncGcode from './cnc/gcode.js';
 import * as cncWizards from './cnc/wizards.js';
 import * as cncDialogs from './cnc/dialogs.js';
@@ -44,7 +45,7 @@ installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
 app.init().catch((err) => {
   console.error(err);
   const boot = document.getElementById('boot');
