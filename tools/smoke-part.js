@@ -9,8 +9,11 @@ const shot = async (name) => { if (!dir) return; await wait(700); await window.d
 const out = {}; const fails = [];
 const check = (name, cond, info) => { if (!cond) fails.push(name + (info !== undefined ? ' -> ' + JSON.stringify(info) : '')); };
 const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
+// The preview is carved a slice a frame, and a test window gets about one frame a second: carve the
+// rest at once, so only the frame that shows it is waited for.
 const settle = async () => {
   await wait(250);
+  { const pv = ws.preview; if (pv && pv.sim && pv.events && !pv.playing) pv.sim.run(pv.events, pv.sections); }
   for (let i = 0; i < 2400; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length && (!ws.hasPart() || (ws._under && ws._under.ready))) break; await wait(50); }
   await wait(60);
 };
