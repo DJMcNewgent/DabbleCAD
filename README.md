@@ -9,6 +9,18 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 7 December 2026 (version 2.4.4)
+
+New in version 2.4.4, from tester feedback:
+
+- **Align no longer jumps to and fro:** resting on a dot shows the result and the dots keep
+  still. With a shape picked to align to, the dots go round that shape, and a dot that has
+  been used turns light grey.
+- **Duplicate, then drag:** after Duplicate and repeat, dragging with the mouse moves all the
+  copies together, as the arrow keys did.
+- **Shapes that share a face:** where faces of two shapes lie in the same plane, one shape is
+  shown there (no more flicker between the two colours) and a click picks the shape you see.
+
 ## Update: 5 December 2026 (version 2.4.3)
 
 New in version 2.4.3, from tester feedback:

@@ -284,4 +284,100 @@ await app.closeOtherTabs();
   document.querySelectorAll('.menu').forEach((m) => m.remove());
 }
 
+// ---------------------------------------------------------------- 11. faces in one plane, drag after Duplicate, steady align dots
+{
+  const V3 = lib.THREE.Vector3, S = lib.doc;
+  const box = (x, y, w = 30) => { const n = S.makeShape('box', lib.shapes.defaultParams('box')); n.matrix[0] = n.matrix[5] = w / 20; n.matrix[12] = x; n.matrix[13] = y; return n; }; // (a box is 20 mm before it is sized)
+  const reset = async (nodes) => {
+    ed.setTool('select'); ed.doc.nodes = []; ed.selection = new Set(); ed.sync();
+    nodes.forEach((n, i) => ed.addNode(n, { select: false, commit: i === nodes.length - 1 }));
+    ed.clearSelection(); ed.fitView(); await wait(900); vp._anim = null; vp.renderNow();
+  };
+  const cv = () => vp.canvas.getBoundingClientRect();
+  const at = (x, y, z) => { const s = vp.project(new V3(x, y, z).applyMatrix4(ed.frame), {}), r = cv(); return { clientX: r.left + s.x, clientY: r.top + s.y }; };
+  const ptr = (type, p, extra = {}) => vp.canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', ...p, ...extra }));
+
+  // two boxes of one height that overlap: where their tops share a plane, one of them is on top
+  const g = box(0, 0), y = box(15, 10);
+  g.color = '#26a69a'; y.color = '#fdd835';
+  await reset([g, y]);
+  const gb = ed.bounds([g]), yb = ed.bounds([y]);
+  const spots = [];
+  for (const fx of [0.2, 0.5, 0.8]) for (const fy of [0.2, 0.5, 0.8]) spots.push(at(yb.min.x + (gb.max.x - yb.min.x) * fx, yb.min.y + (gb.max.y - yb.min.y) * fy, gb.max.z));
+  const picked = () => spots.map((p) => { const hit = ed.pickNode(p); return hit ? hit.node.id : null; });
+  const all = (id) => picked().every((p) => p === id);
+  const units = (n) => { const m = ed.meshes.get(n.id).userData.solidMaterial; return m.polygonOffset ? m.polygonOffsetUnits : 0; };
+  check('coplanar-later-on-top', all(y.id) && units(g) > units(y), [picked(), units(g), units(y)]);
+  await shot('coplanar');
+  ed.select([g.id]);
+  check('coplanar-selected-on-top', all(g.id) && units(g) === 0 && units(y) > 0, [picked(), units(g), units(y)]);
+  ed.select([y.id]);
+  check('coplanar-other-selected', all(y.id) && units(y) === 0 && units(g) > 0, [picked(), units(g), units(y)]);
+  ed.clearSelection();
+
+  // Duplicate, then drag with the mouse: the copies lie exactly on the originals, and it is the copies that move
+  ed.select([g.id, y.id]);
+  ed.duplicate();
+  const copies = ed.selectedNodes();
+  const from = copies.map((n) => ed.bounds([n]).min.clone());
+  const grab = at(gb.min.x + 4, gb.min.y + 4, gb.max.z);
+  check('dup-pick-is-the-copy', copies.length === 2 && copies.some((n) => n.id === ed.pickNode(grab)?.node.id) && all(copies[1].id), [ed.pickNode(grab)?.node.id, copies.map((n) => n.id)]);
+  ptr('pointerdown', grab);
+  ptr('pointermove', { clientX: grab.clientX + 30, clientY: grab.clientY + 8 });
+  ptr('pointermove', { clientX: grab.clientX + 90, clientY: grab.clientY + 24 });
+  ptr('pointerup', { clientX: grab.clientX + 90, clientY: grab.clientY + 24 });
+  const to = copies.map((n) => ed.bounds([n]).min.clone());
+  const d0 = to[0].clone().sub(from[0]), d1 = to[1].clone().sub(from[1]);
+  const still = near(ed.bounds([g]).min.x, gb.min.x) && near(ed.bounds([y]).min.x, yb.min.x) && near(ed.bounds([g]).min.y, gb.min.y);
+  check('dup-drag-moves-all-copies', still && d0.length() > 5 && d0.distanceTo(d1) < 1e-6 && ed.selection.size === 2 && copies.every((n) => ed.selection.has(n.id)), [still, d0.toArray(), d1.toArray(), [...ed.selection]]);
+  ed.duplicate(); // and the next press repeats that step
+  const again = ed.selectedNodes().map((n) => ed.bounds([n]).min.clone());
+  check('dup-drag-then-repeat', ed.doc.nodes.length === 6 && again[0].clone().sub(to[0]).distanceTo(d0) < 1e-6 && again[1].clone().sub(to[1]).distanceTo(d1) < 1e-6, [ed.doc.nodes.length, again[0].toArray()]);
+
+  // Align: resting on a dot shows the result, and the dots stay put meanwhile (they used to follow the
+  // shapes, slide from under the pointer and make the shapes jump to and fro)
+  const p = box(-40, 0, 10), q = box(20, 30, 16);
+  await reset([p, q]);
+  ed.select([p.id, q.id]); ed.setTool('align'); vp.renderNow();
+  const dots = () => [...document.querySelectorAll('.gz-align')];
+  const dot = (title) => dots().find((el) => el.title === title);
+  const places = () => dots().map((el) => el.style.transform).join('|');
+  const over = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: type === 'pointerdown', pointerId: 1, pointerType: 'mouse' }));
+  const pb = ed.bounds([p]), qb = ed.bounds([q]);
+  // with a shape to align to, the dots go round that shape
+  const free = places();
+  ed.alignAnchor = p.id; ed.refreshOutlines(); ed.emit('selection'); vp.renderNow();
+  const maxX = dot('Align maximum (X)'), minX = dot('Align minimum (X)');
+  const o = vp.unitsPerPixel(ed.bounds([p, q]).getCenter(new V3()).applyMatrix4(ed.frame)) * 30;
+  const want = at(pb.max.x, pb.min.y - o * 1.7, pb.min.z), r = maxX.getBoundingClientRect();
+  check('align-dots-round-anchor', places() !== free && Math.hypot(r.left + r.width / 2 - want.clientX, r.top + r.height / 2 - want.clientY) < 2, [r.left + r.width / 2, want.clientX, r.top + r.height / 2, want.clientY]);
+  const held = places();
+  over(maxX, 'pointerenter'); vp.renderNow(); vp.renderNow();
+  check('align-preview-shown', near(ed.bounds([q]).max.x, pb.max.x) && near(ed.bounds([p]).max.x, pb.max.x), [ed.bounds([q]).max.x, pb.max.x]);
+  check('align-dots-steady-in-preview', places() === held, [places(), held]);
+  over(maxX, 'pointerleave'); vp.renderNow();
+  check('align-preview-undone', near(ed.bounds([q]).max.x, qb.max.x) && places() === held, ed.bounds([q]).max.x);
+  // the tool ending while a dot is tried puts the shapes back
+  over(maxX, 'pointerenter');
+  ed.setTool('select');
+  check('align-preview-ends-with-tool', near(ed.bounds([q]).max.x, qb.max.x) && !app.gizmo.alignPreview, ed.bounds([q]).max.x);
+  // a dot that has been used is light grey: there is nothing left for it to do
+  ed.select([p.id, q.id]); ed.setTool('align'); ed.alignAnchor = p.id; ed.refreshOutlines(); ed.emit('selection'); vp.renderNow();
+  check('align-dots-start-dark', !maxX.classList.contains('gz-align-done') && !minX.classList.contains('gz-align-done'));
+  over(maxX, 'pointerenter'); over(maxX, 'pointerdown'); vp.renderNow();
+  const grey = getComputedStyle(maxX).backgroundColor, dark = getComputedStyle(minX).backgroundColor;
+  check('align-used-dot-grey', near(ed.bounds([q]).max.x, pb.max.x) && near(ed.bounds([p]).max.x, pb.max.x) && maxX.classList.contains('gz-align-done') && !minX.classList.contains('gz-align-done') && grey !== dark, [grey, dark]);
+  await shot('align-dots');
+  ed.undo(); vp.renderNow();
+  const P = () => ed.node(p.id), Q = () => ed.node(q.id); // (Undo puts new copies of the shapes in the design)
+  check('align-one-undo', near(ed.bounds([Q()]).max.x, qb.max.x) && near(ed.bounds([P()]).max.x, pb.max.x), ed.bounds([Q()]).max.x);
+  // without a shape to align to, the dots go round everything selected, and keep just as still
+  ed.select([p.id, q.id]); ed.setTool('select'); ed.setTool('align'); vp.renderNow();
+  const loose = places();
+  check('align-dots-round-selection', loose === free && !app.gizmo.alignBox, [loose, free]);
+  for (const el of dots()) { over(el, 'pointerenter'); vp.renderNow(); if (places() !== loose) check('align-dots-steady-no-anchor', false, el.title); over(el, 'pointerleave'); vp.renderNow(); }
+  check('align-all-previews-undone', near(ed.bounds([Q()]).max.x, qb.max.x) && near(ed.bounds([P()]).min.y, pb.min.y) && near(ed.bounds([Q()]).min.z, qb.min.z));
+  ed.setTool('select');
+}
+
 return { out, fails };

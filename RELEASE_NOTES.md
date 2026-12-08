@@ -1,3 +1,19 @@
+Version 2.4.4 fixes three things a tester found in the 3D design.
+
+- **Align no longer jumps to and fro.** Resting the pointer on an align dot shows what it would do. The dots used to follow the shapes as they moved, slide from under the pointer, and make the shapes jump between the two places. The dots now keep still while one is tried.
+- **Align dots go round the shape you align to.** Click one of the selected shapes to make it the one that stays put, and the dots move to that shape. A dot that has been used, or has nothing left to do, turns light grey.
+- **Duplicate, then drag with the mouse.** After **Duplicate and repeat** on several shapes, dragging moved only one shape, and it was an original, not a copy. The copies lie exactly on the originals, and the click now takes the copies, so they all move together. Press Duplicate again and the step is repeated, as before.
+- **Shapes that share a face.** Where faces of two shapes lie in the same plane, the two colours used to flicker through each other, and a click there picked either shape. Now one shape is shown there and a click picks the shape you see: a selected shape comes first, then the shape made later.
+
+**Good to know**
+
+- Two shapes of the same size in exactly the same place show one colour only: the selected one, or else the one made later. To get at the other one, pick it in the **Objects list** (the first button on the toolbar).
+- Checked by automated tests on the desktop, not by hand on a touch screen.
+
+Download `DabbleCAD-2.4.4-android.apk` below and open it on the device to update the Android app.
+
+---
+
 Version 2.4.3 is three things a tester asked for in the 3D design.
 
 - **Width is along X, Length along Y.** The Shape panel named them the other way round. They now match Tinkercad: Width is the size along X, Length the size along Y. Only the names moved; your designs and their sizes are unchanged.

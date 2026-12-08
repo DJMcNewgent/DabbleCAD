@@ -149,6 +149,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-input { width: 62px; height: 22px; border: 0; outline: 2px solid var(--select); border-radius: 3px; text-align: center; font-size: 12px; font-weight: 600; background: #fff; color: #111; }
 .gz-align { width: 15px; height: 15px; border-radius: 50%; background: #20242c; border: 2px solid #fff; cursor: pointer; }
 .gz-align:hover { background: #ff7043; transform-origin: center; }
+.gz-align.gz-align-done, .gz-align.gz-align-done:hover { background: #c3c8d0; }
 .gz-mirror { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: #20242c; color: #fff; border: 1px solid rgba(255,255,255,.6); cursor: pointer; }
 .gz-mirror:hover { background: #ff7043; }
 .gz-mirror-y svg { transform: rotate(60deg); } .gz-mirror-z svg { transform: rotate(90deg); }

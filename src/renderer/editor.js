@@ -17,6 +17,9 @@ const SEL_COLOR = 0x29c5ff;
 const selLineMat = new THREE.LineBasicMaterial({ color: SEL_COLOR });
 const anchorLineMat = new THREE.LineBasicMaterial({ color: 0xff8f1f }); // the shape the others are aligned to
 const edgeLineMat = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32 });
+// Where faces of two shapes lie in the same plane, one of them is drawn on top and is the one a click
+// picks: a selected shape first, then the shape made later. Each shape has a place in this many steps.
+const STACK = 15;
 
 function makeHoleMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xc9d0d8, roughness: 0.85, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide });
@@ -144,8 +147,29 @@ export class Editor extends Emitter {
       if (mesh.userData.solidMaterial) mesh.userData.solidMaterial.dispose();
       this.meshes.delete(id);
     }
+    this._syncStack();
     this._syncEditPreview();
     this.viewport.requestRender();
+  }
+
+  /**
+   * Faces of two shapes in the same plane used to flicker between the two colours, and a click there
+   * picked either. Now every shape is drawn a hair further back than the ones above it in the stack
+   * (far less than a pixel), so one shape is seen there, and pickNode() picks that same one.
+   */
+  _syncStack() {
+    let k = 0;
+    for (const node of this.doc.nodes) {
+      const mesh = this.meshes.get(node.id), order = k++;
+      if (!mesh) continue;
+      const rank = this.selection.has(node.id) ? STACK : order % STACK, back = STACK - rank;
+      mesh.userData.rank = rank;
+      mesh.userData.order = order;
+      const m = mesh.userData.solidMaterial;
+      m.polygonOffset = back > 0;
+      m.polygonOffsetFactor = back * 0.1;
+      m.polygonOffsetUnits = back * 2;
+    }
   }
 
   /**
@@ -245,6 +269,7 @@ export class Editor extends Emitter {
 
   refreshOutlines() {
     for (const [id, mesh] of this.meshes) { this._syncOutline(mesh, this.selection.has(id), id === this.alignAnchor); mesh.updateMatrixWorld(true); }
+    this._syncStack();
     this.viewport.requestRender();
   }
 
@@ -377,7 +402,14 @@ export class Editor extends Emitter {
     for (const [id, mesh] of this.meshes) if (mesh.visible && !(exclude && exclude.has(id))) list.push(mesh);
     const hits = this.viewport.pick(e.clientX, e.clientY, list);
     if (!hits.length) return null;
-    const hit = hits[0];
+    // of shapes whose faces lie in the same plane here, the one that is drawn on top (_syncStack)
+    let hit = hits[0];
+    const reach = hit.distance + Math.max(1e-3, hit.distance * 1e-6);
+    for (const h of hits) {
+      if (h.distance > reach) break;
+      const a = h.object.userData, b = hit.object.userData;
+      if (a.rank > b.rank || (a.rank === b.rank && a.order > b.order)) hit = h;
+    }
     const normal = hit.face
       ? hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize()
       : new THREE.Vector3(0, 0, 1);

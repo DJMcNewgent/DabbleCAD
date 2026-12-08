@@ -109,7 +109,7 @@ export class Gizmo {
     editor.on('selection', () => this.refresh());
     editor.on('transform', () => this.refresh());
     editor.on('doc', () => { this.refresh(); this._renderNotes(); });
-    editor.on('tool', () => { this._closeRotateBox(true); this.refresh(); });
+    editor.on('tool', () => { this._endAlignPreview(); this._closeRotateBox(true); this.refresh(); });
     viewport.onRender(() => this.layout());
   }
 
@@ -206,12 +206,21 @@ export class Gizmo {
       add(el, (b, c, o) => (axis === 'x' ? [along(b, c, 'x', k), b.min.y - o * 1.7, b.min.z]
         : axis === 'y' ? [b.min.x - o * 1.7, along(b, c, 'y', k), b.min.z]
           : [b.max.x + o * 0.9, b.max.y + o * 0.9, along(b, c, 'z', k)]), { group: 'align' });
-      let restore = null;
-      el.addEventListener('pointerenter', () => { if (!restore) { restore = this.editor.align(axis, mode, true); this._boxOnly(); } });
-      el.addEventListener('pointerleave', () => { if (restore) { restore(); restore = null; this._boxOnly(); } });
+      (this.alignItems || (this.alignItems = [])).push({ el, axis, mode });
+      // Resting the pointer on a dot shows what it would do. The dots stay where they are meanwhile:
+      // if they followed the shapes, the dot would slide from under the pointer, the preview would end,
+      // the dot would come back, and the shapes would jump to and fro.
+      const end = () => { const r = this.alignPreview; if (!r || r.el !== el) return false; this.alignPreview = null; r.restore(); return true; };
+      el.addEventListener('pointerenter', () => {
+        this._endAlignPreview();
+        this.alignPreview = { el, restore: () => {} }; // (set first: aligning moves the shapes, which asks for the box)
+        this.alignPreview.restore = this.editor.align(axis, mode, true);
+        this.viewport.requestRender();
+      });
+      el.addEventListener('pointerleave', () => { if (end()) this._boxOnly(); });
       el.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        if (restore) { restore(); restore = null; }
+        end();
         this.editor.align(axis, mode);
       });
     });
@@ -232,10 +241,36 @@ export class Gizmo {
 
   // ---------------------------------------------------------------- state
   _boxOnly() {
-    const nodes = this.editor.selectedNodes();
-    const b = nodes.length ? this.editor.bounds(nodes) : null;
+    if (this.alignPreview) { this.viewport.requestRender(); return; } // the dots keep still while one is tried
+    const ed = this.editor, nodes = ed.selectedNodes();
+    const b = nodes.length ? ed.bounds(nodes) : null;
     this.box = b && !b.isEmpty() ? b : null;
+    // the align dots go round the shape the others are aligned to, when one was picked
+    const anchor = ed.tool === 'align' && ed.alignAnchor && ed.node(ed.alignAnchor);
+    const ab = anchor ? ed.bounds([anchor]) : null;
+    this.alignBox = ab && !ab.isEmpty() ? ab : null;
+    this._markAligned();
     this.viewport.requestRender();
+  }
+
+  /** Put the shapes back if a dot was being tried (the tool ended, or another dot took over). */
+  _endAlignPreview() {
+    const r = this.alignPreview;
+    if (!r) return;
+    this.alignPreview = null;
+    r.restore();
+  }
+
+  /** A dot is light grey when there is nothing left for it to do: the shapes are already lined up there. */
+  _markAligned() {
+    const ed = this.editor;
+    if (ed.tool !== 'align' || !this.box) return;
+    const nodes = ed.movableNodes(), ref = this.alignBox || this.box;
+    const boxes = nodes.filter((n) => n.id !== ed.alignAnchor || !this.alignBox).map((n) => ed.bounds([n])).filter((b) => !b.isEmpty());
+    for (const { el, axis, mode } of this.alignItems) {
+      const at = (b) => (mode === 'min' ? b.min[axis] : mode === 'max' ? b.max[axis] : (b.min[axis] + b.max[axis]) / 2);
+      el.classList.toggle('gz-align-done', boxes.length > 0 && boxes.every((b) => Math.abs(at(b) - at(ref)) < 1e-6));
+    }
   }
 
   refresh() {
@@ -298,10 +333,11 @@ export class Gizmo {
       const c = b.getCenter(new THREE.Vector3());
       const o = vp.unitsPerPixel(c.clone().applyMatrix4(ed.frame)) * 30;
       const v = new THREE.Vector3();
+      const ab = this.alignBox || b, ac = ab.getCenter(new THREE.Vector3());
       this.topAt = null;
       for (const it of this.items) {
         if (!show[it.group]) { it.el.style.display = 'none'; continue; }
-        const arr = it.pos(b, c, o);
+        const arr = it.group === 'align' ? it.pos(ab, ac, o) : it.pos(b, c, o);
         v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
         vp.project(v, p);
         if (p.behind) { it.el.style.display = 'none'; continue; }
