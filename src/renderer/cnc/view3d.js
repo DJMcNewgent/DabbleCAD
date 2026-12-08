@@ -2,6 +2,7 @@
 // Z is up. Coordinates are job coordinates (Z = 0 at the top of the material).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const WOOD = new THREE.Color('#dcbf8f'), CUT = new THREE.Color('#9a6a3c'), DEEP = new THREE.Color('#5d3d22');
 
@@ -65,6 +66,7 @@ export class PathView3D {
     this.container = container;
     this.renderer = new THREE.WebGLRenderer({ antialias, alpha: false });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.localClippingEnabled = true;
     this.canvas = this.renderer.domElement;
     this.canvas.className = 'cnc-view3d-canvas';
     this.canvas.setAttribute('aria-label', '3D view of the job');
@@ -257,6 +259,7 @@ export class PathView3D {
     pos.needsUpdate = true;
     this.surface.geometry.computeBoundingSphere();
     this._linkUnder(sim);
+    this._applyFinished();
     this.render();
   }
 
@@ -339,7 +342,93 @@ export class PathView3D {
       this.edgeMesh = new THREE.Mesh(eg, new THREE.MeshLambertMaterial({ color: this.colors.cut.clone(), side: THREE.DoubleSide }));
       this.stockGroup.add(this.edgeMesh);
     }
+    this._applyFinished();
     this.render();
+  }
+
+  /**
+   * The finished piece, drawn from the design itself instead of from the grid of heights: the part as
+   * the model's own triangles and the frame cut along a smooth line. (A grid of heights cannot draw an
+   * upright wall without steps, however fine it is.) spec: see finishedSpec in twoside.js; null takes
+   * it away. It is shown with showFinished.
+   */
+  setFinished(spec) {
+    if (this.finished) { this.scene.remove(this.finished); this.finished.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); }); }
+    this.finished = null;
+    if (!spec) { this._applyFinished(); this.render(); return; }
+    const g = new THREE.Group(), st = spec.stock, t = spec.t;
+    const x0 = st.x0, y0 = st.y0, x1 = x0 + st.w, y1 = y0 + st.h;
+    const depth = spec.final ? t : Math.max(0.01, Math.min(t, spec.floor));
+    const material = () => {
+      const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, side: THREE.DoubleSide });
+      const u = { uTop: { value: this.colors.top.clone() }, uCut: { value: this.colors.cut.clone() }, uDeep: { value: this.colors.deep.clone() }, uThick: { value: Math.max(0.01, t) } };
+      mat.onBeforeCompile = (shader) => {
+        Object.assign(shader.uniforms, u);
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vWorldZ;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldZ = (modelMatrix * vec4(transformed, 1.0)).z;');
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vWorldZ;\nuniform vec3 uTop;\nuniform vec3 uCut;\nuniform vec3 uDeep;\nuniform float uThick;')
+          .replace('#include <color_fragment>', 'diffuseColor.rgb = vWorldZ > -0.03 ? uTop : mix(uCut, uDeep, clamp(-vWorldZ / uThick, 0.0, 1.0));');
+      };
+      return mat;
+    };
+    const ring = (pts, Kind) => { const p = new Kind(); pts.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); p.closePath(); return p; };
+    // the frame: the material with the channel (and the pin holes) cut out of it
+    const frame = ring([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], THREE.Shape);
+    for (const hole of spec.holes) frame.holes.push(ring(hole, THREE.Path));
+    for (const p of spec.pins) { const c = new THREE.Path(); c.absarc(p.x, p.y, p.r, 0, Math.PI * 2, true); frame.holes.push(c); }
+    let geo = new THREE.ExtrudeGeometry([frame, ...spec.islands.map((l) => ring(l, THREE.Shape))], { depth, bevelEnabled: false, curveSegments: 16 });
+    geo.translate(0, 0, -depth);
+    geo.deleteAttribute('uv');
+    g.add(new THREE.Mesh(toCreasedNormals(geo, Math.PI / 5), material()));
+    // with only one side cut, the rest of the thickness is still solid under the channel
+    if (!spec.final && depth < t - 0.01) { const box = new THREE.BoxGeometry(st.w, st.h, t - depth); box.translate(x0 + st.w / 2, y0 + st.h / 2, -(depth + t) / 2); g.add(new THREE.Mesh(box, material())); }
+    for (const b of spec.tabs) {
+      const top = b.zTop, bot = spec.final ? b.zBot : -depth;
+      if (!(top - bot > 0.01)) continue;
+      const box = new THREE.BoxGeometry(b.to - b.from, b.w, top - bot);
+      box.translate((b.from + b.to) / 2, 0, (top + bot) / 2);
+      box.rotateZ(Math.atan2(b.oy, b.ox));
+      box.translate(b.x, b.y, 0);
+      g.add(new THREE.Mesh(box, material()));
+    }
+    for (const pos of spec.parts) {
+      // seen from outside: if laying the model on the material has turned it inside out, every triangle is turned back
+      let vol = 0;
+      for (let i = 0; i < pos.length; i += 9) vol += pos[i] * (pos[i + 4] * pos[i + 8] - pos[i + 5] * pos[i + 7]) - pos[i + 1] * (pos[i + 3] * pos[i + 8] - pos[i + 5] * pos[i + 6]) + pos[i + 2] * (pos[i + 3] * pos[i + 7] - pos[i + 4] * pos[i + 6]);
+      if (vol < 0) for (let i = 0; i < pos.length; i += 9) for (let q = 0; q < 3; q++) { const v = pos[i + 3 + q]; pos[i + 3 + q] = pos[i + 6 + q]; pos[i + 6 + q] = v; }
+      let pg = new THREE.BufferGeometry();
+      pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      pg = toCreasedNormals(pg, Math.PI / 5);
+      const mat = material();
+      // with only one side cut, the lower half of the part is still inside the material
+      if (!spec.final) mat.clippingPlanes = [new THREE.Plane(new THREE.Vector3(0, 0, 1), depth + 0.005)];
+      g.add(new THREE.Mesh(pg, mat));
+    }
+    if (spec.final) {
+      // the piece lies turned over: side B is up
+      g.matrixAutoUpdate = false;
+      if (spec.flip === 'y') g.matrix.set(1, 0, 0, 0, 0, -1, 0, 2 * y0 + st.h, 0, 0, -1, -t, 0, 0, 0, 1);
+      else g.matrix.set(-1, 0, 0, 2 * x0 + st.w, 0, 1, 0, 0, 0, 0, -1, -t, 0, 0, 0, 1);
+    }
+    this.finished = g;
+    this.scene.add(g);
+    this._applyFinished();
+    this.render();
+  }
+
+  /** Show the finished piece in place of the simulated surface (or the surface again). */
+  showFinished(on) {
+    on = !!on;
+    if (this._finishedOn === on) return;
+    this._finishedOn = on;
+    this._applyFinished();
+    this.render();
+  }
+
+  _applyFinished() {
+    const on = !!this._finishedOn && !!this.finished;
+    if (this.finished) this.finished.visible = on;
+    for (const m of [this.surface, this.underMesh, this.edgeMesh]) if (m) m.visible = !on;
   }
 
   /** Tell each face of the stock how high the other one is, so the places cut right through are left open. */

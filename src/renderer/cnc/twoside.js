@@ -65,7 +65,35 @@ export function partFromTriangles(pos, viewName = 'top', res = 700) {
       if (!mask[i]) { top[i] = z; bot[i] = z; mask[i] = 1; } else { if (z > top[i]) top[i] = z; if (z < bot[i]) bot[i] = z; }
     }
   }
-  return { w, h: hgt, top, bot, mask, mm: [du, dv, dd] };
+  return { w, h: hgt, top, bot, mask, mm: [du, dv, dd], xf: { u0, v1, d0, s, dd } };
+}
+
+/**
+ * The triangles of the model themselves, laid on the same grid as the height maps: for every corner,
+ * the pixel it is over (x, y) and how high it is (0..1 of the model's thickness). The finished part is
+ * drawn from these, so it is as smooth as the model is.
+ */
+export function meshFromTriangles(pos, viewName, part) {
+  const V = VIEWS[viewName] || VIEWS.top, x = part.xf, n = Math.floor(pos.length / 9) * 3, out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = pos[i * 3], b = pos[i * 3 + 1], c = pos[i * 3 + 2];
+    out[i * 3] = (a * V.u[0] + b * V.u[1] + c * V.u[2] - x.u0) * x.s;
+    out[i * 3 + 1] = (x.v1 - (a * V.v[0] + b * V.v[1] + c * V.v[2])) * x.s;
+    out[i * 3 + 2] = Math.max(0, Math.min(1, (a * V.d[0] + b * V.d[1] + c * V.d[2] - x.d0) / x.dd));
+  }
+  return out;
+}
+
+/** The triangles packed to keep in the design: 16 bits a number. */
+export function packMesh(mesh, part) {
+  const n = mesh.length / 3, u = new Uint8Array(n * 6), k = [65535 / part.w, 65535 / part.h, 65535];
+  for (let i = 0; i < n * 3; i++) { const v = Math.max(0, Math.min(65535, Math.round(mesh[i] * k[i % 3]))); u[i * 2] = v & 255; u[i * 2 + 1] = v >> 8; }
+  return toB64(zlibSync(u, { level: 6 }));
+}
+export function unpackMesh(text, rec) {
+  const u = unzlibSync(fromB64(text)), n = Math.floor(u.length / 6), out = new Float32Array(n * 3), k = [rec.w / 65535, rec.h / 65535, 1 / 65535];
+  for (let i = 0; i < n * 3; i++) out[i] = (u[i * 2] | (u[i * 2 + 1] << 8)) * k[i % 3];
+  return out;
 }
 
 const toB64 = (bytes) => { let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(bin); };
@@ -210,13 +238,13 @@ export function sideHeightmap(a) {
       const kk = jj * nx + ii;
       if (dep[kk] > lim) dep[kk] = lim;
     }
-    tabsAt.push([x0 + pi * cell, y0 + pj * cell]);
+    tabsAt.push([x0 + pi * cell, y0 + pj * cell, ox, oy, mid[best], far]);
   }
 
   const data = new Float32Array(n);
   let deepest = 0;
   for (let k = 0; k < n; k++) { data[k] = 1 - dep[k] / t; if (dep[k] > deepest) deepest = dep[k]; }
-  return { data, w: nx, h: ny, x0, y0, cell, split, moat, deepest, tabsAt, edge: edge.length };
+  return { data, w: nx, h: ny, x0, y0, cell, split, moat, deepest, tabsAt, edge: edge.length, dist, reach };
 }
 
 // ---------------------------------------------------------------- the part on the material
@@ -231,6 +259,18 @@ export function partData(ws, s) {
   const part = unpackPart(s.part);
   cache.set(s.id, { rev, part });
   return part;
+}
+
+/** The triangles of a part's model, when they are known: kept from when it was opened, or out of the design. */
+export function partMeshOf(ws, s) {
+  const cache = ws._partMesh || (ws._partMesh = new Map());
+  const have = cache.get(s.id), rev = s.part.rev || 0;
+  if (have && have.rev === rev) return have.mesh;
+  if (!s.part.mesh) return null;
+  let mesh = null;
+  try { mesh = unpackMesh(s.part.mesh, s.part); } catch { return null; }
+  cache.set(s.id, { rev, mesh });
+  return mesh;
 }
 
 /** How the part sits in the material: its size as drawn, how thick it is, and whether that fits. */
@@ -337,6 +377,131 @@ export function partWarnings(ws) {
   return out;
 }
 
+// ---------------------------------------------------------------- the finished piece, for the 3D view
+/** The closed lines along which a grid of numbers crosses `level`, as [[x, y], ...] in grid squares. Null if a line runs off the grid. */
+function contours(F, nx, ny, level) {
+  const next = new Map(), at = new Map();
+  const point = (e) => {
+    if (at.has(e)) return;
+    const k = e >> 1, m = e & 1 ? k + nx : k + 1, a = F[k], b = F[m], f = Math.max(0, Math.min(1, (level - a) / (b - a || 1)));
+    const i = k % nx, j = (k - i) / nx;
+    at.set(e, e & 1 ? [i, j + f] : [i + f, j]);
+  };
+  const link = (a, b) => { point(a); point(b); (next.get(a) || next.set(a, []).get(a)).push(b); (next.get(b) || next.set(b, []).get(b)).push(a); };
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const k = j * nx + i;
+    const c = (F[k] <= level ? 1 : 0) | (F[k + 1] <= level ? 2 : 0) | (F[k + nx + 1] <= level ? 4 : 0) | (F[k + nx] <= level ? 8 : 0);
+    if (c === 0 || c === 15) continue;
+    const B = 2 * k, L = 2 * k + 1, R = 2 * (k + 1) + 1, T = 2 * (k + nx);
+    switch (c) {
+      case 1: case 14: link(L, B); break;
+      case 2: case 13: link(B, R); break;
+      case 3: case 12: link(L, R); break;
+      case 4: case 11: link(R, T); break;
+      case 6: case 9: link(B, T); break;
+      case 7: case 8: link(L, T); break;
+      default: link(L, B); link(R, T);
+    }
+  }
+  const loops = [], seen = new Set();
+  for (const start of next.keys()) {
+    if (seen.has(start)) continue;
+    const loop = [];
+    let prev = -1, e = start;
+    for (;;) {
+      seen.add(e); loop.push(at.get(e));
+      const n = next.get(e);
+      if (n.length !== 2) return null;
+      const to = n[0] !== prev ? n[0] : n[1];
+      prev = e; e = to;
+      if (e === start) break;
+      if (seen.has(e)) return null;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+  return loops;
+}
+
+/** A closed line with the points left out that lie on a straight run (within tol). */
+function thin(pts, tol) {
+  const out = [pts[0]];
+  let a = 0;
+  for (let i = 2; i <= pts.length; i++) {
+    const p = pts[a], q = pts[i % pts.length], dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1;
+    let far = 0;
+    for (let m = a + 1; m < i; m++) far = Math.max(far, Math.abs((pts[m][0] - p[0]) * dy - (pts[m][1] - p[1]) * dx) / len);
+    if (far > tol || i - a > 40) { a = i - 1; out.push(pts[a]); }
+  }
+  return out;
+}
+/** A closed line with the small wobble of the grid taken out of it: every point moves towards the middle of its two neighbours. */
+function relax(pts, times) {
+  let a = pts;
+  for (let q = 0; q < times; q++) {
+    const n = a.length, b = new Array(n);
+    for (let i = 0; i < n; i++) { const p = a[(i + n - 1) % n], c = a[i], d = a[(i + 1) % n]; b[i] = [(p[0] + 2 * c[0] + d[0]) / 4, (p[1] + 2 * c[1] + d[1]) / 4]; }
+    a = b;
+  }
+  return a;
+}
+const areaOf = (pts) => { let s = 0; for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; s += p[0] * q[1] - q[0] * p[1]; } return s / 2; };
+const within = (p, pts) => { let inn = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inn = !inn; } return inn; };
+
+/**
+ * The piece as it is when a side is done, for the 3D view to draw cleanly: the frame with the channel
+ * cut out of it along a smooth line, the tabs, the pin holes, and the part itself as the model's own
+ * triangles. face 'A': only side A is cut. face 'B': both are, and the piece lies turned over.
+ * Everything is in side A's job coordinates. Null when it cannot be drawn this way (the model's
+ * triangles are not known, or the channel runs off the material).
+ */
+export function finishedSpec(ws, face) {
+  const parts = ws.doc.shapes.filter((s) => isPart(s) && ws.cutOf(s).mode === 'part');
+  if (!parts.length) return null;
+  const st = ws.stock(), t = ws.job.t, tab = tabOf(ws), pin = pinOf(ws);
+  const spec = { t, stock: st, final: face === 'B', flip: flipOf(ws), floor: 0, holes: [], islands: [], tabs: [], pins: [], parts: [] };
+  for (const s of parts) {
+    const mesh = partMeshOf(ws, s);
+    if (!mesh) return null;
+    const hm = partHeightmap(ws, s, 'A');
+    if (!hm) return null;
+    const raw = contours(hm.dist, hm.w, hm.h, hm.reach);
+    if (!raw || !raw.length) return null;
+    const loops = raw.map((l) => thin(relax(l.map((p) => [hm.x0 + p[0] * hm.cell, hm.y0 + p[1] * hm.cell]), 6), 0.004)).filter((l) => l.length >= 3);
+    loops.sort((a, b) => Math.abs(areaOf(b)) - Math.abs(areaOf(a)));
+    for (let i = 0; i < loops.length; i++) {
+      const l = loops[i];
+      if (l.some((p) => p[0] < st.x0 + 0.05 || p[1] < st.y0 + 0.05 || p[0] > st.x0 + st.w - 0.05 || p[1] > st.y0 + st.h - 0.05)) return null;
+      let depth = 0;
+      for (let m = 0; m < i; m++) if (within(l[0], loops[m])) depth++;
+      // a line inside the channel's own line goes round a piece of the material left standing in a hole of the part
+      (depth % 2 ? spec.islands : spec.holes).push(l);
+    }
+    spec.floor = Math.max(spec.floor, hm.moat);
+    const info = partInfo(ws, s), Hm = Math.min(info.Hm, info.t), tabT = Math.min(tab.t, t);
+    for (const [x, y, ox, oy, mid, far] of hm.tabsAt) {
+      const top = Math.max(0, Math.min(t, mid - tabT / 2)), under = Math.max(0, Math.min(t, t - mid - tabT / 2));
+      spec.tabs.push({ x, y, ox, oy, from: -TAB_IN, to: far, w: tab.w, zTop: -top, zBot: -(t - under) });
+    }
+    // a pixel of the part -> job coordinates: the same sum everywhere, so three points give it
+    const at = (fx, fy) => ws.toJob(apply(s.m, [((fx + 0.5) / s.part.w) * s.w, ((fy + 0.5) / s.part.h) * s.h]));
+    const o = at(0, 0), ex = at(1, 0), ey = at(0, 1), pos = new Float32Array(mesh.length);
+    const ax = ex[0] - o[0], ay = ex[1] - o[1], bx = ey[0] - o[0], by = ey[1] - o[1];
+    for (let i = 0; i < mesh.length; i += 3) {
+      const fx = mesh[i], fy = mesh[i + 1];
+      pos[i] = o[0] + ax * fx + bx * fy; pos[i + 1] = o[1] + ay * fx + by * fy;
+      pos[i + 2] = -(info.zoff + (1 - mesh[i + 2]) * Hm);
+    }
+    spec.parts.push(pos);
+  }
+  for (const hh of pinHoles(ws)) {
+    const p = ws.toJob(hh.at), r = pin.dia / 2;
+    if (p[0] - r < st.x0 + 0.05 || p[1] - r < st.y0 + 0.05 || p[0] + r > st.x0 + st.w - 0.05 || p[1] + r > st.y0 + st.h - 0.05) continue;
+    if (spec.holes.some((l) => within(p, l) || l.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < r + 0.05))) continue;
+    spec.pins.push({ x: p[0], y: p[1], r });
+  }
+  return spec;
+}
+
 /** A marker for a flip pin, or for a tab, to drag about in the drawing. */
 export function makeMarker(ws, role, at) {
   const d = role === 'pin' ? pinOf(ws).dia : tabOf(ws).w;
@@ -395,6 +560,11 @@ export async function addPart(ws, raw, { view = 'top', width = 0, res = 0 } = {}
   shape.cut = { mode: 'part', depth: j.t, invert: false, finish: 'normal' };
   ws.images.set(shape.id, img);
   (ws._partCache || (ws._partCache = new Map())).set(shape.id, { rev: 1, part });
+  // the model's own triangles, for drawing the finished part. They go into the design too unless the
+  // model is very big (a phone keeps its designs in a small store).
+  const mesh = meshFromTriangles(raw.positions, view, part);
+  (ws._partMesh || (ws._partMesh = new Map())).set(shape.id, { rev: 1, mesh });
+  if (mesh.length / 9 <= (typeof window !== 'undefined' && window.dabbleNative ? 400000 : 40000)) shape.part.mesh = packMesh(mesh, part);
   const b = { x0: (j.w - w) / 2, y0: (j.h - hgt) / 2, x1: (j.w + w) / 2, y1: (j.h + hgt) / 2 };
   const moat = moatWidth(ws) + ws.bit().dia / 2;
   const box = { x0: b.x0 - moat, y0: b.y0 - moat, x1: b.x1 + moat, y1: b.y1 + moat };

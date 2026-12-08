@@ -863,6 +863,9 @@ export class CncWorkspace extends LaserWorkspace {
     this._animate(pv.events.length, 30);
   }
 
+  /** Called each time the 3D view has been brought up to date with the simulation. */
+  _previewShown(pv) { void pv; }
+
   /** How many squares the 3D view has along the longer side of the material. A finer grid where there is a mouse: a phone or tablet draws the coarser one without stalling. */
   _simRes(stock) { void stock; return this.app.settings.smoke ? 160 : window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 420 : 600; }
 
@@ -878,6 +881,7 @@ export class CncWorkspace extends LaserWorkspace {
       for (let i = pv.sim.done - 1; i >= 0 && !last; i--) { const e = pv.events[i]; if (e.t === 'move' && e.x != null) last = e; }
       const sec = last ? pv.sections[last.s] : null;
       pv.view.setTool(pv.sim.done < pv.events.length && last ? [last.x, last.y, last.z] : null, sec && sec.tool);
+      this._previewShown(pv);
       if (pv.sim.done < target && pv.open) pv.raf = requestAnimationFrame(step);
     };
     step();
@@ -922,6 +926,7 @@ export class CncWorkspace extends LaserWorkspace {
       pv.slider.value = Math.round((at / n) * 1000);
       const sec = tip && ev[at] ? pv.sections[ev[at].s] : null;
       pv.view.setTool(tip, sec && sec.tool);
+      this._previewShown(pv);
       if (f < 1 && pv.open) pv.raf = requestAnimationFrame(step); else pv.playing = false;
     };
     step();

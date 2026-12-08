@@ -13,7 +13,7 @@ const near = (a, b, eps = 0.02) => Math.abs(a - b) <= eps;
 // rest at once, so only the frame that shows it is waited for.
 const settle = async () => {
   await wait(250);
-  { const pv = ws.preview; if (pv && pv.sim && pv.events && !pv.playing) pv.sim.run(pv.events, pv.sections); }
+  { const pv = ws.preview; if (pv && pv.sim && pv.events && !pv.playing) { pv.sim.run(pv.events, pv.sections); ws._previewShown(pv); } }
   for (let i = 0; i < 2400; i++) { const pv = ws.preview; if (pv && !pv.playing && pv.sim && pv.events && pv.sim.done >= pv.events.length && (!ws.hasPart() || ws.face !== 'B' || (ws._under && ws._under.ready))) break; await wait(50); }
   await wait(60);
 };
@@ -304,7 +304,30 @@ const t = ws.job.t;
   const v = ws.preview.view, st = ws.stock(), cx = st.x0 + st.w / 2, cy = st.y0 + st.h / 2;
   const look = async (x, y, z, name) => { v.controls.target.set(cx, cy, -9); v.camera.position.set(cx + x, cy + y, z); v.controls.update(); v.render(); await shot(name); };
   await look(-50, -90, 80, 'part-3d-above');
+  // carved to the end, the piece is drawn from the model itself; part-way, from the simulation
+  const fin = () => [!!ws.preview.finOk, !!v.finished && v.finished.visible, !!v.surface && v.surface.visible];
+  check('finished-shown-a', fin().join() === 'true,true,false', fin());
+  const specA = T.finishedSpec(ws, 'A'), specB = T.finishedSpec(ws, 'B');
+  check('finished-spec', !!specA && !!specB && specA.holes.length === 1 && specA.tabs.length === 4 && specA.pins.length === 2 && specA.parts[0].length === positions.length && !specA.final && specB.final && specA.floor > 5 && specA.floor < 13,
+    specA && [specA.holes.length, specA.tabs.length, specA.pins.length, specA.parts[0].length, positions.length, specA.floor]);
+  { // the channel's line keeps clear of the part by the width of the channel, all the way round
+    const b = L.model.boundsOf([s]), c = ws.toJob([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]);
+    const rr = specA.holes[0].map((p) => Math.hypot(p[0] - c[0], p[1] - c[1]));
+    check('finished-channel-line', specA.holes[0].length > 40 && Math.min(...rr) > 18 && Math.max(...rr) < 60, [specA.holes[0].length, r2(Math.min(...rr)), r2(Math.max(...rr))]);
+    let zl = 0, zh = -99; const pp = specA.parts[0]; for (let i = 2; i < pp.length; i += 3) { zl = Math.min(zl, pp[i]); zh = Math.max(zh, pp[i]); }
+    check('finished-part-placed', zh <= 0.001 && zl >= -18.001 && zh - zl > 5, [r2(zh), r2(zl)]);
+  }
+  { // the triangles kept in the design are the ones that were opened
+    const back = T.unpackMesh(s.part.mesh, s.part), have = T.partMeshOf(ws, s);
+    let worst = 0; for (let i = 0; i < have.length; i++) worst = Math.max(worst, Math.abs(back[i] - have[i]));
+    check('mesh-kept', back.length === have.length && have.length === positions.length && worst < 0.02, [back.length, have.length, worst]);
+  }
+  ws._scrub(0.5); await wait(100);
+  check('part-way-simulated', fin().join() === 'true,false,true', fin());
+  await settle();
+  check('finished-again', fin().join() === 'true,true,false', fin());
   ws.setFace('B'); await settle();
+  check('finished-shown-b', fin().join() === 'true,true,false' && v.finished.matrix.elements[10] === -1, fin());
   await look(-50, -90, 80, 'part-3d-b-above');
   await look(-50, -90, -95, 'part-3d-below');
   await look(0, -150, -9, 'part-3d-edge');

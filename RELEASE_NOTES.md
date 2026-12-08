@@ -1,3 +1,20 @@
+Version 2.5.3 draws a finished whole part as smooth as its model.
+
+- **The finished piece is drawn from the model itself.** When a side has been carved to the end, the 3D view of Visual CNC now shows the part as the model's own surface, with the frame, the channel round the part, the tabs and the pin holes drawn along clean lines. Before, everything was drawn from a grid of heights, which shows every upright wall and edge as small steps however fine it is.
+- **The cutting is still there to watch.** Press play or drag the slider and the view shows the simulated cutting, pass by pass, as before. At the end it changes to the finished piece.
+- **Side A and Side B.** Side A shows the top half of the part standing in its channel; Side B shows the piece turned over with both sides done.
+- **A plainer warning about flat bits.** With only a flat end mill, sloping and rounded faces really do come out in small steps that have to be sanded. The card of the part now says so, and suggests a ball-nose bit as the detail bit.
+
+**Good to know**
+
+- The finished picture is the model, not a measurement of the cut: inside corners a round bit cannot reach, the small steps a flat bit leaves, and overhangs that are left solid are only seen in the simulated cutting (drag the slider back a little).
+- A whole part that is already in a design does not have its model stored. Bring the model in again to get the smooth picture.
+- A design with a whole part is larger than before, because the model is kept in it.
+- Checked by automated tests and by the 3D preview, not yet on a real machine.
+
+Download `DabbleCAD-2.5.3-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.5.2 makes a whole part smooth in the 3D view of Visual CNC, and lets you drag its tabs and flip pins.
 
 - **No more stepped walls.** A wall that runs at a slant was drawn as a row of small steps, with stripes down it, and so were holes and the sides of the part. The 3D view of a job with a whole part now works on a much finer grid (about 0.1 mm on a small piece of material, where it was 0.3 mm or more), each wall is lit evenly, and the outline of the model is kept more finely.

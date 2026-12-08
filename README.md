@@ -9,6 +9,14 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 8 December 2026 (version 2.5.3)
+
+New in version 2.5.3:
+
+- **Whole parts, drawn like the model:** carved to the end, a part cut from both sides is shown
+  as the model's own smooth surface in a cleanly cut frame; play or drag the slider to watch the
+  simulated cutting.
+
 ## Update: 8 December 2026 (version 2.5.2)
 
 New in version 2.5.2:

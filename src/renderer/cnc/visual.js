@@ -487,7 +487,7 @@ export class VisualCncWorkspace extends CncWorkspace {
   }
 
   load(doc) {
-    this.face = 'A'; this._under = null; this._partCache = null;
+    this.face = 'A'; this._under = null; this._partCache = null; this._partMesh = null;
     super.load(doc);
     if (this.preview) { this._stockKey = null; this._compute(); this._startPreview(true); }
   }
@@ -505,8 +505,10 @@ export class VisualCncWorkspace extends CncWorkspace {
    * when that side's job is done: the part is seen whole. That side is worked out in the background.
    */
   _startPreview(resetView = false) {
+    if (this.preview) { this.preview.finKey = null; this.preview.infoBase = null; }
     super._startPreview(resetView);
     const pv = this.preview;
+    pv.infoBase = pv.info.textContent;
     cancelAnimationFrame(this._underRaf);
     if (this.faceSeg) {
       const part = this.hasPart();
@@ -536,6 +538,30 @@ export class VisualCncWorkspace extends CncWorkspace {
       if (this.preview) { this.preview.view.setUnder(sim, flip); this.preview.view.setSurface(this.preview.sim); }
     };
     step();
+  }
+
+  /**
+   * When a side of a whole part has been carved to the end, the 3D view draws the finished piece from
+   * the design itself: the part as its model and the frame along smooth lines. While the job is played
+   * or the slider is part-way, it shows the simulated cutting.
+   */
+  _previewShown(pv) {
+    const done = pv.sim.done >= pv.events.length;
+    let on = false;
+    if (done && this.hasPart()) {
+      const key = this.face || 'A';
+      if (pv.finKey !== key) {
+        pv.finKey = key;
+        let spec = null;
+        // (anything else that is cut in the same job is only in the simulation)
+        if (this.doc.toolpaths.every((tp) => !tp.enabled || /^v:(part|pins)/.test(tp.id))) { try { spec = two.finishedSpec(this, key); } catch (err) { console.warn(err); } }
+        pv.view.setFinished(spec);
+        pv.finOk = !!spec;
+      }
+      on = !!pv.finOk;
+    }
+    pv.view.showFinished(on);
+    if (pv.infoBase != null) { const text = pv.infoBase + (on ? ' · the finished piece, drawn from the model' : ''); if (pv.info.textContent !== text) pv.info.textContent = text; }
   }
 
   // ---------------------------------------------------------------- panels
@@ -662,7 +688,8 @@ export class VisualCncWorkspace extends CncWorkspace {
         + (info.fits ? (info.zoff > 0.05 ? `${show1(info.zoff)} ${u.name} is cut away above and below it.` : 'It uses the whole thickness.') : 'It is too thick for this material: make it smaller.')
         + (info.fits && info.zoff > Math.max(3, info.Hm * 0.25) ? ` Material nearer ${show1(Math.ceil(info.Hm + 1))} ${u.name} thick would be much quicker to carve, and the part would not sit at the bottom of a deep pit.` : '')),
       selectRow('Surface', cut.finish, FINISH_CHOICES, (v) => this.setCut({ finish: v }), { key: 'vc-finish', title: 'How close together the finishing passes are: closer is smoother and takes longer' }),
-      h('div', { class: 'insp-note' }, (fineBit ? `Each side is roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : `Each side is roughed out and finished with the ${toolLabel(bit, j.units)}.`) + (((fineBit || bit).type === 'ball') ? '' : ' A ball-nose bit gives a smoother surface.')),
+      h('div', { class: 'insp-note' }, (fineBit ? `Each side is roughed out with the ${toolLabel(bit, j.units)}, then finished with the ${toolLabel(fineBit, j.units)}.` : `Each side is roughed out and finished with the ${toolLabel(bit, j.units)}.`) + (((fineBit || bit).type === 'ball') ? '' : ' A flat bit leaves sloping and rounded faces in small steps, to sand off afterwards: choose a ball-nose bit as the detail bit for a smooth surface.')
+        + (two.partMeshOf(this, s) ? '' : ' Bring the model in again to see the finished piece drawn smooth in the 3D view.')),
       selectRow('Turn the material over', two.flipOf(this), two.FLIPS, (v) => { j.flip = v; this.commit(); }, { key: 'vc-flip', title: 'How you turn the piece over between side A and side B. The pink line in the drawing is the line it turns about.' }),
       h('div', { class: 'le-sub' }, `Tabs (${tabs})`),
       h('div', { class: 'insp-note' }, 'Small bridges that hold the part in the material until both sides are cut. Each orange dot is one: drag it, delete it, or add more. Cut them through and sand them off afterwards.'),
