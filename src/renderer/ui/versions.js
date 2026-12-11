@@ -1,11 +1,11 @@
 // Version history: earlier copies of a design, kept as it is saved, that can be brought back.
 import { h, clear, modal, button, toast, confirmDialog, promptDialog } from './dom.js';
-import { platform, isDesktop, isAndroid } from '../platform.js';
+import { platform, isDesktop, isMobileApp, deviceName } from '../platform.js';
 import { serializeDoc, deserializeDoc, countShapes, uid } from '../core/doc.js';
 
 export const AUTO_EVERY_MS = 10 * 60 * 1000; // an automatic version at most this often
 // a browser tab only has a few megabytes of storage for everything
-const roomy = isDesktop || isAndroid;
+const roomy = isDesktop || isMobileApp;
 export const MAX_AUTO = roomy ? 15 : 3;
 export const MAX_NAMED = roomy ? 40 : 4;
 const MAX_BYTES = roomy ? 60e6 : 400e3;
@@ -97,7 +97,7 @@ export function versionsDialog(app) {
 
   m.body.append(
     h('div', { class: 'version-head' },
-      h('div', { class: 'insp-note', style: { flex: 1 } }, `Earlier versions of “${app.editor.doc.name}”, newest first. They are stored on this ${isAndroid ? 'device' : 'computer'} with your designs.`),
+      h('div', { class: 'insp-note', style: { flex: 1 } }, `Earlier versions of “${app.editor.doc.name}”, newest first. They are stored on this ${deviceName} with your designs.`),
       button({ label: 'Keep this version', icon: 'star', cls: 'btn-primary', title: 'Save the design as it is now, under a name', onClick: async () => {
         const label = await promptDialog('Keep this version', 'Name', 'Before changes');
         if (label == null) return;

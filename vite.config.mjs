@@ -15,6 +15,8 @@ export default defineConfig({
     outDir: path.join(here, 'dist'),
     emptyOutDir: true,
     target: 'chrome120',
+    // the iPad app runs in Safari's engine, which still needs some -webkit- names (user-select)
+    cssTarget: ['chrome120', 'safari17'],
     chunkSizeWarningLimit: 4000,
     assetsInlineLimit: 0,
   },

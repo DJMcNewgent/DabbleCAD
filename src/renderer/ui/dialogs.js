@@ -1,6 +1,6 @@
 // Dialogs: settings, grid, export, shortcuts, statistics, pattern, notes.
 import { h, modal, button, toast, clear } from './dom.js';
-import { platform, isDesktop } from '../platform.js';
+import { platform, isDesktop, deviceName } from '../platform.js';
 import { EXPORT_FORMATS } from '../core/io.js';
 import { formatLength } from '../view/gizmo.js';
 import { countShapes } from '../core/doc.js';
@@ -268,7 +268,7 @@ export function updateDialog(app, known = null) {
 
 const WELCOME = [
   ['Welcome to DabbleCAD', 'Build things for 3D printing by combining simple shapes. This short guide covers the basics; it takes about a minute.', [
-    'Everything runs on this computer. Your designs are saved here automatically.',
+    `Everything runs on this ${deviceName}. Your designs are saved here automatically.`,
     'You can reopen this guide any time from the ? button in the top bar.']],
   ['1. Put a shape on the workplane', null, [
     'Drag a shape from the panel on the right onto the grid, or click it and then click where you want it.',
@@ -404,7 +404,7 @@ export function aboutDialog(app) {
   const link = h('a', { href: 'https://github.com/DJMcNewgent', target: '_blank', rel: 'noreferrer', class: 'about-link' }, 'github.com/DJMcNewgent');
   m.body.append(
     h('div', { class: 'about-head' }, app.logoMark(), h('div', {}, h('div', { class: 'about-name' }, 'DabbleCAD'), h('div', { class: 'insp-note' }, `Version ${app.settings.version || '1.0.0'}`))),
-    h('p', { class: 'modal-text' }, 'A desktop app for 3D design and laser work: build with shapes, holes and groups, then export for printing or send jobs to a laser.'),
+    h('p', { class: 'modal-text' }, `${isDesktop ? 'A desktop app' : 'An app'} for 3D design and laser work: build with shapes, holes and groups, then export for printing or send jobs to a laser.`),
     h('div', { class: 'stat-grid' },
       h('span', {}, 'Created by'), h('span', {}, 'DJMcNewgent'),
       h('span', {}, 'GitHub'), h('span', {}, link),

@@ -4,6 +4,7 @@ import { CATALOG, CATEGORIES, nodeFromCatalog } from '../core/shapes.js';
 import { serializeDoc, deserializeDoc, makeGroup, cloneNode, uid, walk } from '../core/doc.js';
 import { ensureFont } from '../core/fonts.js';
 import { thumbnail, dropThumbnail } from '../view/thumbs.js';
+import { isIOS } from '../platform.js';
 
 const STORE_KEY = 'dabble.creations';
 
@@ -123,7 +124,8 @@ export class ShapesPanel {
         window.addEventListener('pointercancel', () => window.removeEventListener('pointerup', upOnce), { once: true });
         return;
       }
-      const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch';
+      // (an Apple Pencil scrolls a list like a finger does)
+      const sx = e.clientX, sy = e.clientY, touch = e.pointerType === 'touch' || (isIOS && e.pointerType === 'pen');
       const move = (ev) => {
         const dx = ev.clientX - sx, dy = ev.clientY - sy;
         if (Math.hypot(dx, dy) < 6) return;

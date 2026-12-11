@@ -16,6 +16,7 @@
     "package:mac": "npm run build && electron-builder --mac --x64 --arm64 --publish never",
     "package:linux": "npm run build && electron-builder --linux --x64 --publish never",
     "package:android": "node tools/android.js",
+    "package:ios": "node tools/ios.js",
     "test": "vite build && node tools/run.js --smoke=tools/smoke3.js",
     "test:mesh": "vite build && node tools/run.js --smoke=tools/smoke-mesh.js",
     "test:laser": "vite build && node tools/run.js --smoke=tools/smoke-laser.js",
@@ -27,12 +28,14 @@
     "test:v2": "vite build && node tools/run.js --smoke=tools/smoke-v2.js",
     "test:vcnc": "vite build && node tools/run.js --smoke=tools/smoke-vcnc.js",
     "test:all": "npm run build && node tools/test.js",
-    "test:packaged": "node tools/test.js --packaged"
+    "test:packaged": "node tools/test.js --packaged",
+    "version": "node tools/ios.js --set-version"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "@fontsource/roboto": "^5.3.0",
     "clipper-lib": "^6.4.2",
     "electron": "^45.3.2",

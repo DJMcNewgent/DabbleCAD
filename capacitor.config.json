@@ -4,5 +4,10 @@
   "webDir": "dist",
   "android": {
     "allowMixedContent": true
+  },
+  "ios": {
+    "path": "iOS",
+    "backgroundColor": "#16181d",
+    "preferredContentMode": "mobile"
   }
 }

@@ -1,0 +1,78 @@
+name: iPad app
+
+# The iPad app is the same web app inside a small native shell (iOS/). Every run builds it for
+# the iPad simulator, starts it there and lets it test itself, and checks that the App Store
+# version compiles. Started by hand with "upload" ticked, it also signs the App Store version
+# and sends it to App Store Connect, once the key in RELEASING.md exists.
+on:
+  pull_request:
+  push:
+    branches: [main, 'ios-*']
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: Send this build to App Store Connect (TestFlight)
+        type: boolean
+        default: false
+      screenshots:
+        description: Take the App Store screenshots
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  ipad:
+    name: iPad
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Use the newest Xcode on the runner
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app
+          newest="$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|candidate' | sort -V | tail -n 1)"
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - run: npm ci
+      - name: Build for the iPad simulator
+        run: node tools/ios.js --simulator
+      - name: Start it in an iPad simulator and let it test itself
+        run: node tools/ios-check.js ${{ (inputs.screenshots || github.event_name == 'push') && 'shots' || 'selftest' }} release/ipad-check
+      - name: Upload what the check saw
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ipad-check
+          if-no-files-found: warn
+          retention-days: 14
+          path: release/ipad-check
+      - name: Check that the App Store version compiles
+        if: ${{ !inputs.upload }}
+        run: node tools/ios.js --archive
+      # Apple signs the build with the certificate it keeps for the team, so the only secret
+      # here is the App Store Connect API key.
+      - name: Build, sign and send to App Store Connect
+        if: ${{ inputs.upload }}
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          APPSTORE_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPSTORE_KEY_ID" ] || [ -z "$APPSTORE_ISSUER_ID" ] || [ -z "$APPSTORE_KEY_P8" ]; then
+            echo "::error::Add the variable APPLE_TEAM_ID and the secrets APPSTORE_KEY_ID, APPSTORE_ISSUER_ID and APPSTORE_KEY_P8 first (see RELEASING.md)."
+            exit 1
+          fi
+          printf '%s\n' "$APPSTORE_KEY_P8" > "$APPSTORE_KEY_PATH"
+          trap 'rm -f "$APPSTORE_KEY_PATH"' EXIT
+          node tools/ios.js --upload

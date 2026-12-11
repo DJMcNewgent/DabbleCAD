@@ -1,12 +1,18 @@
 // Bridge to the desktop shell. When DabbleCAD runs in a plain browser (vite dev)
 // the same API is backed by localStorage / downloads so the editor still works.
-// The Android app is the browser version plus a small native plugin (android/) that
-// keeps designs as files and saves exports through the system file picker.
+// The Android and iPad apps are the browser version plus a small native plugin (android/,
+// iOS/) that keeps designs as files and saves exports through the system file picker.
 
 const native = window.dabbleNative || null;
 export const isDesktop = !!native;
 const cap = window.Capacitor || null;
-export const isAndroid = !native && !!cap && typeof cap.getPlatform === 'function' && cap.getPlatform() === 'android';
+const capPlatform = !native && cap && typeof cap.getPlatform === 'function' ? cap.getPlatform() : '';
+export const isAndroid = capPlatform === 'android';
+export const isIOS = capPlatform === 'ios';
+/** Android or iPad: the app keeps its own files, and there is no window to close. */
+export const isMobileApp = isAndroid || isIOS;
+/** What the machine is called in the app's own wording. */
+export const deviceName = isIOS ? 'iPad' : isAndroid ? 'device' : 'computer';
 const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.0.0';
 
 const LS = {
@@ -20,8 +26,10 @@ const LS = {
 const BROWSER_DEFAULTS = {
   theme: 'system', gpu: 'auto', gpuAutoDisabled: false, antialias: true, shadows: true, edges: false,
   zoomInvert: false, orbitSpeed: 1, zoomSpeed: 1, autosave: true, units: 'mm', snap: 1, showDims: true,
-  projection: 'perspective', hardwareAcceleration: true, platform: isAndroid ? 'android' : 'browser', version: VERSION,
+  projection: 'perspective', hardwareAcceleration: true, platform: capPlatform === 'android' || capPlatform === 'ios' ? capPlatform : 'browser', version: VERSION,
 };
+
+const PICTURES = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'heic', 'heif', 'tif', 'tiff']);
 
 function pickFiles({ filters = [], multi = false } = {}) {
   return new Promise((resolve) => {
@@ -29,14 +37,21 @@ function pickFiles({ filters = [], multi = false } = {}) {
     input.type = 'file';
     input.multiple = multi;
     const exts = filters.flatMap((f) => f.extensions || []).filter((e) => e !== '*');
-    // Android's picker only knows MIME types and would hide files such as .stl or .dabble
-    if (exts.length && !isAndroid) input.accept = exts.map((e) => '.' + e).join(',');
+    // The pickers of Android and iPadOS go by kinds of file, not by endings, and would grey out
+    // files such as .stl or .dabble. Pictures are a kind both know: asking for them also lets an
+    // iPad offer its photo library and camera.
+    if (exts.length && !isMobileApp) input.accept = exts.map((e) => '.' + e).join(',');
+    else if (isIOS && exts.length && exts.every((e) => PICTURES.has(e.toLowerCase()))) input.accept = 'image/*';
+    // (in the page while the picker is open: Safari forgets an input that is nowhere)
+    input.style.display = 'none';
+    document.body.appendChild(input);
+    const done = (files) => { input.remove(); resolve(files); };
     input.onchange = async () => {
       const out = [];
       for (const f of input.files) out.push({ name: f.name, path: f.name, data: await f.arrayBuffer() });
-      resolve(out);
+      done(out);
     };
-    input.oncancel = () => resolve([]);
+    input.oncancel = () => done([]);
     input.click();
   });
 }
@@ -104,7 +119,7 @@ const browser = {
   tcpConnect: null, // plain TCP needs the desktop app; the browser build falls back to WebSocket
 };
 
-// ---------------------------------------------------------------- Android
+// ---------------------------------------------------------------- Android and iPad
 const plugin = (method, options = {}) => cap.nativePromise('DabbleNative', method, options);
 
 function toBytes(data) {
@@ -119,7 +134,7 @@ function toBase64(bytes) {
   return btoa(bin);
 }
 
-function androidPlatform() {
+function mobilePlatform() {
   const INDEX = 'designs/index.json';
   const file = (id) => 'designs/' + String(id).replace(/[^A-Za-z0-9_-]/g, '_') + '.json';
   const read = async (path) => (await plugin('readText', { path })).text;
@@ -131,7 +146,7 @@ function androidPlatform() {
     queue = run.catch(() => {});
     return run.catch(() => false);
   };
-  // Back closes the top dialog or menu like Escape; with nothing open it leaves the app
+  // Android: Back closes the top dialog or menu like Escape; with nothing open it leaves the app
   window.addEventListener('dabbleBack', () => {
     const open = document.querySelector('.modal-backdrop, .menu, .dashboard.open, .mode-banner:not(:empty)');
     if (!open) { plugin('minimize').catch(() => {}); return; }
@@ -161,12 +176,38 @@ function androidPlatform() {
       return res && res.name ? res.name : null;
     },
     openExternal: async (url) => { await plugin('openUrl', { url }); },
-    // Android gives no warning before it stops an app, so save whenever the app is left
-    onBeforeClose: (fn) => document.addEventListener('visibilitychange', () => { if (document.hidden) fn({ preventDefault() {} }); }),
+    // Android and iPadOS give no warning before they stop an app, so save whenever the app is left
+    // (iPadOS also says so itself, in case the page is not told that it was hidden)
+    onBeforeClose: (fn) => {
+      const leave = () => fn({ preventDefault() {} });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+      window.addEventListener('dabblePause', leave);
+    },
   };
 }
 
-const base = native || (isAndroid ? androidPlatform() : browser);
+/** What the page itself has to do to sit well on an iPad. */
+function setupIPad() {
+  const root = document.documentElement;
+  root.classList.add('ios');
+  // The page reaches the edges of the screen and keeps clear of the status bar and the home
+  // bar itself (styles.css, html.ios). It never zooms: Safari would otherwise zoom in on every
+  // box that is typed in.
+  const viewport = document.querySelector('meta[name=viewport]');
+  if (viewport) viewport.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover');
+  // the clock and battery at the top are drawn light on the dark theme and dark on the light one
+  const bars = () => { cap.nativePromise('SystemBars', 'setStyle', { style: root.dataset.theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {}); };
+  new MutationObserver(bars).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  bars();
+  // the keyboard pushes the page up to show the box being typed in; put it back afterwards
+  document.addEventListener('focusout', () => setTimeout(() => {
+    const a = document.activeElement;
+    if (!a || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) window.scrollTo(0, 0);
+  }, 60));
+}
+if (isIOS) setupIPad();
+
+const base = native || (isMobileApp ? mobilePlatform() : browser);
 
 // Earlier versions of a design are stored like designs, marked with the design they belong
 // to, so every platform keeps them without code of its own. They never show up as designs.

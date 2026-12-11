@@ -329,7 +329,7 @@ export function cameraDialog(ws) {
         try {
           stop();
           stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
-          video = document.createElement('video'); video.srcObject = stream; video.muted = true;
+          video = document.createElement('video'); video.srcObject = stream; video.muted = true; video.playsInline = true;
           await video.play();
           await new Promise((res) => setTimeout(res, 500));
           setFrame(video, video.videoWidth, video.videoHeight);
