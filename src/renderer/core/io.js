@@ -1,4 +1,4 @@
-// Import (STL / OBJ / GLB / 3MF / PLY / SVG / images / .dabble) and export (STL / OBJ / GLB / 3MF / SVG).
+// Import (STL / STEP / OBJ / GLB / 3MF / PLY / SVG / images / .dabble) and export (STL / OBJ / GLB / 3MF / SVG).
 import * as THREE from 'three';
 import { fusedExportGeometry } from './printcheck.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -10,13 +10,14 @@ import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { zipSync, strToU8 } from 'three/examples/jsm/libs/fflate.module.js';
-import { makeShape, uid, deserializeDoc, cloneNode, PALETTE, ownColors } from './doc.js';
+import { makeShape, makeGroup, uid, deserializeDoc, cloneNode, PALETTE, ownColors } from './doc.js';
 import { bakedWorldGeometry, getGeometry } from './geometry.js';
 import { traceMask, imageToMask, polysBounds } from './trace.js';
+import { readStep } from './step.js';
 
 export const IMPORT_FILTERS = [
-  { name: 'All supported files', extensions: ['stl', 'obj', 'glb', 'gltf', '3mf', 'ply', 'svg', 'png', 'jpg', 'jpeg', 'dabble'] },
-  { name: '3D models', extensions: ['stl', 'obj', 'glb', 'gltf', '3mf', 'ply'] },
+  { name: 'All supported files', extensions: ['stl', 'step', 'stp', 'obj', 'glb', 'gltf', '3mf', 'ply', 'svg', 'png', 'jpg', 'jpeg', 'dabble'] },
+  { name: '3D models', extensions: ['stl', 'step', 'stp', 'obj', 'glb', 'gltf', '3mf', 'ply'] },
   { name: 'Vector and images', extensions: ['svg', 'png', 'jpg', 'jpeg'] },
   { name: 'DabbleCAD designs', extensions: ['dabble'] },
 ];
@@ -55,18 +56,102 @@ function flatten(root, preMatrix) {
   return out;
 }
 
+// very large or very small models are rescaled so they are usable straight away
+const fitScale = (max, fitTo) => (max > fitTo * 1.5 ? (fitTo * 0.8) / max : max < 0.5 && max > 0 ? 20 / max : 1);
+
 function meshNode(positions, name, fitTo) {
   if (positions.length < 9) throw new Error('No triangles found in ' + name);
   const node = makeShape('mesh', { mesh: { id: uid('m'), positions } }, nextColor(), baseName(name));
-  // very large or very small models are rescaled so they are usable straight away
   const box = new THREE.Box3().setFromArray(positions);
   const size = box.getSize(new THREE.Vector3());
-  const max = Math.max(size.x, size.y, size.z);
-  let scale = 1;
-  if (max > fitTo * 1.5) scale = (fitTo * 0.8) / max;
-  else if (max < 0.5 && max > 0) scale = 20 / max;
+  const scale = fitScale(Math.max(size.x, size.y, size.z), fitTo);
   node.matrix[0] = node.matrix[5] = node.matrix[10] = scale;
   return { node, scale, triangles: positions.length / 9 };
+}
+
+// ------------------------------------------------------------------ STEP
+// A STEP file knows its parts, their names and their colours. One part arrives as one mesh; an
+// assembly arrives as a bundle laid out as the file has it, so its parts can be taken apart.
+// Above this many parts it arrives as one object: hundreds of loose shapes are too slow to work with.
+const STEP_MAX_PARTS = 150;
+// (STEP colours are read as linear RGB, the same as the colours painted on a mesh)
+const hexOf = (rgb) => '#' + new THREE.Color().setRGB(rgb[0], rgb[1], rgb[2]).getHexString();
+const sameRgb = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 0.004;
+
+/** The colour of a part, and of each of its vertices when some faces have a colour of their own. */
+function stepColors(part, fallback) {
+  let rgb = part.rgb;
+  // a part with no colour of its own whose faces all share one has that colour
+  const covered = part.faces.reduce((s, f) => s + f.last - f.first + 1, 0) >= part.triangles;
+  if (!rgb && covered && part.faces.every((f) => sameRgb(f.rgb, part.faces[0].rgb))) rgb = part.faces[0].rgb;
+  const color = rgb ? hexOf(rgb) : fallback;
+  const base = new THREE.Color(color);
+  if (!part.faces.some((f) => !sameRgb(f.rgb, rgb || [base.r, base.g, base.b]))) return { color, colors: null };
+  const colors = new Float32Array(part.positions.length);
+  for (let i = 0; i < colors.length; i += 3) { colors[i] = base.r; colors[i + 1] = base.g; colors[i + 2] = base.b; }
+  for (const f of part.faces) for (let i = f.first * 9; i < (f.last + 1) * 9; i += 3) { colors[i] = f.rgb[0]; colors[i + 1] = f.rgb[1]; colors[i + 2] = f.rgb[2]; }
+  return { color, colors };
+}
+
+function stepMesh(part, fallback) {
+  const { color, colors } = stepColors(part, fallback);
+  const mesh = { id: uid('m'), positions: part.positions };
+  if (part.groups) mesh.groups = part.groups;
+  if (colors) mesh.colors = colors;
+  const node = makeShape('mesh', { mesh }, color, part.name);
+  // a mesh is drawn about the middle of its footprint: this puts it back where the file has it
+  const box = new THREE.Box3().setFromArray(part.positions);
+  node.matrix[12] = (box.min.x + box.max.x) / 2; node.matrix[13] = (box.min.y + box.max.y) / 2; node.matrix[14] = box.min.z;
+  return node;
+}
+
+function stepTree(t, fallback) {
+  const kids = [...t.parts.map((p) => stepMesh(p, fallback)), ...t.children.map((c) => stepTree(c, fallback)).filter(Boolean)];
+  if (!kids.length) return null;
+  // a level that holds one thing only is that thing
+  if (kids.length === 1) { if (!kids[0].name) kids[0].name = t.name; return kids[0]; }
+  const g = makeGroup(kids, 'bundle');
+  g.name = t.name;
+  return g;
+}
+
+/** Every part in one mesh: each part is a face group, and keeps its colour as paint. */
+function stepJoined(parts, fallback) {
+  const total = parts.reduce((s, p) => s + p.positions.length, 0);
+  const positions = new Float32Array(total), groups = new Int32Array(total / 9);
+  const looks = parts.map((p) => stepColors(p, fallback));
+  const paint = looks.some((l) => l.colors || l.color !== looks[0].color) ? new Float32Array(total) : null;
+  let at = 0;
+  parts.forEach((p, i) => {
+    positions.set(p.positions, at);
+    groups.fill(i, at / 9, (at + p.positions.length) / 9);
+    if (paint) {
+      if (looks[i].colors) paint.set(looks[i].colors, at);
+      else { const c = new THREE.Color(looks[i].color); for (let k = at; k < at + p.positions.length; k += 3) { paint[k] = c.r; paint[k + 1] = c.g; paint[k + 2] = c.b; } }
+    }
+    at += p.positions.length;
+  });
+  const mesh = { id: uid('m'), positions, groups };
+  if (paint) mesh.colors = paint;
+  return makeShape('mesh', { mesh }, looks[0].color, '');
+}
+
+async function stepNode(file, fitTo) {
+  const model = await readStep(file.data);
+  const fallback = nextColor(), messages = [];
+  const many = model.parts.length > STEP_MAX_PARTS;
+  const node = (many ? null : stepTree(model.tree, fallback)) || stepJoined(model.parts, fallback);
+  if (many) messages.push(`${file.name} has ${model.parts.length} parts, too many to keep apart: they were joined into one object`);
+  node.name = baseName(file.name);
+  const box = new THREE.Box3();
+  for (const p of model.parts) box.union(new THREE.Box3().setFromArray(p.positions));
+  const size = box.getSize(new THREE.Vector3());
+  const scale = fitScale(Math.max(size.x, size.y, size.z), fitTo);
+  // (where the whole model lies does not matter: it is set down where the user is looking)
+  node.matrix = [scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, 1];
+  if (scale !== 1) messages.push(`${file.name} was scaled to ${Math.round(scale * 1000) / 10}% to fit the workplane`);
+  if (model.triangles > 400000) messages.push(`${file.name} is a heavy mesh (${Math.round(model.triangles / 1000)}k triangles); grouping may be slow`);
+  return { node, messages };
 }
 
 const Y_UP_TO_Z_UP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
@@ -167,6 +252,12 @@ export async function importFiles(files, { fitTo = 200 } = {}) {
       }
       if (e === 'png' || e === 'jpg' || e === 'jpeg') {
         nodes.push(await imageToNode(file));
+        continue;
+      }
+      if (e === 'step' || e === 'stp') {
+        const res = await stepNode(file, fitTo);
+        nodes.push(res.node);
+        messages.push(...res.messages);
         continue;
       }
       let positions;

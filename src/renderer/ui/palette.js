@@ -44,11 +44,11 @@ export function paletteCommands(app) {
     add('File', 'Close the other tabs', () => app.closeOtherTabs(), { ic: 'close', keywords: 'designs' });
   }
   add('File', 'Your designs', () => app.dashboard.show(), { ic: 'folder', keywords: 'library dashboard open' });
-  add('File', 'Open a design file…', () => app.openFile(), { shortcut: 'Ctrl+O', ic: 'folder' });
+  add('File', 'Open a design file…', () => app.openFile(), { shortcut: 'Ctrl+O', ic: 'folder', keywords: 'step stp model' });
   add('File', 'Save', () => app.saveNow(), { shortcut: 'Ctrl+S', ic: 'check' });
   add('File', 'Save a copy as a file…', () => app.saveCopy(), { ic: 'export', keywords: 'dabble backup' });
   add('File', 'Version history…', () => versionsDialog(app), { ic: 'history', keywords: 'restore earlier undo backup snapshot' });
-  add('File', 'Import…', () => app.importDialog(), { ic: 'import', ...d3, keywords: 'stl obj glb 3mf svg png jpg' });
+  add('File', 'Import…', () => app.importDialog(), { ic: 'import', ...d3, keywords: 'stl step stp obj glb 3mf svg png jpg' });
   add('File', 'Download / export…', () => exportDialog(app), { shortcut: 'Ctrl+E', ic: 'export', ...d3 });
   for (const f of EXPORT_FORMATS) add('File', `Export as ${f.id.toUpperCase()}`, () => app.exportAs(f.id, false), { ic: 'export', ...d3, keywords: f.hint });
   add('File', 'Export each part as its own STL (.zip)', () => app.exportAs('stl', false, { parts: true }), { ic: 'export', ...d3, keywords: 'separate split files 3mf' });

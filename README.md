@@ -9,6 +9,18 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 11 December 2026 (version 2.7.0)
+
+New in version 2.7.0:
+
+- **STEP files:** **Import** takes `.step` and `.stp` files, the format CAD programs exchange. A
+  part keeps its name and colours; an assembly arrives as a bundle that **Ungroup** takes apart.
+  **Open file…** gives a STEP file a design of its own.
+- **STEP models to carve:** Visual CNC, the CNC workspace and the Depth Map Studio take a STEP
+  model wherever they took an STL.
+- **Pens:** on a touch screen, press and hold with a pen opens the right-click menu, and fingers
+  are ignored while the pen touches the screen.
+
 ## Update: 11 December 2026 (version 2.6.0)
 
 New in version 2.6.0:
@@ -212,7 +224,7 @@ See [first launch](#first-launch) for the one-time security prompt.
 
 ![Laser workspace](docs/screenshot-laser.png)
 
-**Depth Map Studio** — turn an STL model or an image into a height map for relief engraving.
+**Depth Map Studio** — turn an STL or STEP model or an image into a height map for relief engraving.
 
 ![Depth Map Studio](docs/screenshot-depth-map.png)
 
@@ -425,7 +437,11 @@ storage instead and are separate from the desktop library.
 - Blocks and Bricks views.
 - Size, volume, and weight estimates.
 
-**Import:** STL, OBJ, GLB/glTF, 3MF, PLY meshes, SVG, PNG/JPG, and `.dabble`.
+**Import:** STL, STEP, OBJ, GLB/glTF, 3MF, PLY meshes, SVG, PNG/JPG, and `.dabble`.
+A STEP file (`.step` or `.stp`, the format CAD programs exchange) keeps its parts, their
+names and their colours: one part arrives as one shape, an assembly as a bundle that
+**Ungroup** takes apart. Sizes come in as millimetres, whatever unit the file was drawn in.
+**Open file…** (Ctrl+O) takes a STEP file too and gives it a design of its own, named after the file.
 **Export:** STL, 3MF, OBJ, GLB, SVG outlines, PNG pictures, and `.dabble`. Tick
 **A separate file for each part** to get every shape as its own STL, 3MF, OBJ or GLB,
 set down in the middle of the plate, together in one `.zip`. **Drawing .PDF / .SVG**
@@ -508,7 +524,7 @@ is saved with the same design as your 3D and laser work.
   - **Engrave** (also on open lines, with fade in and out), **Drill** (with pecking),
     **Chamfer**, **Inlay** (pocket and matching plug), and **Texture**.
   - **3D relief:** roughing and finishing passes from a height map picture. Depth Map
-    Studio makes one from an STL or the current 3D design.
+    Studio makes one from an STL or STEP model or the current 3D design.
 - **Automatic feeds and speeds** suggested from the material, the bit, and how sturdy
   your machine is. Turn it off on any toolpath to set your own.
 - 26 **materials** (woods, plastics, foams, metals and more), each shown in its own
@@ -568,7 +584,7 @@ the carved piece is on the right; every change you make is carved again straight
   too wide for. A shape's Cut card can also give that shape to one bit only. The main bit's
   cuts all come first, so the bit is changed once.
 - **3D models:** **3D model** (or Import, or dropping the file on the window) opens an STL
-  file in the Depth Map Studio and puts it on the material as a relief. Select it to set the
+  or STEP file in the Depth Map Studio and puts it on the material as a relief. Select it to set the
   depth. It is roughed out, then finished (by the detail bit when there is one). A picture
   can be carved as a relief in the same way: bright is high, dark is deep. **Surface** (Draft,
   Normal, Fine) sets how close together the finishing passes are; a ball-nose bit gives the
@@ -591,7 +607,7 @@ is saved with the design, separately from the CNC tab's drawing.
 
 ### Depth Map Studio
 
-Create a height map from an STL, an image, or the current 3D design. Adjust levels,
+Create a height map from an STL or STEP model, an image, or the current 3D design. Adjust levels,
 gamma, output range, smoothing, and inversion; inspect a 3D relief preview; zoom
 either view with the scroll wheel (drag to pan, double-click to reset); get
 slice/spot-size guidance; and export 16-bit PNG, 8-bit PNG, or slice masks. A depth
@@ -735,6 +751,10 @@ DabbleCAD is an early project, not a claim of production certification.
 - Generator threads use a rounded printable profile, not a machined ISO thread. Print
   a bolt and nut pair and adjust the clearance before relying on a fit.
 - Complex imported geometry and advanced SVG/DXF/3MF features need inspection.
+- A STEP file is turned into a triangle mesh when it is imported: its exact surfaces are
+  not kept, round faces become many small flat ones, and it cannot be saved as STEP
+  again. An assembly of more than 150 parts arrives as one object. Large files take a
+  while to read, and the app does not respond until they are in.
 - Estimates and suggested laser settings are not material-specific calibration.
 - Plasma output has been checked as G-code only, never on a plasma table. Run it in
   the air first, and confirm how your controller treats `M3`, `M5`, and `G4`.
@@ -802,7 +822,8 @@ Licensed under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
 Version 1.0.0 was released under the MIT License.
 
 Built with Electron, Three.js, Manifold, three-mesh-bvh, three-bvh-csg, OpenType.js,
-Clipper, QR Code Generator, ONNX Runtime, and Roboto. The optional depth model is
+Clipper, QR Code Generator, ONNX Runtime, and Roboto. STEP files are read by
+Open CASCADE Technology through occt-import-js (both LGPL 2.1). The optional depth model is
 Depth Anything V2 Small. See
 [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses.
 

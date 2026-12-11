@@ -21,7 +21,7 @@ export class Dashboard {
       h('div', { class: 'dash-head' },
         h('div', { class: 'logo', style: { cursor: 'default' } }, app.logoMark(), h('span', { class: 'logo-name' }, 'DabbleCAD')),
         h('span', { class: 'spacer' }),
-        button({ label: 'Open file…', icon: 'folder', cls: 'btn-outline', title: 'Open a .dabble file from disk', onClick: () => app.openFile() }),
+        button({ label: 'Open file…', icon: 'folder', cls: 'btn-outline', title: 'Open a .dabble design or a STEP model from disk', onClick: () => app.openFile() }),
         isDesktop ? button({ label: 'Library folder', cls: 'btn-outline', onClick: () => platform.openDesignsFolder() }) : null,
         this.closeBtn),
       h('div', { class: 'dash-body' }, h('h2', { class: 'dash-title' }, 'Your designs'), this.grid));

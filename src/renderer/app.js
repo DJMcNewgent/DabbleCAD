@@ -27,6 +27,7 @@ import { newDoc, serializeDoc, deserializeDoc, uid, walk, countShapes, History }
 import { initFonts, ensureFont } from './core/fonts.js';
 import { kindName } from './core/shapes.js';
 import { importFiles, exportModel, exportParts, IMPORT_FILTERS, extrusionNode, dataUrlToBytes } from './core/io.js';
+import { STEP_EXTENSIONS, isStepName } from './core/step.js';
 import { exportDrawing } from './core/drawing.js';
 import { LaserWorkspace } from './laser/workspace.js';
 import { CncWorkspace } from './cnc/workspace.js';
@@ -118,7 +119,7 @@ export class App {
       button({ icon: 'history', title: 'Version history: go back to an earlier copy of this design', cls: 'btn-history', onClick: () => versionsDialog(this) }), h('span', { class: 'spacer' }),
       button({ icon: 'search', label: 'Search', title: 'Find any command, shape or design (Ctrl+K)', cls: 'btn-search', onClick: () => commandPalette(this) }), h('span', { class: 'sep' }),
       this.modeSeg, h('span', { class: 'sep' }),
-      button({ label: 'Import', icon: 'import', title: 'Import STL, OBJ, GLB, 3MF, SVG, images (Ctrl+O opens a design file)', onClick: () => this.importDialog() }),
+      button({ label: 'Import', icon: 'import', title: 'Import STL, STEP, OBJ, GLB, 3MF, SVG, images (Ctrl+O opens a design file, or a STEP model as a design of its own)', onClick: () => this.importDialog() }),
       button({ label: 'Export', icon: 'export', title: 'Download for 3D printing or sharing (Ctrl+E)', onClick: () => exportDialog(this) }),
       h('span', { class: 'sep' }), this.themeBtn,
       button({ icon: 'help', title: 'Help: shortcuts and getting started (?)', onClick: () => shortcutsDialog(this) }),
@@ -578,6 +579,7 @@ export class App {
   }
 
   async _openExternal(file) {
+    if (isStepName(file.name)) return this._openModel(file);
     try {
       const doc = deserializeDoc(file.text);
       if (file.name) doc.name = doc.name || file.name.replace(/\.dabble$/i, '');
@@ -591,10 +593,35 @@ export class App {
     }
   }
 
+  /** A STEP model that is opened (not imported into a design) gets a design of its own, named after the file. */
+  async _openModel(file) {
+    const ed = this.editor;
+    const doc = newDoc(file.name.replace(/\.[^.]+$/, ''));
+    doc.workplane.snap = this.settings.snap ?? 1;
+    doc.workplane.units = this.settings.units || 'mm';
+    let res;
+    try {
+      res = await ed._busy(() => importFiles([{ name: file.name, data: file.data }], { fitTo: Math.max(doc.workplane.width, doc.workplane.length) }));
+    } catch (err) {
+      res = { nodes: [], messages: [`${file.name} could not be opened: ${err.message || err}`] };
+    }
+    for (const msg of res.messages) toast(msg, res.nodes.length ? 'warn' : 'error', 6000);
+    if (!res.nodes.length) return false;
+    await this._leaveTab();
+    await this._loadDoc(doc, uid('d'));
+    this.setViewMode('design', true); // out of the laser and CNC workspaces: what was opened is a 3D model
+    for (const n of res.nodes) { ed.placeAt(n, 0, 0); ed.addNode(n, { select: false, commit: false }); }
+    ed.load(doc); // the model is what the design starts as: there is nothing before it to undo to
+    if (this.viewport.width > 0 && this.viewport.height > 0) ed.fitView();
+    this._markDirty();
+    return true;
+  }
+
   async openFile() {
-    const files = await platform.openDialog({ title: 'Open design', filters: [{ name: 'DabbleCAD designs', extensions: ['dabble'] }] });
+    const files = await platform.openDialog({ title: 'Open', filters: [{ name: 'DabbleCAD designs and STEP models', extensions: ['dabble', ...STEP_EXTENSIONS] }] });
     if (!files.length) return;
-    const ok = await this._openExternal({ name: files[0].name, text: new TextDecoder().decode(files[0].data) });
+    const f = files[0];
+    const ok = await this._openExternal(isStepName(f.name) ? { name: f.name, data: f.data } : { name: f.name, text: new TextDecoder().decode(f.data) });
     if (ok) this.dashboard.hide();
   }
 

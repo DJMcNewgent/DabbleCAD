@@ -57,7 +57,7 @@ export class ShapesPanel {
       h('div', { class: 'side-search' }, icon('search', 15), this.search),
       this.grid,
       h('div', { class: 'side-foot' },
-        button({ label: 'Import', icon: 'import', cls: 'btn-outline', title: 'Import STL, OBJ, GLB, 3MF, SVG or an image', onClick: () => app.importDialog() }),
+        button({ label: 'Import', icon: 'import', cls: 'btn-outline', title: 'Import STL, STEP, OBJ, GLB, 3MF, SVG or an image', onClick: () => app.importDialog() }),
         button({ label: 'Save shape', icon: 'star', cls: 'btn-outline', title: 'Save the selection to Your Creations', onClick: () => this.saveCreation() })));
     editor.on('tool', () => {
       for (const [id, b] of Object.entries(this.tools)) b.classList.toggle('active', editor.tool === id);

@@ -8,6 +8,7 @@ import { zlibSync, unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { h, modal, button, toast, clear } from '../ui/dom.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
+import { MODEL_EXTENSIONS, isStepName, stepTriangles } from '../core/step.js';
 import { makeImage, makeEllipse, boundsOf, apply, invert, translate } from '../laser/model.js';
 import { numRow, selectRow } from './ui.js';
 
@@ -631,7 +632,7 @@ function fromDesign(ws) {
 
 /**
  * A 3D model can be carved two ways, and the app cannot tell which is meant: ask.
- * file: an STL that was just imported, or null when the 3D model button was pressed.
+ * file: an STL or STEP model that was just imported, or null when the 3D model button was pressed.
  */
 export function modelChoiceDialog(ws, file = null) {
   const m = modal({ title: file ? `Carve ${file.name}` : 'Carve a 3D model', width: 640 });
@@ -659,7 +660,7 @@ export function partDialog(ws, file = null) {
   quiet(m.body);
   const j = ws.job, u = ws.u;
   const o = { view: 'top', width: 0 };
-  let raw = null, part = null;
+  let raw = null, part = null, reading = '';
   const picA = h('img', { class: 'vc-part-pic', alt: 'The part seen from side A' }), picB = h('img', { class: 'vc-part-pic', alt: 'The part seen from side B' });
   const pics = h('div', { class: 'vc-part-pics' }, h('figure', {}, picA, h('figcaption', {}, 'Side A: carved first')), h('figure', {}, picB, h('figcaption', {}, 'Side B: after turning over')));
   const note = h('div', { class: 'insp-note' }), rows = h('div', {});
@@ -679,7 +680,7 @@ export function partDialog(ws, file = null) {
     addBtn.classList.toggle('disabled', !part);
     if (!part) {
       pics.style.display = 'none';
-      note.textContent = 'Open an STL model, or use the shapes of the 3D design.';
+      note.textContent = reading ? `Reading ${reading}…` : 'Open an STL or STEP model, or use the shapes of the 3D design.';
       clear(rows);
       return;
     }
@@ -707,15 +708,27 @@ export function partDialog(ws, file = null) {
     } catch (err) { addBtn.classList.remove('disabled'); toast(err.message || String(err), 'warn', 6000); }
   }
   const open = async () => {
-    const files = await platform.openDialog({ title: 'Open an STL model', filters: [{ name: 'STL models', extensions: ['stl'] }] });
+    const files = await platform.openDialog({ title: 'Open a 3D model', filters: [{ name: '3D models (STL, STEP)', extensions: MODEL_EXTENSIONS }] });
     if (files.length) load(files[0]);
   };
   const load = (f) => {
+    if (isStepName(f.name)) return loadStep(f);
     try { raw = readStl(f); o.width = 0; build(); } catch (err) { toast(`Could not open ${f.name}: ${err.message || err}`, 'warn', 5000); }
+    return undefined;
+  };
+  // a STEP model has to be worked out into triangles first, which can take a while: say so, then read it
+  const loadStep = async (f) => {
+    const before = part;
+    part = null; reading = f.name; render();
+    await new Promise((r) => setTimeout(r, 30));
+    let positions = null;
+    try { positions = await stepTriangles(f.data); } catch (err) { toast(`Could not open ${f.name}: ${err.message || err}`, 'warn', 6000); }
+    reading = '';
+    if (positions) { raw = { positions, label: f.name }; o.width = 0; build(); } else { part = before; render(); }
   };
   m.body.append(
     h('div', { class: 'lz-row' },
-      button({ label: 'Open STL', icon: 'import', cls: 'btn-outline', onClick: open }),
+      button({ label: 'Open model', icon: 'import', cls: 'btn-outline', title: 'An STL or STEP file', onClick: open }),
       button({ label: 'Use 3D design', icon: 'cube', cls: 'btn-outline', title: 'Carve the shapes of the 3D workspace', onClick: () => { const r = fromDesign(ws); if (r) { raw = r; o.width = 0; build(); } } })),
     pics, note, rows,
     h('div', { class: 'insp-note' }, 'Side A drills holes for two dowels (the flip pins) through the piece into the board under it, then carves the top half. You turn the piece over onto the dowels, and side B carves the rest. Overhangs that neither side can see from above are left solid.'),

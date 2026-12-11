@@ -141,7 +141,17 @@ function listFonts() {
 
 // ---------------------------------------------------------------- window
 let win = null;
-let pendingOpenFile = argv.find((a) => /\.dabble$/i.test(a)) || null;
+// a design, or a STEP model that gets a design of its own, given on the command line or by "Open with"
+const OPENABLE = /\.(dabble|step|stp)$/i;
+let pendingOpenFile = argv.find((a) => OPENABLE.test(a)) || null;
+
+/** What the window is handed for such a file: a design as text, a STEP model as its bytes. */
+function openedFile(p) {
+  const file = { name: path.basename(p), path: p };
+  if (/\.dabble$/i.test(p)) return { ...file, text: fs.readFileSync(p, 'utf8') };
+  const buf = fs.readFileSync(p);
+  return { ...file, data: buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+}
 
 function createWindow() {
   const w = settings.window || {};
@@ -463,7 +473,7 @@ ipcMain.handle('app:pending-file', () => {
   if (!pendingOpenFile) return null;
   const p = pendingOpenFile;
   pendingOpenFile = null;
-  try { return { name: path.basename(p), path: p, text: fs.readFileSync(p, 'utf8') }; } catch { return null; }
+  try { return openedFile(p); } catch { return null; }
 });
 
 // ---------------------------------------------------------------- smoke test harness
@@ -530,9 +540,9 @@ if (!gotLock) {
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    const file = args.find((a) => /\.dabble$/i.test(a));
+    const file = args.find((a) => OPENABLE.test(a));
     if (file) {
-      try { win.webContents.send('app:open-file', { name: path.basename(file), path: file, text: fs.readFileSync(file, 'utf8') }); } catch { /* ignore */ }
+      try { win.webContents.send('app:open-file', openedFile(file)); } catch { /* ignore */ }
     }
   });
   app.whenReady().then(createWindow);

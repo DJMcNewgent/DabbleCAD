@@ -12,6 +12,7 @@ import { PathView3D } from './view3d.js';
 import { restGroups } from './cam.js';
 import { Simulator } from './sim.js';
 import * as two from './twoside.js';
+import { isModelName } from '../core/step.js';
 import { MATERIALS, MATERIAL_GROUPS, TOOL_TYPES, recommend } from './tooldb.js';
 import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure } from './gcode.js';
 import { numRow, selectRow, checkRow } from './ui.js';
@@ -84,7 +85,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     this.modeSeg = h('div'); // the parent expects one; this tab has no Machine screen of its own
     this.toolbar = h('div', { class: 'toolbar laser-toolbar vc-toolbar', role: 'toolbar', 'aria-label': 'Visual CNC tools' },
       this.matBtn, this.bitBtn, this.cutBtn, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF, pictures or an STL model (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures or an STL or STEP model (Ctrl+I)', () => this.importDialog(), 'Import'),
       tb('cncTexture', 'Carve a 3D model: as a relief from one side, or as a whole part from both sides', () => two.modelChoiceDialog(this), '3D model'),
       tb('cube', 'Bring the outline of the 3D design into the drawing', () => tools.from3D(this), 'From 3D'),
       menuBtn('Shapes', 'star', () => dialogs.SHAPES.map(([id, label]) => ({ label, onClick: () => dialogs.insertShape(this, id) }))),
@@ -735,7 +736,7 @@ export class VisualCncWorkspace extends CncWorkspace {
 
   /** A 3D model that is imported can be a relief or a whole part: ask which. */
   _importModel(files) {
-    const isModel = (f) => /\.stl$/i.test(f.name);
+    const isModel = (f) => isModelName(f.name);
     const model = files.find(isModel);
     if (model) this.modelChoice = two.modelChoiceDialog(this, model);
     return files.filter((f) => !isModel(f));

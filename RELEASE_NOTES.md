@@ -1,3 +1,23 @@
+Version 2.7.0 opens STEP files, and makes a pen work better on a touch screen.
+
+- **STEP files in 3D Design.** STEP (`.step` or `.stp`) is the format CAD programs exchange. **Import** now takes these files, and so does a file dropped on the window. A single part arrives as one shape, with its name and its colours. An assembly arrives as a bundle laid out as the file has it: press **Ungroup** to take it apart into its parts, each with its own name and colour. Sizes come in as millimetres, whatever unit the file was drawn in.
+- **Open a STEP file as a design.** **Open file…** (Ctrl+O) takes a STEP file too and gives it a design of its own, named after the file. On a computer, "Open with" and a file given on the command line do the same.
+- **STEP models to carve and engrave.** Wherever Visual CNC, the CNC workspace and the Depth Map Studio took an STL model, they now take a STEP model as well: for a relief, for a whole part cut from both sides, and for a depth map.
+- **Pens.** On a touch screen, pressing and holding with a pen (an S Pen, a Surface Pen) opens the right-click menu. While the pen touches the screen, fingers are ignored, so a hand can rest on the glass.
+
+**Good to know**
+
+- A STEP file is turned into a triangle mesh when it comes in. Its exact surfaces are not kept, round faces become many small flat ones, and a design cannot be saved as STEP again. Export STL, 3MF, OBJ or GLB as before.
+- An assembly of more than 150 parts arrives as one object, with each part as a face group in its own colour: hundreds of loose shapes are too slow to work with.
+- A model much larger than the workplane is scaled to fit, and the app says by how much.
+- The app does not respond while a STEP file is being read. A single part takes about a second or less on a computer; a large assembly can take much longer.
+- STEP files are read by Open CASCADE Technology through occt-import-js (both LGPL 2.1, see THIRD_PARTY_NOTICES.md). The download is about 3 MB larger.
+- Checked by automated tests on Windows and in an Android emulator, with test files and sample assemblies. Not yet tried on a real phone or tablet, or with files from every CAD program: if one does not open, please report it.
+- The source now also holds an iPad app. It is not part of this release and is not in the App Store yet.
+
+Download `DabbleCAD-2.7.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.6.0 adds three things testers asked for in the 3D Design workspace.
 
 - **Center on grid.** A new Center button sits between Mirror and Cruise in the top toolbar. Select one shape or several and press it: the selection moves to the middle of the workplane. Several shapes move as one piece, so they stay as far apart, and turned the same way, as they were. Heights are kept. It is also in the right-click menu and in Search.

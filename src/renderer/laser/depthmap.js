@@ -1,4 +1,4 @@
-// Depth Map Studio: turn an STL model, an image or the current 3D design into a height map
+// Depth Map Studio: turn an STL or STEP model, an image or the current 3D design into a height map
 // (grayscale relief) with adjustable levels, then engrave it or export it.
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -6,6 +6,7 @@ import { zipSync, zlibSync, unzlibSync } from 'three/examples/jsm/libs/fflate.mo
 import { h, modal, button, toast, clear } from '../ui/dom.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
+import { MODEL_EXTENSIONS, isStepName, stepTriangles } from '../core/step.js';
 import { makeImage, makeGroup, layerOf } from './model.js';
 import * as depthai from '../core/depthai.js';
 
@@ -198,7 +199,7 @@ export function depthMapStudio(ws, opts = {}) {
   zoomBadge.hidden = true;
   const stage = h('div', { class: 'dm-stage' }, view2d, view3d, zoomBadge);
   const hist = h('canvas', { class: 'dm-hist', width: 512, height: 70 });
-  const info = h('div', { class: 'insp-note' }, 'Load an STL model or an image, or use the current 3D design.');
+  const info = h('div', { class: 'insp-note' }, 'Load an STL or STEP model or an image, or use the current 3D design.');
   const advice = h('div', { class: 'dm-advice' });
   const tabs = h('div', { class: 'segmented' });
   const tabBtn = (id, label) => { const b = button({ label, cls: id === tab ? 'active' : '', onClick: () => { tab = id; [...tabs.children].forEach((c) => c.classList.toggle('active', c === b)); o.posterize = id === 'slices'; update(); } }); return b; };
@@ -234,7 +235,7 @@ export function depthMapStudio(ws, opts = {}) {
   controls.append(
     h('div', { class: 'dm-group' }, h('h4', {}, 'Source'),
       h('div', { class: 'lz-row' },
-        button({ label: 'Open STL or image', icon: 'import', cls: 'btn-outline', onClick: () => openFile() }),
+        button({ label: 'Open model or image', icon: 'import', cls: 'btn-outline', title: 'An STL or STEP model, or a picture', onClick: () => openFile() }),
         button({ label: 'Use 3D design', icon: 'cube', cls: 'btn-outline', title: 'Build the depth map from the shapes in the 3D workspace', onClick: () => useDesign() })),
       interpretRow, viewRow, resRow),
     h('div', { class: 'dm-group' }, h('h4', {}, 'Levels'),
@@ -377,14 +378,24 @@ export function depthMapStudio(ws, opts = {}) {
   }
 
   async function openFile() {
-    const files = await platform.openDialog({ title: 'Open STL or image', filters: [{ name: 'STL models and images', extensions: ['stl', 'png', 'jpg', 'jpeg', 'bmp', 'webp'] }] });
+    const files = await platform.openDialog({ title: 'Open a model or image', filters: [{ name: '3D models (STL, STEP) and images', extensions: [...MODEL_EXTENSIONS, 'png', 'jpg', 'jpeg', 'bmp', 'webp'] }] });
     if (files.length) loadFile(files[0]);
   }
 
   async function loadFile(f) {
     const ext = (f.name.split('.').pop() || '').toLowerCase();
+    const said = info.textContent, reading = `Reading ${f.name}…`;
     try {
-      if (ext === 'stl') {
+      if (isStepName(f.name)) {
+        // a STEP model has to be worked out into triangles first, which can take a while: say so, then read it
+        info.textContent = reading;
+        await new Promise((r) => setTimeout(r, 30));
+        const positions = await stepTriangles(f.data);
+        if (!alive) return;
+        raw = { positions, label: f.name };
+        sourceImage = null;
+        viewRow.style.display = '';
+      } else if (ext === 'stl') {
         const geo = new STLLoader().parse(f.data);
         const g = geo.index ? geo.toNonIndexed() : geo;
         raw = { positions: g.attributes.position.array, label: f.name };
@@ -401,7 +412,10 @@ export function depthMapStudio(ws, opts = {}) {
       }
       zoom.s = 1; zoom.x = 0; zoom.y = 0;
       rebuildSource();
-    } catch (err) { toast(`Could not open ${f.name}: ${err.message || err}`, 'warn', 5000); }
+    } catch (err) {
+      if (info.textContent === reading) info.textContent = said;
+      toast(`Could not open ${f.name}: ${err.message || err}`, 'warn', 5000);
+    }
   }
 
   function useDesign() {
@@ -518,7 +532,7 @@ export function depthMapStudio(ws, opts = {}) {
   }
 
   // ---- outputs
-  const need = () => { if (processed) return true; toast('Load an STL or an image first'); return false; };
+  const need = () => { if (processed) return true; toast('Load a model or an image first'); return false; };
   async function exportPng(bits) {
     if (!need()) return;
     const png = encodeGrayPNG(processed, source.w, source.h, bits, bits === 8 && o.dither);

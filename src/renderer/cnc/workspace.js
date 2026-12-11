@@ -6,6 +6,7 @@ import { newLaserDoc, deep, flatten, boundsOf, invert, apply, translate, mul } f
 import * as tools from '../laser/tools.js';
 import * as extras from '../laser/extras.js';
 import { depthMapStudio } from '../laser/depthmap.js';
+import { MODEL_EXTENSIONS, isModelName } from '../core/step.js';
 import { boxMakerDialog } from '../laser/boxmaker.js';
 import { computeToolpath, TOOLPATH_TYPES } from './cam.js';
 import { buildGcode, expandMoves, measure, toolLabel, toolKey, formatTime, POSTS } from './gcode.js';
@@ -170,7 +171,7 @@ export class CncWorkspace extends LaserWorkspace {
     }
     this.toolbar = h('div', { class: 'toolbar laser-toolbar cnc-toolbar', role: 'toolbar', 'aria-label': 'CNC tools' },
       this.modeSeg, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF, pictures or an STL model (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures or an STL or STEP model (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', shortcut: 'Ctrl+Shift+S', onClick: () => this.saveGcode() },
         { label: 'Save G-code as tiles (piece bigger than the machine)…', onClick: () => tileDialog(this, 'cnc') },
@@ -224,7 +225,7 @@ export class CncWorkspace extends LaserWorkspace {
         { label: 'Trace picture…', onClick: () => tools.traceDialog(this) },
       ]),
       menuBtn('Create', 'plus', () => [
-        { label: 'Height map from an STL model or picture (for 3D relief)…', onClick: () => this.openModelStudio() },
+        { label: 'Height map from a 3D model or picture (for 3D relief)…', onClick: () => this.openModelStudio() },
         { label: 'Box maker (finger joints)…', onClick: () => boxMakerDialog(this) },
         { label: 'QR code…', onClick: () => tools.qrDialog(this) },
       ]),
@@ -734,7 +735,7 @@ export class CncWorkspace extends LaserWorkspace {
   }
 
   async importDialog() {
-    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Drawings, pictures and STL models', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'stl'] }] });
+    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Drawings, pictures and 3D models', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', ...MODEL_EXTENSIONS] }] });
     if (files.length) this.importData(files);
   }
 
@@ -752,7 +753,7 @@ export class CncWorkspace extends LaserWorkspace {
    * turns it into a height picture to carve as a relief. Returns the files that are not models.
    */
   _importModel(files) {
-    const isModel = (f) => /\.stl$/i.test(f.name);
+    const isModel = (f) => isModelName(f.name);
     const model = files.find(isModel);
     if (model) this.modelStudio = this.openModelStudio(model);
     return files.filter((f) => !isModel(f));
