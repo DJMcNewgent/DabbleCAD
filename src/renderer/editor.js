@@ -60,6 +60,7 @@ export class Editor extends Emitter {
     this.hasFrame = false;
     this.ruler = null; // { x, y } in frame coordinates
     this.alignAnchor = null;
+    this.moved = null; // the move the view is showing the distances of: see _dragMove
     this.clipboard = null;
     this.pasteCount = 0;
     this.dupState = null;
@@ -82,6 +83,7 @@ export class Editor extends Emitter {
     this.ruler = null;
     this.alignAnchor = null;
     this.dupState = null;
+    this.moved = null;
     this.setTool('select');
     this.viewport.setWorkplaneSize(doc.workplane.width, doc.workplane.length);
     this.viewport.setGridStep(this.gridStep(), this.units === 'brick' ? 4 : 10);
@@ -119,6 +121,7 @@ export class Editor extends Emitter {
     this.selection = new Set(state.selection.filter((id) => ids.has(id)));
     this.dupState = null;
     this.alignAnchor = null;
+    this.moved = null;
     this.sync();
     this.emit('doc', {});
     this.emit('selection');
@@ -563,7 +566,7 @@ export class Editor extends Emitter {
 
   _dragMove(e, hit) {
     const sx = e.clientX, sy = e.clientY;
-    let dragging = false, nodes, start, box0, hitLocal, moved = false, dup = false;
+    let dragging = false, nodes, start, box0, hitLocal, moved = false, dup = false, cruised = false;
     const begin = (ev) => {
       if (ev.altKey) dup = this._duplicateInPlace().length > 0;
       nodes = this.movableNodes();
@@ -571,6 +574,9 @@ export class Editor extends Emitter {
       start = this.startMatrices(nodes);
       box0 = this.bounds(nodes);
       hitLocal = hit.point.clone().applyMatrix4(this.frameInv);
+      // Where the move started (the middle of the selection, on the workplane it is being moved over):
+      // the view draws how far it has gone from there along X and along Y (see the gizmo).
+      this.moved = box0.isEmpty() ? null : { key: [...this.selection].join(','), from: [(box0.min.x + box0.max.x) / 2, (box0.min.y + box0.max.y) / 2], frame: [...this.frame.elements], live: true };
       this.emit('drag', true);
       return true;
     };
@@ -590,6 +596,8 @@ export class Editor extends Emitter {
           const world = T(target.point.x, target.point.y, target.point.z).multiply(rot).multiply(T(-c0.x, -c0.y, -c0.z));
           this.applyWorld(nodes, start, world);
           moved = true;
+          // (set down on another shape, it has not gone a distance along the workplane)
+          cruised = true; this.moved = null;
           return;
         }
       }
@@ -605,8 +613,11 @@ export class Editor extends Emitter {
     }, () => {
       this.highlightFace(null);
       if (!dragging) return;
+      if (this.moved && (cruised || !moved)) this.moved = null;
+      if (this.moved) this.moved.live = false;
       this.emit('drag', false);
       if (moved || dup) { this.sync(); this.commit(); this.emit('selection'); }
+      if (this.moved) this.emit('moved');
     });
   }
 
@@ -1113,6 +1124,22 @@ export class Editor extends Emitter {
   nudge(dx, dy, dz) {
     const step = this.snap > 0 ? this.snap : 1;
     this.transformSelection(T(dx * step, dy * step, dz * step));
+  }
+
+  /**
+   * Move the selection so that it sits over the middle of the workplane. Several shapes move as one
+   * piece: they stay as far from each other, and turned the same way, as they were. Heights are kept.
+   * Returns false when there is nothing to move, or it is there already.
+   */
+  centerOnGrid() {
+    const nodes = this.movableNodes();
+    if (!nodes.length) return false;
+    const b = this.bounds(nodes);
+    if (b.isEmpty()) return false;
+    const dx = -(b.min.x + b.max.x) / 2, dy = -(b.min.y + b.max.y) / 2;
+    if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return false;
+    this.transformSelection(T(dx, dy, 0), nodes);
+    return true;
   }
 
   dropToWorkplane() {

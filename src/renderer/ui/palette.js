@@ -82,6 +82,7 @@ export function paletteCommands(app) {
 
   add('Tools', 'Align', () => ed.setTool('align'), { shortcut: 'L', ic: 'align', ...d3 });
   add('Tools', 'Mirror', () => ed.setTool('mirror'), { shortcut: 'M', ic: 'mirror', ...d3, keywords: 'flip' });
+  add('Tools', 'Center on grid', () => app.centerOnGrid(), { ic: 'centerGrid', ...d3, keywords: 'centre middle workplane build surface' });
   add('Tools', 'Drop to workplane', () => ed.dropToWorkplane(), { shortcut: 'D', ic: 'drop', ...d3 });
   add('Tools', 'Pattern: rows or a circle', () => patternDialog(app), { ic: 'pattern', ...d3, keywords: 'array repeat' });
   add('Tools', 'Cruise on / off', () => ed.toggleCruise(), { shortcut: 'C', ic: 'cruise', ...d3 });

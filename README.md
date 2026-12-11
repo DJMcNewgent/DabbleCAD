@@ -9,6 +9,16 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 11 December 2026 (version 2.6.0)
+
+New in version 2.6.0:
+
+- **Center on grid:** a Center button between Mirror and Cruise moves the selection to the middle
+  of the workplane; several shapes move together and keep their places beside each other.
+- **Middle lines:** the two lines through the middle of the workplane stand out from the grid.
+- **Move distances:** dragging a shape shows how far it has gone along X and Y, with numbers that
+  stay for 4 seconds and can be typed over. Right and front are plus, left and back are minus.
+
 ## Update: 8 December 2026 (version 2.5.3)
 
 New in version 2.5.3:

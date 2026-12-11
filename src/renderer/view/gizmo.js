@@ -10,6 +10,8 @@ const S = (x, y, z) => new THREE.Matrix4().makeScale(x, y, z);
 const MIN_SIZE = 0.01;
 const RING_PX = 118;
 const LIVE_MS = 1000; // typed values take effect after this pause
+const MOVE_SHOW_MS = 4000; // the distances of a move stay this long after the shape is let go
+const MOVE_KEYS = ['mx', 'my'];
 const fmtDeg = (d) => String(Math.round(d * 100) / 100);
 const rotMatrix = (axis, deg) => {
   const a = (deg * Math.PI) / 180;
@@ -109,6 +111,7 @@ export class Gizmo {
     editor.on('selection', () => this.refresh());
     editor.on('transform', () => this.refresh());
     editor.on('doc', () => { this.refresh(); this._renderNotes(); });
+    editor.on('moved', () => this._armTrail());
     editor.on('tool', () => { this._endAlignPreview(); this._closeRotateBox(true); this.refresh(); });
     viewport.onRender(() => this.layout());
   }
@@ -194,6 +197,22 @@ export class Gizmo {
     this.elevItem = label('e', (b, c) => [c.x, c.y, zEnd(b)], { group: 'elev', dx: 44, dy: -30 });
     label('rx', (b, c) => [b.min.x, b.min.y, b.min.z], { group: 'ruler', dx: -4, dy: 22 });
     label('ry', (b, c) => [b.min.x, b.min.y, b.min.z], { group: 'ruler', dx: -44, dy: 2 });
+    // How far a drag has moved the selection: a bar along X from where it started and one along Y to
+    // where it is now, each with its distance. The numbers can be typed over. Right and front are plus.
+    this.trail = null;
+    this.mbar = { x: h('div', { class: 'gz-mbar' }), y: h('div', { class: 'gz-mbar' }) };
+    this.mdot = h('div', { class: 'gz-mdot' });
+    for (const el of [this.mbar.x, this.mbar.y, this.mdot]) { el.style.display = 'none'; this.layer.append(el); }
+    // each number sits beside the middle of its bar, on the side away from the other bar
+    label('mx', (b, c, o) => { const t = this.trail; return [t.lx, t.s[1] - (t.c[1] < t.s[1] ? -1 : 1) * o * 0.7, t.z]; }, { group: 'move' });
+    label('my', (b, c, o) => { const t = this.trail; return [t.c[0] + (t.c[0] < t.s[0] ? -1 : 1) * o * 1.5, t.ly, t.z]; }, { group: 'move' });
+    for (const k of MOVE_KEYS) {
+      const el = this.labels[k].el;
+      el.title = k === 'mx' ? 'How far it has moved to the right (minus: to the left). Click to type a distance.' : 'How far it has moved to the front (minus: to the back). Click to type a distance.';
+      // they stay while the pointer rests on one
+      el.addEventListener('pointerenter', () => { this._trailHover = true; });
+      el.addEventListener('pointerleave', () => { this._trailHover = false; });
+    }
     this.angleLabel = h('div', { class: 'gz-label gz-angle' });
     this.angleLabel.style.display = 'none';
     this.layer.append(this.angleLabel);
@@ -273,6 +292,55 @@ export class Gizmo {
     }
   }
 
+  /**
+   * The move whose distances are shown: where the selection started (s) and where it is now (c), on
+   * the workplane, with how far that is each way. Null when there is none, or it is no longer about
+   * what is selected.
+   */
+  _trail(b) {
+    const ed = this.editor, m = ed.moved;
+    if (!m) return null;
+    const fr = ed.frame.elements;
+    if (!b || m.key !== [...ed.selection].join(',') || m.frame.some((v, i) => Math.abs(v - fr[i]) > 1e-9)) { ed.moved = null; return null; }
+    const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, sx = m.from[0], sy = m.from[1];
+    // A bar that comes to the selection from outside stops at its edge, and its number sits half way
+    // along the part that shows: under the shape it would be among the handles and the sizes.
+    const edge = (v, lo, hi, mid) => (v < lo ? lo : v > hi ? hi : mid);
+    const through = sy >= b.min.y && sy <= b.max.y; // the bar along X runs in under the selection
+    const ex = through ? edge(sx, b.min.x, b.max.x, cx) : cx, ey = edge(sy, b.min.y, b.max.y, cy);
+    return { s: m.from, c: [cx, cy], dx: cx - sx, dy: cy - sy, z: b.min.z, ex, ey, lx: (sx + edge(sx, b.min.x, b.max.x, cx)) / 2, ly: (sy + ey) / 2 };
+  }
+
+  /** Take the distances of the last move away after a while, unless one is being typed or pointed at. */
+  _armTrail(ms = MOVE_SHOW_MS) {
+    clearTimeout(this._trailTimer);
+    this._trailTimer = setTimeout(() => {
+      const m = this.editor.moved;
+      if (!m || m.live) return;
+      if (MOVE_KEYS.includes(this.editingLabel) || this._trailHover) return this._armTrail(1000);
+      this.editor.moved = null;
+      this.viewport.requestRender();
+    }, ms);
+  }
+
+  /** The two bars of a move, and the dot where it started. */
+  _layoutTrail(t, on) {
+    const ed = this.editor, vp = this.viewport, v = new THREE.Vector3();
+    const at = (x, y) => vp.project(v.set(x, y, t.z).applyMatrix4(ed.frame), {});
+    const s = on && at(t.s[0], t.s[1]), k = on && at(t.c[0], t.s[1]);
+    const bar = (el, a, b) => {
+      const len = a && b && !a.behind && !b.behind ? Math.hypot(b.x - a.x, b.y - a.y) : 0;
+      if (len < 3) { el.style.display = 'none'; return; }
+      el.style.display = '';
+      el.style.width = Math.round(len) + 'px';
+      el.classList.toggle('short', len < 16); // no room for the arrow head
+      el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px) rotate(${Math.atan2(b.y - a.y, b.x - a.x)}rad)`;
+    };
+    bar(this.mbar.x, s, on && at(t.ex, t.s[1]));
+    bar(this.mbar.y, k, on && at(t.c[0], t.ey));
+    if (s && !s.behind) { this.mdot.style.display = ''; this.mdot.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y)}px)`; } else this.mdot.style.display = 'none';
+  }
+
   refresh() {
     const r = this.rotEdit;
     if (r && ([...this.editor.selection].join(',') !== r.selKey || r.nodes.some((n) => !this.editor.doc.nodes.includes(n)))) this._closeRotateBox(false);
@@ -312,6 +380,8 @@ export class Gizmo {
       mirror: !!b && !locked && tool === 'mirror',
       ruler: !!b && !!ed.ruler,
     };
+    this.trail = this._trail(b);
+    show.move = !!this.trail && !locked && tool === 'select' && !ed.placing && this.dragKind == null;
     if (this.dragKind === 'rotate') { show.dims = false; show.elev = false; }
     if (b && !this.dragging) {
       const cam = vp.camera.getWorldPosition(new THREE.Vector3()).applyMatrix4(ed.frameInv);
@@ -368,6 +438,7 @@ export class Gizmo {
       this._layoutHeightBar(b, show.dims);
       this._layoutElevBar(b, show.elev);
       this._layoutFootprint(b, (show.edit || show.dims) && this.dragKind !== 'rotate', o);
+      this._layoutTrail(this.trail, show.move);
       if (this.rotEdit) {
         const arr = this.rotPos[this.rotEdit.axis](b, c, o);
         v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
@@ -382,6 +453,12 @@ export class Gizmo {
         this.labels.y.el.textContent = formatLength(b.max.y - b.min.y, u);
         this.labels.z.el.textContent = formatLength(b.max.z - b.min.z, u);
         this.labels.e.el.textContent = '↕ ' + formatLength(b.min.z, u);
+        if (this.trail) {
+          // to the right and to the front are plus, to the left and to the back are minus
+          const signed = (mm) => formatLength(Math.abs(mm) < 5e-7 ? 0 : mm, u);
+          this.labels.mx.el.textContent = signed(this.trail.dx);
+          this.labels.my.el.textContent = signed(-this.trail.dy);
+        }
         if (ed.ruler) {
           this.labels.rx.el.textContent = 'X ' + formatLength(b.min.x - ed.ruler.x, u);
           this.labels.ry.el.textContent = 'Y ' + formatLength(b.min.y - ed.ruler.y, u);
@@ -390,6 +467,7 @@ export class Gizmo {
     } else {
       for (const it of this.items) it.el.style.display = 'none';
       this.hbar.style.display = this.ebar.style.display = 'none';
+      this._layoutTrail(null, false);
       if (this.footprint.visible) { this.footprint.visible = false; }
       if (this.rotEdit) this._closeRotateBox(false);
     }
@@ -508,6 +586,7 @@ export class Gizmo {
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     this.dragKind = kind;
     this.dragging = true;
+    this.editor.moved = null; // resizing, raising or turning it: the distances of the last move are no longer its story
     this.editor.emit('drag', true);
     let moved = false;
     const move = (ev) => { moved = true; onMove(ev); };
@@ -718,11 +797,16 @@ export class Gizmo {
   _editLabel(key) {
     const ed = this.editor;
     if (this.editingLabel || !this.box || !ed.movableNodes().length) return;
+    const moving = MOVE_KEYS.includes(key);
+    if (moving && !this._trail(this.box)) return;
     const it = this.labels[key];
     const b = this.box;
-    const valueOf = (bb) => (key === 'x' ? bb.max.x - bb.min.x : key === 'y' ? bb.max.y - bb.min.y : key === 'z' ? bb.max.z - bb.min.z
+    // (a move is measured to the right and to the front: the front is the low end of Y)
+    const movedBy = (bb) => { const t = this._trail(bb); return !t ? NaN : key === 'mx' ? t.dx : -t.dy; };
+    const valueOf = (bb) => (moving ? movedBy(bb) : key === 'x' ? bb.max.x - bb.min.x : key === 'y' ? bb.max.y - bb.min.y : key === 'z' ? bb.max.z - bb.min.z
       : key === 'e' ? bb.min.z : key === 'rx' ? bb.min.x - ed.ruler.x : bb.min.y - ed.ruler.y);
-    const input = h('input', { class: 'gz-input', type: 'text', value: formatLength(valueOf(b), ed.units) });
+    const first = valueOf(b);
+    const input = h('input', { class: 'gz-input', type: 'text', value: formatLength(Math.abs(first) < 5e-7 ? 0 : first, ed.units) });
     const selKey = [...ed.selection].join(',');
     let touched = false, timer = null;
     // apply the typed value; untouched text (the rounded prefill) or a changed selection is not an edit
@@ -730,8 +814,10 @@ export class Gizmo {
       clearTimeout(timer); timer = null;
       const v = parseLength(input.value, ed.units);
       if (!touched || !this.box || [...ed.selection].join(',') !== selKey || !isFinite(v)) return;
-      if (Math.abs(v - valueOf(this.box)) <= 1e-9) return;
-      if (key === 'x' || key === 'y' || key === 'z') { if (v > 0) ed.setSize(key, v); }
+      const now = valueOf(this.box);
+      if (!isFinite(now) || Math.abs(v - now) <= 1e-9) return;
+      if (moving) ed.transformSelection(key === 'mx' ? T(v - now, 0, 0) : T(0, now - v, 0));
+      else if (key === 'x' || key === 'y' || key === 'z') { if (v > 0) ed.setSize(key, v); }
       else if (key === 'e') ed.setPosition('z', v);
       else if (key === 'rx') ed.setPosition('x', ed.ruler.x + v);
       else if (key === 'ry') ed.setPosition('y', ed.ruler.y + v);
@@ -753,13 +839,14 @@ export class Gizmo {
       if (doApply) apply();
       input.remove();
       this.refresh();
+      if (moving) this._armTrail();
       if (next) setTimeout(() => this._editLabel(next), 0);
     };
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'Enter') finish(true);
       else if (e.key === 'Escape') finish(false);
-      else if (e.key === 'Tab') { e.preventDefault(); const order = ['x', 'y', 'z']; finish(true, order[(order.indexOf(key) + 1) % 3]); }
+      else if (e.key === 'Tab') { e.preventDefault(); const order = moving ? MOVE_KEYS : ['x', 'y', 'z']; finish(true, order[(order.indexOf(key) + 1) % order.length]); }
     });
     input.addEventListener('blur', () => finish(true));
   }

@@ -48,6 +48,8 @@ const P = {
   bundle: 'M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8',
   align: 'M4 3v18M8 6h10v4H8zM8 14h6v4H8z',
   mirror: 'M12 3v18M9 7 4 12l5 5zM15 7l5 5-5 5z',
+  // the four corners of the build surface, the two dashed lines through its middle and a square where they cross
+  centerGrid: [{ d: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4' }, { d: 'M12 2.5v6.2M12 15.3v6.2M2.5 12h6.2M15.3 12h6.2', stroke: 'var(--accent)', 'stroke-dasharray': '1.7 2.1', 'stroke-linecap': 'butt', 'stroke-width': 2 }, { d: 'M10.3 10.3h3.4v3.4h-3.4z', stroke: 'var(--accent)', fill: 'var(--accent)', 'stroke-width': 1 }],
   cruise: 'M6 4v7a6 6 0 0 0 12 0V4h-4v7a2 2 0 0 1-4 0V4zM6 7h4M14 7h4',
   workplane: 'M3 15l9-4 9 4-9 4zM12 4v7M9 7l3-3 3 3',
   ruler: 'M4 16 16 4l4 4L8 20zM8.5 13.5l1.5 1.5M11 11l1.5 1.5M13.5 8.5 15 10',
@@ -120,7 +122,10 @@ const P = {
 
 export function icon(name, size = 20) {
   const svg = h('svg', { viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.7, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'icon' });
-  svg.append(h('path', { d: P[name] || P.cube }));
+  // most icons are one line drawing; a few have parts in the accent colour
+  const parts = P[name] || P.cube;
+  if (Array.isArray(parts)) for (const part of parts) svg.append(h('path', part));
+  else svg.append(h('path', { d: parts }));
   return svg;
 }
 

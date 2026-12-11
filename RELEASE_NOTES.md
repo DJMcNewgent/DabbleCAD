@@ -1,3 +1,19 @@
+Version 2.6.0 adds three things testers asked for in the 3D Design workspace.
+
+- **Center on grid.** A new Center button sits between Mirror and Cruise in the top toolbar. Select one shape or several and press it: the selection moves to the middle of the workplane. Several shapes move as one piece, so they stay as far apart, and turned the same way, as they were. Heights are kept. It is also in the right-click menu and in Search.
+- **The middle of the workplane is easy to see.** The two lines through the middle of the grid are now drawn wider and in a grey that stands out from the other lines (darker on the light theme, lighter on the dark one).
+- **Distances while you move a shape.** Drag a shape and two bars with arrow heads show how far it has gone from where it started, one along X and one along Y, each with its number. The numbers stay for 4 seconds after you let go. Click a number to type the distance you want: the shape goes exactly that far from where the drag started. Tab goes from one number to the other. While you type, or while the pointer rests on a number, they stay.
+
+**Good to know**
+
+- To the right and to the front of the workplane are plus; to the left and to the back are minus. The front is the edge with the word Workplane on it. Note that the Y number in Position & size counts the other way (it grows towards the back).
+- The distances go away when you select something else, resize or turn the shape, or undo. They are not shown when Cruise sets a shape down on another shape.
+- If you move the shape on with the arrow keys while the numbers show, they follow.
+- Checked by automated tests and screenshots.
+
+Download `DabbleCAD-2.6.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.5.3 draws a finished whole part as smooth as its model.
 
 - **The finished piece is drawn from the model itself.** When a side has been carved to the end, the 3D view of Visual CNC now shows the part as the model's own surface, with the frame, the channel round the part, the tabs and the pin holes drawn along clean lines. Before, everything was drawn from a grid of heights, which shows every upright wall and edge as small steps however fine it is.

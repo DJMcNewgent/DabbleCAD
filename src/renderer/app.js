@@ -159,6 +159,7 @@ export class App {
       h('span', { class: 'sep' }),
       tb('align', 'align', 'Align (L)', () => this.editor.setTool('align'), 'Align'),
       tb('mirror', 'mirror', 'Mirror (M)', () => this.editor.setTool('mirror'), 'Mirror'),
+      tb('center', 'centerGrid', 'Center on grid: move the selection to the middle of the workplane. Several shapes move together and keep their places beside each other.', () => this.centerOnGrid(), 'Center'),
       tb('cruise', 'cruise', 'Cruise: drag shapes onto other shapes (C)', () => this.editor.toggleCruise(), 'Cruise'));
 
     this.outliner = h('div', { class: 'outliner' });
@@ -855,6 +856,13 @@ export class App {
 
   moreTools(at) { popupMenu(this.moreToolItems(), at); }
 
+  /** Put the selection over the middle of the workplane (the build surface). */
+  centerOnGrid() {
+    const ed = this.editor;
+    if (!ed.movableNodes().length) return toast('Select a shape first, then Center on grid moves it to the middle of the workplane.');
+    if (!ed.centerOnGrid()) toast('It is in the middle of the workplane already.');
+  }
+
   /** Picture relief: a photo becomes a lithophane or a raised relief. */
   async openRelief(file = null) {
     const node = await reliefDialog(this, file);
@@ -1083,7 +1091,7 @@ export class App {
     set('undo', ed.history.canUndo); set('redo', ed.history.canRedo);
     set('group', movable > 1); set('intersect', movable > 1); set('bundle', movable > 1);
     set('ungroup', ed.movableNodes().some((x) => x.type === 'group'));
-    set('align', movable > 0); set('mirror', movable > 0); set('drop', movable > 0); set('pattern', n > 0);
+    set('align', movable > 0); set('mirror', movable > 0); set('center', movable > 0); set('drop', movable > 0); set('pattern', n > 0);
     set('showall', ed.doc.nodes.some((x) => x.hidden));
     this.btn.align.classList.toggle('active', ed.tool === 'align');
     this.btn.mirror.classList.toggle('active', ed.tool === 'mirror');
@@ -1167,6 +1175,7 @@ export class App {
       'sep',
       { label: 'Align', icon: 'align', shortcut: 'L', disabled: !movable.length, onClick: () => ed.setTool('align') },
       { label: 'Mirror', icon: 'mirror', shortcut: 'M', disabled: !movable.length, onClick: () => ed.setTool('mirror') },
+      { label: 'Center on grid', icon: 'centerGrid', disabled: !movable.length, onClick: () => this.centerOnGrid() },
       { label: 'Drop to workplane', icon: 'drop', shortcut: 'D', disabled: !movable.length, onClick: () => ed.dropToWorkplane() },
       { label: 'Workplane on selection', icon: 'workplane', shortcut: 'Shift+W', onClick: () => { ed.workplaneAtSelection(); this._updateBanner(); } },
       'sep',

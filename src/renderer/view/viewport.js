@@ -9,8 +9,9 @@ const DEG = Math.PI / 180;
 export const HOME_VIEW = { theta: -68 * DEG, phi: 60 * DEG };
 
 const THEMES = {
-  dark: { bg: 0x16181d, plane: 0x242a35, minor: 0x343d4c, major: 0x4c5a70, border: 0x6b7c96, label: '#5d6c84', temp: 0x7c6fe0 },
-  light: { bg: 0xf1f4f8, plane: 0xe6e8ec, minor: 0xcfd3da, major: 0xaeb4bf, border: 0x8a919e, label: '#9aa1ad', temp: 0x7c6fe0 },
+  // centre: the two lines through the middle of the workplane, which stand out from the rest of the grid
+  dark: { bg: 0x16181d, plane: 0x242a35, minor: 0x343d4c, major: 0x4c5a70, border: 0x6b7c96, centre: 0x9fb1cc, label: '#5d6c84', temp: 0x7c6fe0 },
+  light: { bg: 0xf1f4f8, plane: 0xe6e8ec, minor: 0xcfd3da, major: 0xaeb4bf, border: 0x8a919e, centre: 0x596270, label: '#9aa1ad', temp: 0x7c6fe0 },
 };
 
 const GRID_VERT = /* glsl */`
@@ -21,7 +22,7 @@ const GRID_VERT = /* glsl */`
   }`;
 
 const GRID_FRAG = /* glsl */`
-  uniform vec3 uPlane; uniform vec3 uMinor; uniform vec3 uMajor; uniform vec3 uBorder;
+  uniform vec3 uPlane; uniform vec3 uMinor; uniform vec3 uMajor; uniform vec3 uBorder; uniform vec3 uCentre;
   uniform vec2 uHalf; uniform float uOpacity; uniform float uStep; uniform float uMajorEvery;
   varying vec2 vPos;
   float gridLine(vec2 p, float size, float width) {
@@ -39,6 +40,9 @@ const GRID_FRAG = /* glsl */`
     float major = gridLine(vPos, uStep * uMajorEvery, 1.4) * majorFade;
     vec3 col = mix(uPlane, uMinor, minor);
     col = mix(col, uMajor, major);
+    // the two lines through the middle: a little wider than the others, and never faded out
+    vec2 mid = 1.0 - smoothstep(fw * 0.8, fw * 1.8, abs(vPos));
+    col = mix(col, uCentre, max(mid.x, mid.y));
     vec2 edge = (uHalf - abs(vPos)) / fw;
     float border = 1.0 - smoothstep(1.0, 2.5, min(edge.x, edge.y));
     col = mix(col, uBorder, border);
@@ -52,7 +56,7 @@ function gridMaterial(opacity) {
     fragmentShader: GRID_FRAG,
     uniforms: {
       uPlane: { value: new THREE.Color() }, uMinor: { value: new THREE.Color() }, uMajor: { value: new THREE.Color() },
-      uBorder: { value: new THREE.Color() }, uHalf: { value: new THREE.Vector2(100, 100) },
+      uBorder: { value: new THREE.Color() }, uCentre: { value: new THREE.Color() }, uHalf: { value: new THREE.Vector2(100, 100) },
       uOpacity: { value: opacity }, uStep: { value: 1 }, uMajorEvery: { value: 10 },
     },
     transparent: true, side: THREE.DoubleSide, depthWrite: false,
@@ -155,9 +159,9 @@ export class Viewport {
     const t = THEMES[this.theme];
     this.scene.background = new THREE.Color(t.bg);
     const u = this.gridMat.uniforms;
-    u.uPlane.value.set(t.plane); u.uMinor.value.set(t.minor); u.uMajor.value.set(t.major); u.uBorder.value.set(t.border);
+    u.uPlane.value.set(t.plane); u.uMinor.value.set(t.minor); u.uMajor.value.set(t.major); u.uBorder.value.set(t.border); u.uCentre.value.set(t.centre);
     const v = this.tempMat.uniforms;
-    v.uPlane.value.set(t.temp); v.uMinor.value.set(0xffffff); v.uMajor.value.set(0xffffff); v.uBorder.value.set(0xffffff);
+    v.uPlane.value.set(t.temp); v.uMinor.value.set(0xffffff); v.uMajor.value.set(0xffffff); v.uBorder.value.set(0xffffff); v.uCentre.value.set(0xffffff);
     this._drawLabel(t.label);
     this.hemi.intensity = this.theme === 'light' ? 1.3 : 1.2;
     this.requestRender();
