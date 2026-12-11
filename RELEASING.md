@@ -98,8 +98,9 @@ push to `main` it
 The results, the app's log and the pictures are in the run's `ipad-check` artifact. On a Mac
 with Xcode the same commands work locally, and `npx cap open ios` opens the project in Xcode.
 
-`npm version` writes the new version into the Xcode project (`tools/ios.js --set-version`); the
-build number is the date and time of the build, so every upload has a higher one.
+Every build takes its version from package.json, so there is nothing to change by hand for a
+release (`npm version` also writes it into the Xcode project, for people who open that in Xcode).
+The build number is the date and time of the build, so every upload has a higher one.
 
 ### Sending it to Apple, once
 
@@ -143,9 +144,11 @@ repository.
    Connect under **TestFlight**. Add yourself as an internal tester there and install it on an
    iPad with the TestFlight app. **Do this before submitting**: see what has not been tested,
    below.
-3. In App Store Connect, on the app's page, fill in the version:
+3. In App Store Connect, on the app's page, fill in the version. [iOS/STORE.md](iOS/STORE.md) has
+   text ready to paste for every field, and notes for Apple's reviewer:
    - **Screenshots:** the 13-inch iPad pictures from the `ipad-check` artifact of a run started
-     with **Take the App Store screenshots** ticked (or your own).
+     with **Take the App Store screenshots** ticked (or your own). They show the iPad upright:
+     iPadOS does not let an app turn the simulator on its side.
    - **Description, keywords, category** (Graphics & Design), **Support URL**
      (`https://github.com/DJMcNewgent/DabbleCAD/issues`) and **Privacy Policy URL**
      (`https://github.com/DJMcNewgent/DabbleCAD/blob/main/PRIVACY.md`).
