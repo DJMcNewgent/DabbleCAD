@@ -25,6 +25,7 @@ class DabbleViewController: CAPBridgeViewController {
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         let top = Int(view.safeAreaInsets.top.rounded(.up))
-        bridge?.triggerWindowJSEvent(eventName: "dabbleInsets", data: "{\"top\":\(top)}")
+        // (plain script, so that it also runs, and does nothing, before the page has loaded)
+        webView?.evaluateJavaScript("window.dispatchEvent(Object.assign(new Event('dabbleInsets'), { top: \(top) }))", completionHandler: nil)
     }
 }
