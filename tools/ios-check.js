@@ -50,6 +50,8 @@ function pickDevice() {
   sim(['bootstatus', device.udid, '-b'], { quiet: true });
   sim(['uninstall', device.udid, id], { allowFail: true, quiet: true }); // start without designs or settings of an earlier run
   sim(['install', device.udid, app]);
+  // pictures for the App Store show the clock and battery Apple shows in its own
+  if (mode === 'shots') sim(['status_bar', device.udid, 'override', '--time', '9:41', '--batteryState', 'charged', '--batteryLevel', '100', '--wifiBars', '3'], { allowFail: true, quiet: true });
 
   // everything the app prints, the page's own console included
   const log = fs.createWriteStream(path.join(out, 'app.log'));
@@ -79,12 +81,15 @@ function pickDevice() {
   }
   sim(['io', device.udid, 'screenshot', path.join(out, 'end.png')], { allowFail: true, quiet: true });
   sim(['terminate', device.udid, id], { allowFail: true, quiet: true });
+  if (mode === 'shots') sim(['status_bar', device.udid, 'clear'], { allowFail: true, quiet: true });
   child.kill();
   await new Promise((r) => log.end(r));
 
   const printed = fs.readFileSync(path.join(out, 'app.log'), 'utf8');
-  // what the page itself reported as an error, a storyboard class that was not found, a crash in Swift
-  const errors = printed.split('\n').filter((line) => /\u26A1\uFE0F?\s+\[error\]|Unknown class|Fatal error/.test(line));
+  // What the page itself reported as an error, a storyboard class that was not found, a crash in
+  // Swift. The check asks for three things that must be refused; those refusals are printed too.
+  const refused = /Path is outside the app's storage|Only web and mail links can be opened/;
+  const errors = printed.split('\n').filter((line) => /\u26A1\uFE0F?\s+\[error\]|Unknown class|Fatal error/.test(line) && !refused.test(line));
   if (!result) {
     console.log(printed.split('\n').slice(-80).join('\n'));
     throw new Error('The app did not finish its check within ' + LIMIT_MS / 60000 + ' minutes (see app.log and end.png).');

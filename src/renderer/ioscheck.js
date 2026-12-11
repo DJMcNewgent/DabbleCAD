@@ -157,10 +157,7 @@ async function shot(name) {
 
 async function shots(app, out) {
   const ed = app.editor, add = adder(app);
-  // the app asks the simulator to lie on its side; carry on upright if it does not
-  for (let i = 0; i < 30 && innerWidth < innerHeight; i++) await wait(100);
-  await wait(300);
-  out.info.shotScreen = [innerWidth, innerHeight];
+  // (the simulator stands upright, and iPadOS does not let an app turn it)
   // a small house: walls with a door cut out, a roof and a chimney
   const walls = add('box', 0, 0);
   ed.select([walls.id]); ed.setSize('x', 60); ed.setSize('y', 40); ed.setSize('z', 30);
