@@ -25,6 +25,14 @@ class DabbleViewController: CAPBridgeViewController {
         #endif
     }
 
+    /// The status bar, or the buttons of the window on iPadOS 26, take room at the top. The page
+    /// is told how much, so nothing of it lies under them (src/renderer/platform.js).
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        let top = Int(view.safeAreaInsets.top.rounded(.up))
+        bridge?.triggerWindowJSEvent(eventName: "dabbleInsets", data: "{\"top\":\(top)}")
+    }
+
     #if targetEnvironment(simulator)
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)

@@ -25,6 +25,8 @@ distributed under the MIT license reproduced below.
   <https://github.com/microsoft/onnxruntime>
 - **fflate 0.8.3**, included through Three.js: Copyright (c) 2026 Arjun Barrett.
   <https://github.com/101arrowz/fflate>
+- **Capacitor**, the native shell of the Android and iPad apps: Copyright (c) 2017-present Drifty Co.
+  <https://github.com/ionic-team/capacitor>
 
 ### MIT License
 

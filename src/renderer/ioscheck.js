@@ -37,6 +37,15 @@ async function page(app, out, check) {
   out.info.agent = navigator.userAgent;
   out.info.screen = [innerWidth, innerHeight, devicePixelRatio];
   out.info.safe = [body.paddingTop, body.paddingRight, body.paddingBottom, body.paddingLeft];
+  // what the app measures itself and what Safari reports should agree on a full screen
+  let measured = null;
+  try { measured = (await plugin('insets')).top; } catch (err) { measured = String(err && err.message); }
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top)';
+  document.body.appendChild(probe);
+  out.info.top = { measured, reported: probe.getBoundingClientRect().height, used: body.paddingTop };
+  probe.remove();
+  check('top-is-measured', Number.isFinite(measured) && measured >= 20 && parseFloat(body.paddingTop) >= measured, out.info.top);
   check('is-the-ipad-app', cap.getPlatform() === 'ios' && root.classList.contains('ios') && app.settings.platform === 'ios', [cap.getPlatform(), app.settings.platform]);
   check('clear-of-the-status-bar', parseFloat(body.paddingTop) >= 20, body.paddingTop);
   check('page-does-not-zoom', /user-scalable=no/.test(document.querySelector('meta[name=viewport]').content));
@@ -167,5 +176,43 @@ async function shots(app, out) {
   ed.select([roof.id]);
   app.viewport.home(); await wait(900); app.viewport.renderNow();
   out.info.shots = [];
-  await shot('01-3d-design'); out.info.shots.push('01-3d-design');
+  // (wait until the design has been saved, so the top bar does not say Saving… in the picture)
+  const take = async (name) => { await wait(2500); await shot(name); out.info.shots.push(name); };
+  await take('01-3d-design');
+
+  const L = window.dabbleLib.laser;
+  const tab = async (mode) => { app.setViewMode(mode); await wait(600); };
+  const around = (b, by) => ({ x0: b.x0 - by, y0: b.y0 - by, x1: b.x1 + by, y1: b.y1 + by });
+
+  // the laser workspace: a key tag that is cut out, with a name engraved on it
+  await tab('laser');
+  {
+    const ws = app.laser;
+    const tag = L.model.makeRect(0, 60, 60, 150, 64, 14), eye = L.model.makeEllipse(0, 72, 84, 16, 16);
+    const name = L.model.makeText(1, 100, 76, 'Dabble', 'Sans Bold', 30);
+    ws.add([tag, eye, name]);
+    Object.assign(L.model.layerOf(ws.doc, 1), { mode: 'fill' });
+    ws.select([name.id]);
+    ws.zoomTo(around(L.model.boundsOf([tag]), 40));
+    ws.refresh();
+    await take('02-laser');
+  }
+
+  // Visual CNC: a plate with a pocket and a hole, drawn on the left and carved on the right
+  await tab('vcnc');
+  {
+    const ws = app.vcnc;
+    const plate = L.model.makeRect(0, 40, 40, 160, 100, 12), pocket = L.model.makeRect(0, 60, 60, 70, 60, 8), hole = L.model.makeEllipse(0, 150, 70, 30, 30);
+    ws.add([plate, pocket, hole]);
+    await wait(100);
+    ws.select([plate.id]); ws.setCut({ mode: 'outside', depth: ws.job.t });
+    ws.select([hole.id]); ws.setCut({ mode: 'inside', depth: ws.job.t });
+    ws.select([pocket.id]); ws.setCut({ depth: 6 });
+    ws._compute();
+    // (the 3D view carves the job as soon as it changes: wait until it has)
+    await wait(400);
+    for (let i = 0; i < 200; i++) { const pv = ws.preview; if (pv && pv.sim && pv.events && pv.sim.done >= pv.events.length) break; await wait(50); }
+    await take('03-visual-cnc');
+  }
+  await tab('design');
 }

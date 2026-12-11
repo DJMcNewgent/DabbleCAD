@@ -77,6 +77,105 @@ desktop files alone. A failed Android build never blocks a desktop release.
 The touch gestures are covered by `npm run test:touch` in the desktop harness. The APK itself
 is not tested in CI; install it on a device or emulator before publishing a release with it.
 
+## iPad (App Store)
+
+The iPad app is the same renderer in a second Capacitor shell. The Xcode project is in `iOS/`:
+`DabbleNativePlugin.swift` stores designs in the app's own folder, opens the Files screen for
+**Export**, and passes on the Apple Pencil's double tap and squeeze; `src/renderer/platform.js`
+and `src/renderer/touch.js` are shared with Android. It is built for iPad only (iPadOS 17 or
+newer), with the bundle identifier `io.github.djmcnewgent.dabblecad`.
+
+An iPad app can only be built on a Mac. You do not need one: the **iPad app** workflow
+(`.github/workflows/ios.yml`) builds it on GitHub's Mac runners. On every pull request and every
+push to `main` it
+
+1. builds the app for the iPad simulator (`node tools/ios.js --simulator`),
+2. starts it in a simulator, where the app tests itself (`node tools/ios-check.js`: storage,
+   the 3D view, the modeller, export, the safe areas, the pencil's undo) and pictures of the
+   screen are taken, and
+3. checks that the App Store version compiles (`node tools/ios.js --archive`).
+
+The results, the app's log and the pictures are in the run's `ipad-check` artifact. On a Mac
+with Xcode the same commands work locally, and `npx cap open ios` opens the project in Xcode.
+
+`npm version` writes the new version into the Xcode project (`tools/ios.js --set-version`); the
+build number is the date and time of the build, so every upload has a higher one.
+
+### Sending it to Apple, once
+
+These steps need an Apple account and are done by hand, once. Nothing here is stored in the
+repository.
+
+1. **Join the Apple Developer Program** at <https://developer.apple.com/programs/enroll/>
+   (99 USD a year; Apple may take a day or two to confirm your identity).
+2. **Register the app's identifier.** At <https://developer.apple.com/account/resources/identifiers/list>
+   press **+**, choose **App IDs**, then **App**. Description `DabbleCAD`, Bundle ID **Explicit**:
+   `io.github.djmcnewgent.dabblecad`. No capabilities need to be ticked.
+3. **Create the app.** At <https://appstoreconnect.apple.com/apps> press **+**, **New App**:
+   platform **iOS**, the name as it should appear in the store, your language, the bundle ID
+   from step 2, and any SKU (`dabblecad-ipad`).
+4. **Make an API key** so the workflow can sign and upload. In App Store Connect open **Users
+   and Access**, **Integrations**, **App Store Connect API**, **Team Keys**, press **+**, give it
+   the **Admin** role (Apple's signing in the cloud needs an Admin key), and
+   download the `.p8` file. It can be downloaded once only. Note the **Key ID** and the
+   **Issuer ID** shown on that page, and your **Team ID** from
+   <https://developer.apple.com/account> under Membership details.
+5. **Give them to GitHub.** In the repository open **Settings**, **Secrets and variables**,
+   **Actions**:
+
+   | Kind | Name | Value |
+   | --- | --- | --- |
+   | Secret | `APPSTORE_KEY_ID` | The Key ID |
+   | Secret | `APPSTORE_ISSUER_ID` | The Issuer ID |
+   | Secret | `APPSTORE_KEY_P8` | The whole text of the `.p8` file, with its BEGIN and END lines |
+   | Variable | `APPLE_TEAM_ID` | The Team ID |
+
+   Then delete the `.p8` file from your computer or keep it somewhere safe. Never commit it
+   (`*.p8` is ignored as a guardrail) and never paste it into an issue or a chat.
+
+### Each release
+
+1. Open **Actions**, **iPad app**, **Run workflow**, choose `main` and tick **Send this build
+   to App Store Connect**. The workflow builds the App Store version, lets Apple sign it with the
+   distribution certificate it keeps for your team, and uploads it. No certificate or
+   provisioning profile is made or stored by hand.
+2. After Apple has processed the build (usually under half an hour) it is listed in App Store
+   Connect under **TestFlight**. Add yourself as an internal tester there and install it on an
+   iPad with the TestFlight app. **Do this before submitting**: see what has not been tested,
+   below.
+3. In App Store Connect, on the app's page, fill in the version:
+   - **Screenshots:** the 13-inch iPad pictures from the `ipad-check` artifact of a run started
+     with **Take the App Store screenshots** ticked (or your own).
+   - **Description, keywords, category** (Graphics & Design), **Support URL**
+     (`https://github.com/DJMcNewgent/DabbleCAD/issues`) and **Privacy Policy URL**
+     (`https://github.com/DJMcNewgent/DabbleCAD/blob/main/PRIVACY.md`).
+   - **App Privacy:** answer **No, we do not collect data from this app**. That matches
+     `PRIVACY.md` and the app's privacy manifest.
+   - **Age rating:** answer the questions (nothing in the app is restricted), **Price:** free.
+   - Do not name other phone or tablet systems in the description or the screenshots; Apple
+     rejects that.
+4. Choose the uploaded build, press **Add for Review**, then **Submit**. A person at Apple
+   reviews it, usually within a day or two, and may ask questions or ask for changes.
+
+The export-compliance question is answered in the app itself (`ITSAppUsesNonExemptEncryption`
+is false: the app uses no encryption of its own).
+
+### What has and has not been tested
+
+- **Tested on every run:** the app builds with the current Xcode, starts in an iPad simulator
+  and passes its own check there.
+- **Tested in the desktop harness:** finger and pen gestures (`npm run test:touch`,
+  `tools/smoke-pen.js`).
+- **Not tested until you do it:** a real iPad and a real Apple Pencil (double tap, squeeze,
+  hover and palm rejection cannot be tried in a simulator), the Files screens for Import and
+  Export, the camera, a connection to a machine on your network, and the signing and upload step
+  itself, which can only run once the key above exists. Try all of these from TestFlight before
+  you press Submit.
+- **Not available on the iPad:** USB connections to lasers and CNC machines (iPadOS does not
+  offer them to web views; network controllers with a WebSocket port work), opening a slicer,
+  fonts installed on the device, the optional depth model, and in-app updates (the App Store
+  updates the app).
+
 ## GitHub Actions
 
 `.github/workflows/build.yml` builds Windows x64, macOS Intel, macOS Apple Silicon,

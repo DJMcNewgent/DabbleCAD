@@ -17,7 +17,8 @@ public class DabbleNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stageFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "saveFile", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "openUrl", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "minimize", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "minimize", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "insets", returnType: CAPPluginReturnPromise)
     ]
 
     private struct Failure: LocalizedError {
@@ -199,6 +200,15 @@ public class DabbleNativePlugin: CAPPlugin, CAPBridgedPlugin {
     /// There is no Back button to leave the app with on an iPad; the page may still ask.
     @objc func minimize(_ call: CAPPluginCall) {
         call.resolve()
+    }
+
+    /// How much of the top of the screen belongs to the system: the status bar, or the buttons
+    /// of the window on iPadOS 26. DabbleViewController tells the page when it changes.
+    @objc func insets(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            let top = self.bridge?.viewController?.view.safeAreaInsets.top ?? 0
+            call.resolve(["top": Int(top.rounded(.up))])
+        }
     }
 
     /// The page saves the open design when it is told the app is being left. iPadOS is asked

@@ -906,8 +906,10 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .vc-two-bits { margin: 8px 0; }
 
 /* ---------- iPad app ---------- */
-/* The page reaches the edges of the screen; the status bar is at the top and the home bar at the bottom. */
+/* The page reaches the edges of the screen; the status bar is at the top and the home bar at the bottom.
+   --ipad-top is the larger of what Safari reports and what the app measures itself (platform.js). */
+html.ios { --ipad-top: max(env(safe-area-inset-top), var(--ipad-top-native, 0px)); }
 html.ios { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
-html.ios body { background: var(--panel); padding: var(--ipad-top, env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
-html.ios .dashboard { top: var(--ipad-top, env(safe-area-inset-top)); bottom: env(safe-area-inset-bottom); }
-html.ios .modal-backdrop { padding-top: max(24px, var(--ipad-top, env(safe-area-inset-top))); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+html.ios body { background: var(--panel); padding: var(--ipad-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+html.ios .dashboard { top: var(--ipad-top); bottom: env(safe-area-inset-bottom); }
+html.ios .modal-backdrop { padding-top: max(24px, var(--ipad-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }

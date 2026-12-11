@@ -659,6 +659,31 @@ landscape is the comfortable size (on a phone the shapes panel slides in from th
 Not available on Android yet: USB connections to lasers and CNC machines (network
 controllers with a WebSocket port work), opening a slicer, system fonts, and in-app updates.
 
+### Pens and Apple Pencil
+
+A pen (an Apple Pencil, an S Pen, a Surface Pen) is a precise pointer and works like the mouse:
+
+- **Select and move:** tap a shape, drag it. Handles, numbers and drawing tools follow the tip.
+- **Select several shapes:** drag a box on empty space.
+- **Menu:** press and hold, or use the button on the side of the pen if it has one.
+- **The view** stays with your fingers: one finger orbits, two pan and zoom.
+- While the pen touches the screen, fingers are ignored, so your hand can rest on the glass.
+
+On an iPad, a double tap on the side of an Apple Pencil undoes the last step, and squeezing an
+Apple Pencil Pro opens the menu where its tip is. If you have set the double tap or the squeeze
+to **Off** in the iPad's Settings, the app leaves them alone.
+
+### iPad
+
+The iPad app is new. It is the same editor in a small native shell, like the Android app: designs
+are kept inside the app, **Import** and **Export** use the Files screen, and it needs iPadOS 17 or
+newer. It is built and tested in an iPad simulator on every change, but it is **not in the App
+Store yet** and has not been tried on a real iPad; [RELEASING.md](RELEASING.md#ipad-app-store)
+describes how it is built and submitted. Not available on the iPad: USB connections to lasers and
+CNC machines (network controllers with a WebSocket port work), opening a slicer, fonts installed on
+the device, the optional depth model, and in-app updates. See [PRIVACY.md](PRIVACY.md) for what
+the app does with your files, the camera and the network: it collects nothing.
+
 ## Run from source
 
 Requires **Node.js 24.x**, npm, and a desktop session. Node.js is not needed to run
@@ -678,6 +703,7 @@ npm start
 - `npm run package:mac`: Intel and Apple Silicon DMG/ZIP builds; run on macOS.
 - `npm run package:linux`: x64 AppImage; run on Linux.
 - `npm run package:android`: debug APK; needs JDK 21 and the Android SDK (see [RELEASING.md](RELEASING.md)).
+- `npm run package:ios`: the iPad app for the simulator; needs a Mac with Xcode (see [RELEASING.md](RELEASING.md#ipad-app-store)).
 - `npm run test:packaged`: run the same offline suites against the packaged app
   for the host architecture.
 

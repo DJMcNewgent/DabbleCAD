@@ -199,6 +199,11 @@ function setupIPad() {
   const bars = () => { cap.nativePromise('SystemBars', 'setStyle', { style: root.dataset.theme === 'light' ? 'LIGHT' : 'DARK' }).catch(() => {}); };
   new MutationObserver(bars).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   bars();
+  // In a window on iPadOS 26 the window's own buttons sit at the top. The app measures the
+  // space they need, because the page cannot always see it for itself (styles.css, --ipad-top).
+  const setTop = (px) => { if (Number.isFinite(px)) root.style.setProperty('--ipad-top-native', Math.max(0, px) + 'px'); };
+  window.addEventListener('dabbleInsets', (e) => setTop(e.top));
+  cap.nativePromise('DabbleNative', 'insets', {}).then((r) => setTop(r && r.top)).catch(() => {});
   // the keyboard pushes the page up to show the box being typed in; put it back afterwards
   document.addEventListener('focusout', () => setTimeout(() => {
     const a = document.activeElement;
