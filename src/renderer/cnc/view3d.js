@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { drawSafely, onContextRestored } from '../view/glcontext.js';
 
 const WOOD = new THREE.Color('#dcbf8f'), CUT = new THREE.Color('#9a6a3c'), DEEP = new THREE.Color('#5d3d22');
 
@@ -95,6 +96,7 @@ export class PathView3D {
     this.setTheme();
     new ResizeObserver(() => this.resize()).observe(container);
     this.resize();
+    onContextRestored(this.renderer, () => this.render());
   }
 
   setTheme() {
@@ -116,7 +118,7 @@ export class PathView3D {
 
   render() {
     if (this._raf) return;
-    this._raf = requestAnimationFrame(() => { this._raf = null; this.renderer.render(this.scene, this.camera); });
+    this._raf = requestAnimationFrame(() => { this._raf = null; drawSafely(this.renderer, () => this.renderer.render(this.scene, this.camera)); });
   }
 
   _empty(group) {

@@ -28,6 +28,7 @@
     "test:v2": "vite build && node tools/run.js --smoke=tools/smoke-v2.js",
     "test:vcnc": "vite build && node tools/run.js --smoke=tools/smoke-vcnc.js",
     "test:step": "vite build && node tools/run.js --smoke=tools/smoke-step.js",
+    "test:glcontext": "vite build && node tools/run.js --smoke=tools/smoke-glcontext.js",
     "test:all": "npm run build && node tools/test.js",
     "test:packaged": "node tools/test.js --packaged",
     "version": "node tools/ios.js --set-version"

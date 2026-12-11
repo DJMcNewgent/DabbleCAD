@@ -1,6 +1,7 @@
 // 3D viewport: renderer, cameras, navigation, workplane and lighting. World space is Z-up, millimetres.
 import * as THREE from 'three';
 import { effectiveTheme } from '../ui/dom.js';
+import { drawSafely, onContextRestored } from './glcontext.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
 
@@ -146,6 +147,7 @@ export class Viewport {
     const watchDpr = () => matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
       .addEventListener('change', () => { this.resize(); watchDpr(); }, { once: true });
     watchDpr();
+    onContextRestored(this.renderer, () => this.requestRender());
     const loop = () => {
       requestAnimationFrame(loop);
       this._tick();
@@ -299,15 +301,14 @@ export class Viewport {
     }
     if (!this._needsRender) return;
     this._needsRender = false;
-    this._updateCamera();
-    this.renderer.render(this.scene, this.camera);
-    for (const fn of this.renderListeners) fn();
+    this.renderNow();
   }
 
+  /** Draws at once. False when the graphics context is away: the view is then drawn when it comes back. */
   renderNow() {
-    this._updateCamera();
-    this.renderer.render(this.scene, this.camera);
+    if (!drawSafely(this.renderer, () => { this._updateCamera(); this.renderer.render(this.scene, this.camera); })) { this._needsRender = true; return false; }
     for (const fn of this.renderListeners) fn();
+    return true;
   }
 
   // ---------------------------------------------------------------- camera moves
@@ -476,8 +477,9 @@ export class Viewport {
   }
 
   // ---------------------------------------------------------------- snapshots
+  /** A small picture of the view, or '' while there is nothing to take a picture of. */
   snapshot(width = 480, height = 360, mime = 'image/jpeg') {
-    this.renderNow();
+    if (!this.renderNow()) return '';
     const out = document.createElement('canvas');
     out.width = width; out.height = height;
     const ctx = out.getContext('2d');
@@ -489,7 +491,7 @@ export class Viewport {
   }
 
   screenshot() {
-    this.renderNow();
+    if (!this.renderNow()) return '';
     return this.canvas.toDataURL('image/png');
   }
 

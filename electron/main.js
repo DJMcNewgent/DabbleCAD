@@ -509,6 +509,8 @@ function runSmoke() {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     try {
       await wait(2500);
+      // on a slow machine the first design is still being opened: a check that starts now would lose its shapes to it
+      await win.webContents.executeJavaScript('Promise.race([window.dabbleStarted, new Promise((r) => setTimeout(r, 60000))]).then(() => true, () => false)', true);
       if (typeof SMOKE === 'string') {
         const script = fs.readFileSync(SMOKE, 'utf8');
         const result = await win.webContents.executeJavaScript(`(async () => { ${script}\n })()`, true);

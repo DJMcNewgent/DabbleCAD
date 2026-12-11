@@ -9,6 +9,7 @@ import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
 import { MODEL_EXTENSIONS, isStepName, stepTriangles } from '../core/step.js';
 import { makeImage, makeGroup, layerOf } from './model.js';
 import * as depthai from '../core/depthai.js';
+import { drawSafely, onContextRestored } from '../view/glcontext.js';
 
 const VIEWS = {
   top: { u: [1, 0, 0], v: [0, 1, 0], d: [0, 0, 1], label: 'Top' },
@@ -485,6 +486,7 @@ export function depthMapStudio(ws, opts = {}) {
     const W = view3d.clientWidth || 640, H = view3d.clientHeight || 460;
     if (!renderer) {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      onContextRestored(renderer, () => render3d());
       view3d.append(renderer.domElement);
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(35, W / H, 0.1, 100);
@@ -528,7 +530,7 @@ export function depthMapStudio(ws, opts = {}) {
     const r = zoom.dist;
     camera.position.set(r * Math.sin(rot.b) * Math.sin(rot.a), -r * Math.sin(rot.b) * Math.cos(rot.a), r * Math.cos(rot.b));
     camera.lookAt(0, 0, 0.1);
-    renderer.render(scene, camera);
+    drawSafely(renderer, () => renderer.render(scene, camera));
   }
 
   // ---- outputs

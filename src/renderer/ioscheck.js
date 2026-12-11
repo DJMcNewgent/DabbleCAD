@@ -27,6 +27,7 @@ export async function run(app, mode) {
   await step('files', () => files(out, check));
   await step('designs', () => designs(check));
   await step('modelling', () => modelling(app, out, check));
+  await step('graphics', () => graphics(app, out, check));
   await step('pencil', () => pencil(app, check));
   if (mode === 'shots') await step('shots', () => shots(app, out));
   await plugin('writeText', { path: 'check/result.json', text: JSON.stringify(out, null, 1) });
@@ -52,6 +53,7 @@ async function page(app, out, check) {
   check('text-is-not-selectable', body.webkitUserSelect === 'none', body.webkitUserSelect);
   check('fills-the-screen', document.getElementById('app').getBoundingClientRect().height > innerHeight * 0.9 && document.documentElement.scrollHeight <= innerHeight + 1, [document.documentElement.scrollHeight, innerHeight]);
   const vp = app.viewport, gl = vp.renderer.getContext();
+  for (let i = 0; i < 40 && gl.isContextLost(); i++) await wait(250); // a context that stumbled at the start is given back
   out.info.gl = [gl.getParameter(gl.VERSION), vp.canvas.width, vp.canvas.height];
   check('3d-view-is-webgl2', typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext && !gl.isContextLost());
   check('3d-view-has-a-size', vp.canvas.width > 500 && vp.canvas.height > 300, [vp.canvas.width, vp.canvas.height]);
@@ -129,6 +131,61 @@ async function modelling(app, out, check) {
   for (let i = 1; i < 12; i++) for (let j = 1; j < 8; j++) { gl.readPixels(Math.floor(w * i / 12), Math.floor(h * j / 8), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); seen.add(px[0] + ',' + px[1] + ',' + px[2]); }
   out.info.colours = seen.size;
   check('3d-view-draws', seen.size > 3, seen.size);
+  ed.selectAll(); ed.deleteSelection();
+}
+
+// The graphics context is taken away and given back, as iPadOS does to an app that sat in the background.
+// The 3D view and the pictures of the shapes carry on (src/renderer/view/glcontext.js).
+async function graphics(app, out, check) {
+  const lib = window.dabbleLib, ed = app.editor, vp = app.viewport, { THREE } = lib;
+  const { CATALOG, nodeFromCatalog } = lib.shapes;
+  const heard = (el, type) => new Promise((resolve) => { el.addEventListener(type, () => resolve(true), { once: true }); setTimeout(() => resolve(false), 5000); });
+  const errors = [];
+  const note = (e) => errors.push(String(e.message));
+  window.addEventListener('error', note);
+  ed.addNode(nodeFromCatalog(CATALOG.find((c) => c.id === 'box')));
+  ed.clearSelection(); vp.home(); await wait(900);
+  const gl = vp.renderer.getContext(), ext = gl.getExtension('WEBGL_lose_context');
+  check('context-can-be-taken', !!ext);
+  if (ext) {
+    const lost = heard(vp.canvas, 'webglcontextlost');
+    ext.loseContext();
+    out.info.lost = [gl.isContextLost(), String(gl.createShader(gl.VERTEX_SHADER))];
+    // something new to draw in the moment before three.js hears of the loss: it would build a shader on the dead context
+    const fresh = new THREE.Mesh(new THREE.TorusKnotGeometry(8, 2), new THREE.MeshNormalMaterial());
+    vp.scene.add(fresh);
+    let threw = '';
+    try { vp.requestRender(); vp._tick(); check('view-waits-without-a-context', vp.renderNow() === false && vp.snapshot() === ''); } catch (err) { threw = String(err && err.message); }
+    check('drawing-without-a-context-is-safe', !threw, threw);
+    check('loss-is-announced', await lost);
+    await wait(100);
+    vp._needsRender = false; // nothing asks for a drawing: the view has to do that itself
+    const back = heard(vp.canvas, 'webglcontextrestored');
+    ext.restoreContext();
+    check('context-comes-back', await back);
+    check('view-asks-to-be-drawn-again', vp._needsRender === true);
+    await frame(); await frame();
+    vp.scene.remove(fresh); fresh.geometry.dispose(); fresh.material.dispose();
+    check('view-draws-again', vp.renderNow() === true);
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(4), seen = new Set();
+    for (let i = 1; i < 12; i++) for (let j = 1; j < 8; j++) { gl.readPixels(Math.floor(w * i / 12), Math.floor(h * j / 8), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); seen.add(px[0] + ',' + px[1] + ',' + px[2]); }
+    check('view-shows-the-shape-again', seen.size > 3, seen.size);
+  }
+  const { thumbnail, thumbContext, dropThumbnail } = lib.thumbs;
+  const tgl = thumbContext(), text = tgl.getExtension('WEBGL_lose_context');
+  if (text) {
+    const lost = heard(tgl.canvas, 'webglcontextlost');
+    text.loseContext();
+    const asked = thumbnail('check-thumb', () => nodeFromCatalog(CATALOG.find((c) => c.id === 'cone')));
+    check('shape-picture-loss-is-announced', await lost);
+    await wait(100);
+    text.restoreContext();
+    const url = await Promise.race([asked, wait(6000).then(() => null)]);
+    check('shape-picture-comes-after', !!url && /^data:image\/png/.test(url) && url.length > 1000, url && url.length);
+    dropThumbnail('check-thumb');
+  }
+  window.removeEventListener('error', note);
+  check('no-errors-around-the-loss', errors.length === 0, errors);
   ed.selectAll(); ed.deleteSelection();
 }
 

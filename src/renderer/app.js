@@ -696,7 +696,8 @@ export class App {
     this.dirty = false;
     try {
       const doc = this.editor.doc;
-      const thumb = this.viewport.snapshot(480, 360);
+      // no picture can be taken while the graphics context is away: the design then keeps the one it had
+      const thumb = this.viewport.snapshot(480, 360) || ((await platform.listDesigns()).find((m) => m.id === this.designId) || {}).thumb || '';
       const json = serializeDoc(doc), meta = { name: doc.name, modified: Date.now(), thumb, shapes: countShapes(doc.nodes) };
       await this._autoVersion(json);
       const ok = await platform.saveDesign(this.designId, json, meta);
@@ -825,7 +826,9 @@ export class App {
   }
 
   async exportScreenshot() {
-    const path = await platform.saveDialog({ title: 'Save picture', defaultName: `${this._fileBase()}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }], data: dataUrlToBytes(this.viewport.screenshot()) });
+    const picture = this.viewport.screenshot();
+    if (!picture) { toast('The 3D view is not ready yet. Try again in a moment.'); return; }
+    const path = await platform.saveDialog({ title: 'Save picture', defaultName: `${this._fileBase()}.png`, filters: [{ name: 'PNG image', extensions: ['png'] }], data: dataUrlToBytes(picture) });
     if (path) toast('Saved picture to ' + path);
   }
 

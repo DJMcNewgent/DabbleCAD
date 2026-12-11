@@ -34,6 +34,8 @@ import * as laserNest from './laser/nest.js';
 import * as tiledialog from './ui/tiledialog.js';
 import * as palette from './ui/palette.js';
 import * as versions from './ui/versions.js';
+import * as thumbs from './view/thumbs.js';
+import { PathView3D } from './cnc/view3d.js';
 import * as printtools from './core/printtools.js';
 import * as printui from './ui/printtools.js';
 import * as gif from './core/gif.js';
@@ -45,8 +47,9 @@ installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
 const started = app.init();
+window.dabbleStarted = started; // settles when the first design is open: the automated checks wait for it
 // the iPad build check (tools/ios-check.js): only a simulator build ever asks for it
 if (window.dabbleCheck) started.then(() => import('./ioscheck.js')).then((check) => check.run(app, window.dabbleCheck)).catch((err) => console.error(err));
 started.catch((err) => {
