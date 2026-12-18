@@ -1,3 +1,24 @@
+Version 2.8.0 lets you choose which corner of a shape moves when you type a size, as a tester asked.
+
+- **Pick the corner that moves.** Click one of the white squares at the corners of a selected shape, without dragging it. It turns red, with a ring round it. Now type a length or a width: that corner moves, and the opposite corner stays where it is. Click another square to change corner, or the red one again to let it go.
+- **Sides and height too.** The small dark squares in the middle of each side do the same for one direction: click the one on the left and a typed length moves the left side, while the right side stays. The square on top of the shape does it for the height.
+- **Wherever a size is typed.** The picked square counts for the numbers on the shape, for Size under Position & size, and for the Width, Length, Height and Diameter sliders of a shape.
+- **Drag a square through the shape.** Dragging a square used to stop when it reached the opposite side. It now keeps going: the size goes below nothing and the shape is turned over (mirrored) about the side that stays, as if it had been pulled inside out. Pull the height square down through the bottom and the shape hangs under where it stood. Shift and Alt work as before.
+- **Squares on a touch screen.** On a small shape the squares stand close together, and a finger aimed at a corner could take the square beside it. A press now goes to the square nearest to it, for dragging as well as for picking.
+- **3D views that recover.** A computer or tablet can take the graphics away from an app for a moment, for example when a graphics driver restarts or the app has been in the background. The 3D design view, the 3D view of a CNC job, the relief preview in the Depth Map Studio and the pictures of the shapes now draw themselves again when the graphics are back.
+
+**Good to know**
+
+- With no square picked, everything is as before: a typed size keeps the left, front and bottom of the shape where they are, and the sliders of a shape keep it centred.
+- A square stays picked for as long as the same shapes are selected. Select something else and it is let go.
+- Dragging a square resizes as before. A square now has to be dragged a little way (4 pixels with a mouse, 10 with a finger or a pen) before the shape changes size, so that a click does not resize it by accident.
+- With several shapes selected, the corner is the corner of all of them together.
+- Seen from underneath, the height square sits under the shape. Picked there, a typed height moves the underside and the top stays. Turning the view back above the shape lets it go.
+- Checked by automated tests on Windows and in the Android app in an emulator, there also with touches on the squares. Not yet tried on a real phone or tablet.
+
+Download `DabbleCAD-2.8.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.7.0 opens STEP files, and makes a pen work better on a touch screen.
 
 - **STEP files in 3D Design.** STEP (`.step` or `.stp`) is the format CAD programs exchange. **Import** now takes these files, and so does a file dropped on the window. A single part arrives as one shape, with its name and its colours. An assembly arrives as a bundle laid out as the file has it: press **Ungroup** to take it apart into its parts, each with its own name and colour. Sizes come in as millimetres, whatever unit the file was drawn in.

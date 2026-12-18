@@ -275,6 +275,7 @@ const WELCOME = [
     'Sketch lets you draw an exact outline with typed sizes. Generators make real-size bolts, nuts, hinges and boxes.']],
   ['2. Move, size and turn it', null, [
     'Drag a shape to move it. Drag the white squares to resize; click a size label to type an exact number.',
+    'Click a square instead and it turns red: a typed size then moves that corner, and the opposite corner stays where it is.',
     'Drag the black cone to lift it off the workplane, and the curved arrows to rotate.',
     'Arrow keys nudge the selection. Ctrl + Z undoes anything.']],
   ['3. Look around', null, [

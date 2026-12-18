@@ -61,6 +61,7 @@ export class Editor extends Emitter {
     this.ruler = null; // { x, y } in frame coordinates
     this.alignAnchor = null;
     this.moved = null; // the move the view is showing the distances of: see _dragMove
+    this.sizeGrip = null; // the resize square that was clicked: see sizeEnds
     this.clipboard = null;
     this.pasteCount = 0;
     this.dupState = null;
@@ -84,6 +85,7 @@ export class Editor extends Emitter {
     this.alignAnchor = null;
     this.dupState = null;
     this.moved = null;
+    this.sizeGrip = null;
     this.setTool('select');
     this.viewport.setWorkplaneSize(doc.workplane.width, doc.workplane.length);
     this.viewport.setGridStep(this.gridStep(), this.units === 'brick' ? 4 : 10);
@@ -1209,6 +1211,42 @@ export class Editor extends Emitter {
     this.transformSelection(about(c, r), nodes);
   }
 
+  /**
+   * The resize square that was clicked, as the end of each axis it stands at (0 the low end, 1 the
+   * high end): { x, y } for a corner, { x } or { y } for the middle of a side, { z } for the height
+   * square. A typed size moves that end of the selection and leaves the opposite one where it is.
+   * Null when none is picked; a pick lasts as long as the same shapes are selected.
+   */
+  sizeEnds() {
+    const g = this.sizeGrip;
+    if (!g) return null;
+    if (g.key !== [...this.selection].join(',')) { this.sizeGrip = null; return null; }
+    return g.ends;
+  }
+
+  /** Click a resize square: it becomes the end that typed sizes move. Clicking it again lets it go. */
+  pickSizeEnds(ends) {
+    const cur = this.sizeEnds();
+    const same = !!ends && !!cur && ['x', 'y', 'z'].every((a) => (cur[a] ?? null) === (ends[a] ?? null));
+    this.sizeGrip = !ends || same ? null : { ends: { ...ends }, key: [...this.selection].join(',') };
+    this.emit('transform');
+    return !!this.sizeGrip;
+  }
+
+  /**
+   * After the shapes changed size about their own middles: move them so that the end opposite the
+   * clicked resize square is back where it was (`before` is their bounds from before the change).
+   */
+  _holdSizeEnds(nodes, before) {
+    const g = this.sizeEnds();
+    if (!g || before.isEmpty()) return;
+    const now = this.bounds(nodes);
+    if (now.isEmpty()) return;
+    const d = ['x', 'y', 'z'].map((a) => (g[a] == null ? 0 : g[a] ? before.min[a] - now.min[a] : before.max[a] - now.max[a]));
+    if (d.every((v) => Math.abs(v) < 1e-9)) return;
+    this.applyLocal(nodes, this.startMatrices(nodes), T(d[0], d[1], d[2]));
+  }
+
   /** A shape's length, width and height (mm) along its own axes. */
   shapeSize(node) {
     const g = getGeometry(node);
@@ -1219,11 +1257,13 @@ export class Editor extends Emitter {
 
   /**
    * Set the selected shapes' length (0), width (1) or height (2) in mm along their own axes,
-   * keeping them centred and on the same base. Radius and bevel stay the same size.
+   * keeping them centred and on the same base. Radius and bevel stay the same size. With a resize
+   * square picked, the end opposite it stays where it is instead.
    */
   setShapeSize(axis, value, commit = true) {
     if (!(value > 0)) return;
     const nodes = this.movableNodes().filter((n) => n.type === 'shape');
+    const before = this.sizeEnds() ? this.bounds(nodes) : null;
     for (const n of nodes) {
       const cur = this.shapeSize(n)[axis];
       if (!(cur > 1e-9)) continue;
@@ -1232,6 +1272,7 @@ export class Editor extends Emitter {
       n.matrix = m;
     }
     if (!nodes.length) return;
+    if (before) this._holdSizeEnds(nodes, before);
     this.sync();
     if (commit) this.commit();
     this.emit('transform');
@@ -1241,18 +1282,23 @@ export class Editor extends Emitter {
   setShapeDiameter(value, commit = true) {
     if (!(value > 0)) return;
     const nodes = this.movableNodes().filter((n) => isSized(n));
+    const before = this.sizeEnds() ? this.bounds(nodes) : null;
     for (const n of nodes) {
       const m = n.matrix.slice(), f = value / (20 * (Math.hypot(m[0], m[1], m[2]) || 1));
       for (let k = 0; k < 8; k++) if (k % 4 < 3) m[k] *= f;
       n.matrix = m;
     }
     if (!nodes.length) return;
+    if (before) this._holdSizeEnds(nodes, before);
     this.sync();
     if (commit) this.commit();
     this.emit('transform');
   }
 
-  /** Set an absolute size along an axis (frame coordinates), anchored at the minimum side. */
+  /**
+   * Set an absolute size along an axis (frame coordinates). The low end of each axis stays where it
+   * is (left, front, bottom), unless a resize square was picked: then the end opposite that square.
+   */
   setSize(axis, value, uniform = false) {
     const nodes = this.movableNodes();
     const b = this.bounds(nodes);
@@ -1261,7 +1307,9 @@ export class Editor extends Emitter {
     if (size < 1e-9) return;
     const f = value / size;
     const s = uniform ? S(f, f, f) : S(axis === 'x' ? f : 1, axis === 'y' ? f : 1, axis === 'z' ? f : 1);
-    this.transformSelection(about(new THREE.Vector3(b.min.x, b.min.y, b.min.z), s), nodes);
+    const g = this.sizeEnds() || {};
+    const still = (a) => (g[a] === 0 ? b.max[a] : b.min[a]);
+    this.transformSelection(about(new THREE.Vector3(still('x'), still('y'), still('z')), s), nodes);
   }
 
   setPosition(axis, value) {

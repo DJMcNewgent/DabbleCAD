@@ -269,7 +269,7 @@ export class Inspector {
       h('div', { class: 'xyz' }, h('span', {}, 'Size'), size('x'), size('y'), size('z')),
       h('div', { class: 'xyz' }, h('span', {}, 'Rotate'), rot('x'), rot('y'), rot('z')),
       h('label', { class: 'check' }, this.uniform, 'Scale all axes together'),
-      h('div', { class: 'insp-note' }, `Values in ${unit}, measured on the workplane.`),
+      h('div', { class: 'insp-note' }, `Values in ${unit}, measured on the workplane. A size keeps the left, front and bottom where they are; click a square on the shape to move that corner instead.`),
     ]);
   }
 

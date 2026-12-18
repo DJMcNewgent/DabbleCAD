@@ -9,6 +9,18 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 18 December 2026 (version 2.8.0)
+
+New in version 2.8.0:
+
+- **Pick the corner that moves:** click a resize square and it turns red. A size typed after that
+  moves that corner (or that side, or the top) and leaves the opposite one where it is. Click the
+  square again to let it go.
+- **Drag a square through the shape:** a resize square no longer stops at the opposite side. Drag
+  it past and the shape is turned over (mirrored) about the side that stays.
+- **3D views that recover:** the 3D views and the pictures of the shapes draw themselves again
+  after the system has taken the graphics away for a moment.
+
 ## Update: 11 December 2026 (version 2.7.0)
 
 New in version 2.7.0:
@@ -366,6 +378,9 @@ storage instead and are separate from the desktop library.
 - Fill inside corners with a fillet or a slope, which makes brackets and ribs stronger.
 - Resize, rotate, lift, mirror, align, and type exact dimensions. Size boxes take
   sums and units: `25.4*2`, `(30-4)/2`, `1/4in`, `3 cm`.
+- Click a resize square to choose the corner that a typed size moves: it turns red, and the
+  opposite corner stays where it is. With none picked, the left, front and bottom stay.
+- Drag a resize square past the opposite side to turn the shape over (mirror it) on that side.
 - **Search** (`Ctrl+K`): type a few letters to find any command, shape, or saved design.
 - **Objects list** with a search box; open a group to see the parts inside it.
 - Drag a box on empty space to select every shape it touches; Shift adds to the selection.

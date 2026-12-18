@@ -124,6 +124,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .gz-handle { touch-action: none; }
 .gz-corner { width: 11px; height: 11px; background: var(--handle); border: 1.5px solid var(--handle-border); border-radius: 2px; cursor: nwse-resize; box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
 .gz-corner:hover, .gz-edge:hover { background: #ff5252; }
+/* the square that was clicked: typed sizes move this end, the opposite one stays. Red, with a ring, so it is told from one the pointer only rests on */
+.gz-corner.gz-picked, .gz-edge.gz-picked { background: #ff5252; border-color: #fff; box-shadow: 0 0 0 2px #ff5252, 0 0 0 3.5px rgba(16,19,26,.7); z-index: 2; }
 .gz-top { cursor: ns-resize; }
 .gz-edge { width: 8px; height: 8px; background: #20242c; border: 1.5px solid #fff; border-radius: 2px; cursor: ew-resize; }
 .gz-lift { width: 0; height: 0; border-left: 9px solid transparent; border-right: 9px solid transparent; border-bottom: 17px solid #20242c; cursor: ns-resize; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }

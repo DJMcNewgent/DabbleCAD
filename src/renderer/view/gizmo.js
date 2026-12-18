@@ -12,6 +12,14 @@ const RING_PX = 118;
 const LIVE_MS = 1000; // typed values take effect after this pause
 const MOVE_SHOW_MS = 4000; // the distances of a move stay this long after the shape is let go
 const MOVE_KEYS = ['mx', 'my'];
+// A resize square has to be dragged this far (pixels) before the shape changes size: less is a click,
+// which picks the square as the corner that typed sizes move.
+const GRIP_SLOP = 4, GRIP_SLOP_TOUCH = 10;
+const GRIP_TITLE = {
+  corner: ['Drag to resize (Shift: uniform, Alt: from centre). Click to make typed sizes move this corner.', 'Typed sizes move this corner. The opposite corner stays where it is. Click again to let go.'],
+  side: ['Drag to resize. Click to make a typed size move this side.', 'A typed size moves this side. The opposite side stays where it is. Click again to let go.'],
+  top: ['Drag to change height. Click to make a typed height move this end.', 'A typed height moves this end. The other end stays where it is. Click again to let go.'],
+};
 const fmtDeg = (d) => String(Math.round(d * 100) / 100);
 const rotMatrix = (axis, deg) => {
   const a = (deg * Math.PI) / 180;
@@ -130,24 +138,28 @@ export class Gizmo {
     this.coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const add = (el, pos, opts = {}) => { const it = { el, pos, group: 'edit', ...opts }; this.items.push(it); return it; };
     // corner + edge resize handles (bottom of the bounding box)
+    // (each knows the ends of the box it stands at: clicked, it is the end that typed sizes move)
+    this.gripItems = [];
+    const grip = (it, kind, ends) => {
+      it.grip = { kind, ends, picked: false, at: null };
+      this.gripItems.push(it);
+      it.el.addEventListener('pointerdown', (e) => this._scaleDrag(e, this._gripAt(e, it).grip.ends()));
+      return it;
+    };
     for (const i of [0, 1]) for (const j of [0, 1]) {
-      const el = this._handle('gz-corner', 'Drag to resize (Shift: uniform, Alt: from centre)');
-      add(el, (b) => [i ? b.max.x : b.min.x, j ? b.max.y : b.min.y, b.min.z]);
-      el.addEventListener('pointerdown', (e) => this._scaleDrag(e, { x: i, y: j }));
+      const el = this._handle('gz-corner', GRIP_TITLE.corner[0]);
+      grip(add(el, (b) => [i ? b.max.x : b.min.x, j ? b.max.y : b.min.y, b.min.z]), 'corner', () => ({ x: i, y: j }));
     }
     for (const i of [0, 1]) {
-      const ex = this._handle('gz-edge', 'Drag to resize');
-      (this.edgeItems || (this.edgeItems = [])).push(add(ex, (b, c) => [i ? b.max.x : b.min.x, c.y, b.min.z]));
-      ex.addEventListener('pointerdown', (e) => this._scaleDrag(e, { x: i }));
-      const ey = this._handle('gz-edge', 'Drag to resize');
-      this.edgeItems.push(add(ey, (b, c) => [c.x, i ? b.max.y : b.min.y, b.min.z]));
-      ey.addEventListener('pointerdown', (e) => this._scaleDrag(e, { y: i }));
+      const ex = this._handle('gz-edge', GRIP_TITLE.side[0]);
+      (this.edgeItems || (this.edgeItems = [])).push(grip(add(ex, (b, c) => [i ? b.max.x : b.min.x, c.y, b.min.z]), 'side', () => ({ x: i })));
+      const ey = this._handle('gz-edge', GRIP_TITLE.side[0]);
+      this.edgeItems.push(grip(add(ey, (b, c) => [c.x, i ? b.max.y : b.min.y, b.min.z]), 'side', () => ({ y: i })));
     }
     // seen from below the shape, the height handle and lift arrow move to its bottom
     const zEnd = (b) => (this.below ? b.min.z : b.max.z);
-    const top = this._handle('gz-corner gz-top', 'Drag to change height');
-    this.topItem = add(top, (b, c) => [c.x, c.y, zEnd(b)]);
-    top.addEventListener('pointerdown', (e) => this._scaleDrag(e, { z: this.below ? 0 : 1 }));
+    const top = this._handle('gz-corner gz-top', GRIP_TITLE.top[0]);
+    this.topItem = grip(add(top, (b, c) => [c.x, c.y, zEnd(b)]), 'top', () => ({ z: this.below ? 0 : 1 }));
     const lift = this._handle('gz-lift', 'Drag to raise or lower');
     this.liftItem = add(lift, (b, c) => [c.x, c.y, zEnd(b)], { dy: -34 });
     lift.addEventListener('pointerdown', (e) => this._liftDrag(e));
@@ -393,6 +405,7 @@ export class Gizmo {
         if (this.near[a] ? d < -slack : d > slack) this.near[a] = this.near[a] ? 0 : 1;
       }
     }
+    this._markGrip();
     if (this.liftItem) {
       this.liftItem.dy = this.below ? 34 : -34;
       this.elevItem.dy = this.below ? 30 : -30;
@@ -406,12 +419,14 @@ export class Gizmo {
       const ab = this.alignBox || b, ac = ab.getCenter(new THREE.Vector3());
       this.topAt = null;
       for (const it of this.items) {
+        if (it.grip) it.grip.at = null;
         if (!show[it.group]) { it.el.style.display = 'none'; continue; }
         const arr = it.group === 'align' ? it.pos(ab, ac, o) : it.pos(b, c, o);
         v.set(arr[0], arr[1], arr[2]).applyMatrix4(ed.frame);
         vp.project(v, p);
         if (p.behind) { it.el.style.display = 'none'; continue; }
         it.el.style.display = '';
+        if (it.grip) it.grip.at = [p.x, p.y];
         if (it.face) this._tilt(it, arr, o, p);
         if (it === this.topItem) this.topAt = { x: p.x, y: p.y };
         let x = p.x, y = it.rot === 'x' ? this._clearOfLift(p.x, p.y) : p.y;
@@ -486,6 +501,41 @@ export class Gizmo {
       vp.project(v2.set(n.pos[0], n.pos[1], n.pos[2]), p);
       el.style.display = p.behind || !this.showNotes ? 'none' : '';
       el.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px)`;
+    }
+  }
+
+  /**
+   * The resize square a press is meant for. On a touch screen each square can be pressed some way
+   * round it (see .gz-handle::after), and on a small shape those areas lie over each other: the press
+   * then lands on whichever square is drawn on top. It goes to the square whose middle is nearest.
+   */
+  _gripAt(e, it) {
+    const r = this.layer.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = it, least = Infinity;
+    for (const g of this.gripItems) {
+      if (!g.grip.at) continue;
+      const d = Math.hypot(g.grip.at[0] - x, g.grip.at[1] - y);
+      if (d < least - 1e-6) { least = d; best = g; }
+    }
+    return best;
+  }
+
+  /**
+   * The resize square that was clicked is red. A picked height square is let go when the view goes
+   * under the shape (or comes back up): the square then stands at the other end, and nothing would show
+   * which end a typed height moves.
+   */
+  _markGrip() {
+    const ed = this.editor;
+    let g = ed.sizeGrip ? ed.sizeEnds() : null;
+    if (g && g.z != null && !this.dragging && g.z !== (this.below ? 0 : 1)) { ed.sizeGrip = null; g = null; }
+    for (const it of this.gripItems) {
+      const ends = it.grip.ends();
+      const picked = !!g && ['x', 'y', 'z'].every((a) => (g[a] ?? null) === (ends[a] ?? null));
+      if (picked === it.grip.picked) continue;
+      it.grip.picked = picked;
+      it.el.classList.toggle('gz-picked', picked);
+      it.el.title = GRIP_TITLE[it.grip.kind][picked ? 1 : 0];
     }
   }
 
@@ -579,17 +629,29 @@ export class Gizmo {
   }
 
   // ---------------------------------------------------------------- drags
-  _drag(e, kind, onMove, onEnd, { alwaysCommit = false } = {}) {
+  /**
+   * With `slop` (pixels), the pointer has to travel that far before the drag begins; let go sooner,
+   * it was a click, and `onClick` is called instead.
+   */
+  _drag(e, kind, onMove, onEnd, { alwaysCommit = false, slop = 0, onClick = null } = {}) {
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget;
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     this.dragKind = kind;
     this.dragging = true;
-    this.editor.moved = null; // resizing, raising or turning it: the distances of the last move are no longer its story
+    // resizing, raising or turning it: the distances of the last move are no longer its story
+    if (!slop) this.editor.moved = null;
     this.editor.emit('drag', true);
     let moved = false;
-    const move = (ev) => { moved = true; onMove(ev); };
+    const move = (ev) => {
+      if (!moved) {
+        if (slop && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < slop) return;
+        this.editor.moved = null;
+      }
+      moved = true;
+      onMove(ev);
+    };
     const up = (ev) => {
       try { el.releasePointerCapture(e.pointerId); } catch { /* released */ }
       el.removeEventListener('pointermove', move);
@@ -602,7 +664,7 @@ export class Gizmo {
       this.editor.emit('drag', false);
       if (onEnd) onEnd(ev);
       if (moved || alwaysCommit) { this.editor.sync(); this.editor.commit(); this.editor.emit('selection'); }
-      else this.refresh();
+      else { if (onClick && ev.type === 'pointerup' && e.button === 0) onClick(ev); this.refresh(); }
     };
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
@@ -632,33 +694,38 @@ export class Gizmo {
     const b0 = this.box.clone();
     const c0 = b0.getCenter(new THREE.Vector3());
     const size0 = b0.getSize(new THREE.Vector3());
-    const snapSize = (v) => Math.max(ed.snap > 0 ? ed.snap : MIN_SIZE, ed.snapValue(v));
+    // A square dragged past the side that stays goes on: the size is then less than nothing, and the
+    // shape is turned over (mirrored) about that side. It is never nothing: it jumps over that.
+    const least = ed.snap > 0 ? ed.snap : MIN_SIZE;
+    const snapSize = (v) => { const s = ed.snapValue(v); return Math.abs(s) >= least ? s : v < 0 ? -least : least; };
     this._drag(e, 'scale', (ev) => {
       const alt = ev.altKey;
       let sx = 1, sy = 1, sz = 1;
       if (which.z != null) {
         const p = this._verticalHit(ev, new THREE.Vector3(c0.x, c0.y, which.z ? b0.max.z : b0.min.z));
         if (!p) return;
-        const hNew = alt ? 2 * snapSize(Math.abs(p.z - c0.z)) : snapSize(which.z ? p.z - b0.min.z : b0.max.z - p.z);
+        const hNew = alt ? 2 * snapSize((p.z - c0.z) * (which.z ? 1 : -1)) : snapSize(which.z ? p.z - b0.min.z : b0.max.z - p.z);
         if (size0.z > 1e-9) sz = hNew / size0.z;
       } else {
         const p = ed.planePoint(ev, b0.min.z);
         if (!p) return;
         if (which.x != null && size0.x > 1e-9) {
           const anchor = which.x ? b0.min.x : b0.max.x, sign = which.x ? 1 : -1;
-          const w = alt ? 2 * snapSize(Math.abs(p.x - c0.x)) : snapSize((p.x - anchor) * sign);
+          const w = alt ? 2 * snapSize((p.x - c0.x) * sign) : snapSize((p.x - anchor) * sign);
           sx = w / size0.x;
         }
         if (which.y != null && size0.y > 1e-9) {
           const anchor = which.y ? b0.min.y : b0.max.y, sign = which.y ? 1 : -1;
-          const l = alt ? 2 * snapSize(Math.abs(p.y - c0.y)) : snapSize((p.y - anchor) * sign);
+          const l = alt ? 2 * snapSize((p.y - c0.y) * sign) : snapSize((p.y - anchor) * sign);
           sy = l / size0.y;
         }
       }
       if (ev.shiftKey) {
+        // every direction changes by the same amount; only the directions being dragged turn over
         const cands = [sx, sy, sz].filter((s) => s !== 1);
-        const s = cands.length ? cands.reduce((a, v) => (Math.abs(v - 1) > Math.abs(a - 1) ? v : a)) : 1;
-        sx = sy = sz = s;
+        const m = cands.length ? Math.abs(cands.reduce((a, v) => (Math.abs(Math.abs(v) - 1) > Math.abs(Math.abs(a) - 1) ? v : a))) : 1;
+        const over = [which.x != null && sx < 0, which.y != null && sy < 0, which.z != null && sz < 0];
+        sx = over[0] ? -m : m; sy = over[1] ? -m : m; sz = over[2] ? -m : m;
       }
       const pivot = new THREE.Vector3(
         alt ? c0.x : which.x === 1 ? b0.min.x : which.x === 0 ? b0.max.x : c0.x,
@@ -667,7 +734,7 @@ export class Gizmo {
       if (which.x == null && !alt) pivot.x = ev.shiftKey ? c0.x : pivot.x;
       if (which.y == null && !alt) pivot.y = ev.shiftKey ? c0.y : pivot.y;
       ed.applyLocal(nodes, start, about(pivot, S(sx, sy, sz)));
-    });
+    }, null, { slop: e.pointerType === 'touch' || e.pointerType === 'pen' ? GRIP_SLOP_TOUCH : GRIP_SLOP, onClick: () => ed.pickSizeEnds(which) });
   }
 
   _liftDrag(e) {
