@@ -100,12 +100,32 @@ Use the pictures from the `ipad-check` artifact of an **iPad app** workflow run 
 ```
 DabbleCAD needs no account and no sign-in. Everything works offline.
 
-To try it: on the first screen close the welcome guide, tap a shape in the Shapes panel on the right (for example Box), then tap the workplane to place it. Drag the shape to move it, drag its handles to resize it. The tabs under the top bar switch between 3D Design, Laser, CNC and Visual CNC.
+PURPOSE AND AUDIENCE
+DabbleCAD is a design tool for hobbyists and makers who use a 3D printer, a laser engraver or a CNC router. They draw a part on the iPad and save a file their machine can use: a model file for 3D printing, or G-code for a laser or CNC machine. It puts 3D design, laser, CNC and depth-map work in one free app instead of several separate programs.
+
+HOW TO TRY IT
+No login and no sample files are needed. On the first screen close the welcome guide, tap a shape in the Shapes panel on the right (for example Box), then tap the workplane to place it. Drag the shape to move it, drag its handles to resize it. The tabs under the top bar switch between 3D Design, Laser, CNC and Visual CNC. Export saves the design through the Files screen.
 
 Connecting to a laser or CNC machine is optional and needs the user's own machine on the local network; every design feature works without one. The camera is used only if the user chooses "Use camera" in Laser > Create > Camera overlay, to place a design on a photo of the machine's bed.
 
+EXTERNAL SERVICES
+None. The app uses no server, no data provider, no authentication service, no payment processor, no analytics, no advertising and no AI service. All work is done on the iPad. The only network use is the optional connection to the user's own machine on their local network.
+
+REGIONS
+The app works the same in every region. There is no regional content or feature.
+
+REGULATED INDUSTRIES AND THIRD-PARTY MATERIAL
+The app is not in a regulated industry and shows no protected third-party content. It includes open-source software components and fonts, used under their licenses; they are listed in THIRD_PARTY_NOTICES.md in the project's public repository (https://github.com/DJMcNewgent/DabbleCAD).
+
+IN-APP PURCHASE
+None. The app is free and has nothing to buy. It has no accounts and no content shared between users.
+
 The app collects no data.
 ```
+
+Apple asked for all of the above on the first submission (Guideline 2.1, Information Needed),
+together with a screen recording made on a real iPad that starts with launching the app. Keep
+the notes this complete, and have a recording ready when a submission is a new app.
 
 ## Before you press Submit
 
