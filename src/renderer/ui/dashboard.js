@@ -65,7 +65,7 @@ export class Dashboard {
       const open = async () => { if (await this.app.openDesign(meta.id)) this.hide(); };
       const card = h('div', { class: 'dash-card' + (meta.id === this.app.designId ? ' current' : '') },
         h('div', { class: 'dash-thumb', style: meta.thumb ? { backgroundImage: `url(${meta.thumb})` } : {} }),
-        h('div', { class: 'dash-meta' }, h('div', {}, h('b', {}, meta.name || 'Untitled'), h('small', {}, `${ago(meta.modified)}${meta.shapes != null ? ' · ' + meta.shapes + ' shapes' : ''}`)), more));
+        h('div', { class: 'dash-meta' }, h('div', {}, meta.name ? h('b', { translate: false }, meta.name) : h('b', {}, 'Untitled'), h('small', {}, `${ago(meta.modified)}${meta.shapes != null ? ' · ' + meta.shapes + ' shapes' : ''}`)), more));
       card.addEventListener('click', open);
       card.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }); });
       this.grid.append(card);

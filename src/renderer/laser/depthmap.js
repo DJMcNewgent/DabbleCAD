@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { zipSync, zlibSync, unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { h, modal, button, toast, clear } from '../ui/dom.js';
+import { original } from '../i18n.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
 import { MODEL_EXTENSIONS, isStepName, stepTriangles } from '../core/step.js';
@@ -385,7 +386,7 @@ export function depthMapStudio(ws, opts = {}) {
 
   async function loadFile(f) {
     const ext = (f.name.split('.').pop() || '').toLowerCase();
-    const said = info.textContent, reading = `Reading ${f.name}…`;
+    const said = original(info), reading = `Reading ${f.name}…`;
     try {
       if (isStepName(f.name)) {
         // a STEP model has to be worked out into triangles first, which can take a while: say so, then read it
@@ -414,7 +415,7 @@ export function depthMapStudio(ws, opts = {}) {
       zoom.s = 1; zoom.x = 0; zoom.y = 0;
       rebuildSource();
     } catch (err) {
-      if (info.textContent === reading) info.textContent = said;
+      if (original(info) === reading) info.textContent = said;
       toast(`Could not open ${f.name}: ${err.message || err}`, 'warn', 5000);
     }
   }

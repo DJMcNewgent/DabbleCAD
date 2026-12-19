@@ -1,7 +1,7 @@
 // Editor: owns the document, selection, tools and every modelling command.
 import * as THREE from 'three';
 import { History, cloneNode, makeGroup, mat4, uid, newDoc, ownColors } from './core/doc.js';
-import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized } from './core/geometry.js';
+import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized, paramScale } from './core/geometry.js';
 import { layFlatRotation } from './core/printtools.js';
 import { toast } from './ui/dom.js';
 import { KINDS } from './core/shapes.js';
@@ -1111,6 +1111,22 @@ export class Editor extends Emitter {
     const nodes = pool.filter((n) => n.type === 'shape' && (key in n.params || (KINDS[n.kind] && KINDS[n.kind].params.some((d) => d.key === key))));
     if (!nodes.length) return;
     for (const n of nodes) n.params = { ...n.params, [key]: value };
+    this.sync();
+    if (commit) this.commit();
+    this.emit('transform');
+  }
+
+  /**
+   * Set a length setting to a size in millimetres as it is on the workplane. Each shape takes the
+   * value its own stretch needs, so a cone that was resized still ends up with the radius asked for.
+   */
+  setParamReal(key, mm, commit = true) {
+    const nodes = this.movableNodes().filter((n) => n.type === 'shape' && KINDS[n.kind] && KINDS[n.kind].params.some((d) => d.key === key));
+    if (!nodes.length || !isFinite(mm)) return;
+    for (const n of nodes) {
+      const def = KINDS[n.kind].params.find((d) => d.key === key);
+      n.params = { ...n.params, [key]: Math.min(def.max, Math.max(def.min, mm / paramScale(n, def))) };
+    }
     this.sync();
     if (commit) this.commit();
     this.emit('transform');

@@ -1,4 +1,5 @@
 // Tiny DOM helpers shared by the UI modules.
+import { localize } from '../i18n.js';
 
 export function h(tag, props, ...children) {
   const el = tag === 'svg' || tag === 'path' ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
@@ -23,6 +24,7 @@ export function h(tag, props, ...children) {
     if (c == null || c === false) continue;
     el.append(c.nodeType ? c : document.createTextNode(String(c)));
   }
+  localize(el);
   return el;
 }
 

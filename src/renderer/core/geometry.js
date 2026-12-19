@@ -211,6 +211,26 @@ const scaleTag = (s) => (isUnit(s) ? '' : '#' + s.map((v) => Math.round(v * 1e5)
 /** Is this shape built at its real size (its radius or bevel is in millimetres on the plate)? */
 export const isSized = (node) => node.type === 'shape' && !!(KINDS[node.kind] && KINDS[node.kind].sized);
 
+/**
+ * How many millimetres on the workplane one unit of a length setting is. A shape that is stretched
+ * to its size (a cone, a gear, a bolt...) has its settings stretched with it; one built at its real
+ * size does not.
+ */
+export function paramScale(node, def) {
+  if (!def || !def.mm || node.type !== 'shape' || isSized(node)) return 1;
+  const s = axisScale(node);
+  return def.mm === 'y' ? s[1] : def.mm === 'z' ? s[2] : s[0];
+}
+
+/** Is the shape stretched by different amounts in the directions this length setting runs in? */
+export function paramUneven(node, def) {
+  if (!def || !def.mm || node.type !== 'shape' || isSized(node)) return false;
+  const s = axisScale(node), differ = (a, b) => Math.abs(a - b) > 1e-4 * Math.max(a, b);
+  if (def.mm === 'r') return differ(s[0], s[1]);
+  if (def.mm === 'a') return differ(s[0], s[1]) || differ(s[0], s[2]);
+  return false;
+}
+
 /** The radius (mm on the plate) a shape parameter's 'Auto' works from. */
 export function autoRadius(node, def) {
   return (Number(node.params[def.auto]) || 0) * (isSized(node) ? 1 : nodeScale(node));

@@ -1,5 +1,6 @@
 // Laser extras: variable text, text on a path, image masks, print-and-cut and the camera overlay.
 import { h, modal, button, toast, clear } from '../ui/dom.js';
+import { t } from '../i18n.js';
 import { platform } from '../platform.js';
 import { flatten, localPolys, pathFromPolys, apply, invert, boundsOf, setTextVariables, resolveText, IDENT_M } from './model.js';
 import { registrationMap, toMachine } from './gcode.js';
@@ -292,7 +293,7 @@ export function cameraDialog(ws) {
     corners.forEach((c, i) => { const x = c[0] * k, y = c[1] * k; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
     if (corners.length === 4) ctx.closePath();
     ctx.stroke();
-    corners.forEach((c, i) => { ctx.beginPath(); ctx.arc(c[0] * k, c[1] * k, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillText(NAMES[i], c[0] * k + 8, c[1] * k - 8); });
+    corners.forEach((c, i) => { ctx.beginPath(); ctx.arc(c[0] * k, c[1] * k, 5, 0, Math.PI * 2); ctx.fill(); ctx.fillText(t(NAMES[i]), c[0] * k + 8, c[1] * k - 8); });
     note.textContent = corners.length < 4 ? `Click the ${NAMES[corners.length]} corner of the work area in the picture (${corners.length + 1} of 4).` : 'All four corners are marked. Press "Show on bed".';
   }
   const setFrame = (source, w, hh) => {

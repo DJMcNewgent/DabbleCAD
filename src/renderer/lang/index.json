@@ -1,0 +1,24 @@
+{
+ "languages": [
+  {
+   "code": "de",
+   "name": "Deutsch",
+   "done": 100
+  },
+  {
+   "code": "es",
+   "name": "Español",
+   "done": 100
+  },
+  {
+   "code": "fr",
+   "name": "Français",
+   "done": 100
+  },
+  {
+   "code": "ru",
+   "name": "Русский",
+   "done": 100
+  }
+ ]
+}

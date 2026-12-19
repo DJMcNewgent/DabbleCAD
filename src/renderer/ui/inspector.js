@@ -1,6 +1,6 @@
 // Shape inspector: Solid / Hole, colour, shape parameters, numeric position / size / rotation.
 import { h, clear, button, icon, toast } from './dom.js';
-import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, autoRadius, isSized, axisScale } from '../core/geometry.js';
+import { stats as geoStats, EDGE_SETS, MAX_ROUND_SEGS, autoSegments, autoRadius, isSized, axisScale, paramScale, paramUneven } from '../core/geometry.js';
 
 /** A small 'Auto' tick box for a label row. */
 function autoBox(on, onChange, title) {
@@ -74,6 +74,10 @@ export class Inspector {
       }
       if (first.kind === 'extrusion' && first.params.image && nodes.length === 1) {
         rows.push(button({ label: 'Edit scribble', icon: 'pencil', cls: 'btn-outline', onClick: () => this.app.openScribble(first) }));
+      }
+      // sizes are true however the shape was resized, unless it was stretched more one way than another
+      if (defs.some((def) => (!def.show || def.show(first.params)) && paramUneven(first, def))) {
+        rows.push(h('div', { class: 'insp-note' }, 'This shape is stretched more one way than another, so the sizes above are measured along its width (X).'));
       }
       if (rows.length) this.host.append(this._section('params', 'Shape', rows));
     }
@@ -188,6 +192,24 @@ export class Inspector {
     const isAuto = !!def.auto && node.params[def.key] === 'auto';
     const autoValue = () => autoSegments(autoRadius(node, def));
     const value = isAuto ? autoValue() : node.params[def.key] ?? def.def;
+    if (def.type === 'range' && def.mm && !isAuto) {
+      // a length: shown and typed in millimetres as they are on the workplane, however the shape was resized
+      const k = paramScale(node, def), r2 = (v) => Math.round(v * 100) / 100;
+      const min = r2(def.min * k), max = r2(def.max * k), shown = r2(value * k);
+      const range = h('input', { type: 'range', min, max, step: def.step, value: shown, 'aria-label': def.label });
+      const num = calcInput(h('input', { class: 'input', type: 'number', min, max, step: def.step, value: shown, 'aria-label': def.label }));
+      range.addEventListener('input', () => { num.value = range.value; ed.setParamReal(def.key, parseFloat(range.value), false); });
+      range.addEventListener('change', () => { ed.setParamReal(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      num.addEventListener('change', () => {
+        const v = Math.min(max, Math.max(min, parseFloat(num.value)));
+        if (!isFinite(v)) { num.value = shown; return; }
+        num.value = v; range.value = v;
+        ed.setParamReal(def.key, v, true);
+        ed.emit('selection');
+      });
+      num.addEventListener('keydown', (e) => e.stopPropagation());
+      return h('div', { class: 'param' }, h('label', {}, def.label), range, num);
+    }
     if (def.type === 'range') {
       const range = h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value });
       const num = calcInput(h('input', { class: 'input', type: 'number', min: def.min, max: def.max, step: def.step, value }));

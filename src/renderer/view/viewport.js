@@ -1,6 +1,7 @@
 // 3D viewport: renderer, cameras, navigation, workplane and lighting. World space is Z-up, millimetres.
 import * as THREE from 'three';
 import { effectiveTheme } from '../ui/dom.js';
+import { t, onLanguage } from '../i18n.js';
 import { drawSafely, onContextRestored } from './glcontext.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
@@ -174,9 +175,16 @@ export class Viewport {
     c.width = 640; c.height = 128;
     const ctx = c.getContext('2d');
     ctx.fillStyle = color;
-    ctx.font = '600 92px "Segoe UI", system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Workplane', 8, 70);
+    // the word in the app's language, made smaller if it is too long for the label
+    const word = t('Workplane');
+    let size = 92;
+    ctx.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+    const wide = ctx.measureText(word).width;
+    if (wide > 620) { size = Math.floor((size * 620) / wide); ctx.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`; }
+    ctx.fillText(word, 8, 70);
+    this._labelColor = color;
+    if (!this._labelLang) this._labelLang = onLanguage(() => { this._drawLabel(this._labelColor); this.requestRender(); });
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;

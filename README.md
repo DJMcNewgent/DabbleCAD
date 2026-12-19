@@ -9,6 +9,27 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 19 December 2026 (version 2.9.0)
+
+New in version 2.9.0, each asked for by someone using the app:
+
+- **Help for every tool:** [HELP.md](HELP.md) says what each button and tool does, one workspace
+  at a time. The **?** button in the app has a link to it.
+- **Languages:** DabbleCAD can be shown in Spanish, Russian, German and French. Choose one under
+  **Settings > Language**; the app changes at once, without a restart. These first translations
+  were made by machine and still need checking by people who speak the languages, so expect
+  some odd wording. A text with no translation is shown in English.
+- **Translate it yourself, without programming:** in **Settings > Language**, save the file with
+  every text of the app, fill in your language, and add the file again to try it straight away.
+  See [Translate DabbleCAD](CONTRIBUTING.md#translate-dabblecad).
+- **Bent Pipe:** a new shape under **Generators**: a pipe, or a solid rod, that runs straight,
+  turns and runs straight again. Set its diameter, wall, bend radius, bend angle (up to a U) and
+  the length of each straight end. As a hole it cuts a bent channel.
+- **Sizes in the Shape panel stay true:** after a cone, a gear, a bolt or any other shape has been
+  resized with its squares, the lengths in the **Shape** panel (a radius, a wall, a bore) show
+  the size the shape really has, and a size typed there is the size it gets. A cone's radius
+  is no longer limited to 20 mm.
+
 ## Update: 18 December 2026 (version 2.8.0)
 
 New in version 2.8.0:
@@ -366,6 +387,8 @@ storage instead and are separate from the desktop library.
 
 ## What you can do
 
+This is the list of features. For how to use each tool, see **[HELP.md](HELP.md)**.
+
 ### 3D design
 
 - 60+ parametric shapes, text, letters, numbers, starter models, and saved creations.
@@ -395,8 +418,10 @@ storage instead and are separate from the desktop library.
   standoffs, a two-leaf hinge, snap clips, a box with a fitted lid, involute spur
   gears (straight or helical) with a matching rack, storage bins and base plates on
   the 42 mm Gridfinity grid, knobs for round, D and hex shafts, corner brackets,
-  honeycomb panels, and screw holes (countersunk, counterbored, with a nut trap, sized
-  for a heat-set insert, or undersized for a screw to bite into) for M2 to M8.
+  honeycomb panels, bent pipes and rods, and screw holes (countersunk, counterbored, with
+  a nut trap, sized for a heat-set insert, or undersized for a screw to bite into) for M2 to M8.
+- **Lengths that stay true:** a radius, wall or bore in the Shape panel is shown in real
+  millimetres however the shape has been resized, and a typed value is the size it gets.
 - **Picture relief:** turn a photo into a lithophane, or a drawing into a raised
   relief, as a closed solid ready to print. Add a frame, or curve it (60° to 340°) so it
   stands up by itself or wraps round a lamp.
@@ -744,6 +769,14 @@ checksums, code signing, and the public-release checklist.
 ## Project status and limitations
 
 DabbleCAD is an early project, not a claim of production certification.
+
+- The Spanish, Russian, German and French translations are first drafts made by machine. They
+  have not yet been checked by people who speak those languages; read safety notes for a laser
+  or a CNC machine in English if a translation is unclear. The system's own file windows, the
+  words inside exported files (G-code comments, drawings) and the names the app gives new
+  shapes stay as they are. Some long words may not fit their buttons.
+- A shape stretched more one way than another (an oval cone) has no single radius: the Shape
+  panel then measures its lengths along the width, and says so.
 
 - Rounding or bevelling edges keeps the overall size but makes holes and gaps
   slightly tighter, and very detailed shapes are refused because they take too long.

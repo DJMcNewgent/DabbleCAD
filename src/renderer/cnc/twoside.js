@@ -6,6 +6,7 @@
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { zlibSync, unzlibSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { h, modal, button, toast, clear } from '../ui/dom.js';
+import { t } from '../i18n.js';
 import { platform } from '../platform.js';
 import { bakedWorldGeometry, getGeometry } from '../core/geometry.js';
 import { MODEL_EXTENSIONS, isStepName, stepTriangles } from '../core/step.js';
@@ -591,7 +592,7 @@ export function drawPartExtras(ws, ctx) {
   ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
   ctx.setLineDash([]);
   ctx.font = '11px "Segoe UI", system-ui, sans-serif'; ctx.fillStyle = '#ec407a';
-  ctx.fillText('turn over about this line', a[0] + 6, a[1] + (x ? 14 : -6));
+  ctx.fillText(t('turn over about this line'), a[0] + 6, a[1] + (x ? 14 : -6));
   const pin = pinOf(ws), r = (pin.dia / 2) * ws.view.scale;
   for (const hole of pinHoles(ws)) {
     const c = ws.toScreen(hole.at);

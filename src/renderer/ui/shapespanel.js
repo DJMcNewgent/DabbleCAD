@@ -70,7 +70,7 @@ export class ShapesPanel {
   entries() {
     const all = [...CATALOG, ...this.creations];
     let list = this.category === 'all' ? all : all.filter((e) => e.cat === this.category);
-    if (this.query) list = all.filter((e) => e.name.toLowerCase().includes(this.query) || e.kind === this.query);
+    if (this.query) list = all.filter((e) => e.name.toLowerCase().includes(this.query) || e.kind === this.query || (e.keywords || '').split(' ').some((w) => w.startsWith(this.query)));
     return list;
   }
 

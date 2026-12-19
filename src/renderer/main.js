@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { App } from './app.js';
+import * as i18n from './i18n.js';
 import * as shapes from './core/shapes.js';
 import * as doc from './core/doc.js';
 import * as geometry from './core/geometry.js';
@@ -47,7 +48,7 @@ installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { i18n, depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
 const started = app.init();
 window.dabbleStarted = started; // settles when the first design is open: the automated checks wait for it
 // the iPad build check (tools/ios-check.js): only a simulator build ever asks for it

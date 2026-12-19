@@ -5,6 +5,7 @@ import { EXPORT_FORMATS } from '../core/io.js';
 import { formatLength } from '../view/gizmo.js';
 import { countShapes } from '../core/doc.js';
 import { printCheckDialog } from './printdialog.js';
+import * as i18n from '../i18n.js';
 
 const toggle = (checked, onChange) => {
   const input = h('input', { type: 'checkbox', checked });
@@ -64,7 +65,39 @@ export async function settingsDialog(app) {
     clearDownloads));
   showDownloads();
 
+  // Language: the ones that come with the app, and any file a translator loads to try out
+  const LANG_FILES = [{ name: 'Language files', extensions: ['json'] }];
+  const reopen = () => { m.close(); settingsDialog(app); };
+  const langs = i18n.languages(), current = langs.find((l) => l.code === i18n.language()) || langs[0];
+  const langSel = h('select', { class: 'select', translate: false, 'aria-label': 'Language' },
+    langs.map((l) => h('option', { value: l.code }, l.name + (l.custom ? ' ●' : l.done < 100 ? ` (${l.done}%)` : ''))));
+  langSel.value = current.code;
+  langSel.addEventListener('change', async () => { await app.setLanguage(langSel.value); reopen(); });
+  const addLang = async () => {
+    const picked = await platform.openDialog({ title: 'Add a language file', filters: LANG_FILES });
+    if (!picked || !picked.length) return;
+    try {
+      const data = picked[0].data;
+      const code = i18n.addLanguageFile(typeof data === 'string' ? data : new TextDecoder().decode(data));
+      await app.setLanguage(code);
+      toast('Language added');
+      reopen();
+    } catch (err) { toast(err.message, 'warn', 6000); }
+  };
+  const saveTemplate = async () => {
+    const text = await i18n.templateFor(current.code);
+    const saved = await platform.saveDialog({ title: 'Save the file to translate', defaultName: `dabblecad-${current.code === 'en' ? 'language' : current.code}.json`, filters: LANG_FILES, data: text });
+    if (saved) toast('Saved. Fill in the translations, then add the file here.', 'info', 6000);
+  };
+  const langGroup = h('div', { class: 'set-group' }, h('h4', {}, 'Language'),
+    row('Language', 'The translations are first drafts and are still being checked. A text with no translation yet is shown in English.', langSel),
+    row('Translate DabbleCAD', 'Save the list of the app\'s texts, fill in your language and add the file to try it at once.', h('div', { class: 'set-btns' },
+      button({ label: 'Save the file to translate', cls: 'btn-outline', title: current.code === 'en' ? 'Every English text, ready to fill in' : 'Every English text, with the translations this language already has', onClick: saveTemplate }),
+      button({ label: 'Add a language file…', cls: 'btn-outline', onClick: addLang }),
+      current.custom ? button({ label: 'Remove', cls: 'btn-ghost', title: 'Remove this language file from this device', onClick: async () => { i18n.removeLanguageFile(current.code); await app.setLanguage(current.code); reopen(); } }) : null)));
+
   m.body.append(
+    langGroup,
     h('div', { class: 'set-group' }, h('h4', {}, 'Appearance'),
       row('Theme', 'DabbleCAD starts in dark mode; switch to light any time.', themeSeg),
       row('Shadows', 'Soft shadows on the workplane.', toggle(s.shadows !== false, (v) => app.patchSettings({ shadows: v }))),
@@ -184,6 +217,9 @@ const SHORTCUTS = [
     ['Group (union)', 'Ctrl + G'], ['Intersect group', 'Ctrl + I'], ['Bundle', 'Ctrl + B'], ['Ungroup', 'Ctrl + Shift + G'], ['Add to / remove from selection', 'Shift + click'], ['Box select', 'Drag on empty space']]],
 ];
 
+/** The help document: every button and tool, one workspace at a time. */
+export const HELP_URL = 'https://github.com/DJMcNewgent/DabbleCAD/blob/main/HELP.md';
+
 const megabytes = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + ' MB';
 let progressHooked = false, onProgress = null;
 
@@ -297,7 +333,7 @@ export function welcomeDialog(app) {
   const m = modal({ title: 'Getting started', width: 560, onClose: () => { if (app.settings.welcomeSeen !== true) app.patchSettings({ welcomeSeen: true }); } });
   const body = h('div', { class: 'welcome-step' });
   const dots = h('div', { class: 'welcome-dots', 'aria-hidden': 'true' });
-  const back = button({ label: 'Back', cls: 'btn-outline', onClick: () => { step -= 1; render(); } });
+  const back = button({ label: 'Go back', cls: 'btn-outline', onClick: () => { step -= 1; render(); } });
   const next = button({ label: 'Next', cls: 'btn-primary', onClick: () => { if (step === WELCOME.length - 1) m.close(); else { step += 1; render(); } } });
   function render() {
     const [title, intro, points] = WELCOME[step];
@@ -316,7 +352,8 @@ export function welcomeDialog(app) {
 
 export function shortcutsDialog(app) {
   const m = modal({ title: 'Keyboard and mouse shortcuts', width: 760 });
-  if (app) m.body.append(h('div', { style: { marginBottom: '12px' } }, button({ label: 'Show the getting-started guide', cls: 'btn-outline', onClick: () => { m.close(); welcomeDialog(app); } })));
+  if (app) m.body.append(h('div', { style: { marginBottom: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' } }, button({ label: 'Show the getting-started guide', cls: 'btn-outline', onClick: () => { m.close(); welcomeDialog(app); } }),
+    button({ label: 'Every tool explained (opens the website)', cls: 'btn-outline', onClick: () => platform.openExternal(HELP_URL) })));
   m.body.append(h('div', { class: 'shortcut-cols' }, SHORTCUTS.map(([title, rows]) =>
     h('div', { class: 'shortcut-group' }, h('h4', {}, title), rows.map(([a, b]) => h('div', { class: 'shortcut-row' }, h('span', {}, a), h('span', { class: 'kbd' }, b)))))));
 }

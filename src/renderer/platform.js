@@ -3,6 +3,8 @@
 // The Android and iPad apps are the browser version plus a small native plugin (android/,
 // iOS/) that keeps designs as files and saves exports through the system file picker.
 
+import { t } from './i18n.js';
+
 const native = window.dabbleNative || null;
 export const isDesktop = !!native;
 const cap = window.Capacitor || null;
@@ -216,8 +218,14 @@ const base = native || (isMobileApp ? mobilePlatform() : browser);
 
 // Earlier versions of a design are stored like designs, marked with the design they belong
 // to, so every platform keeps them without code of its own. They never show up as designs.
+// the computer's own file windows get their title and file kinds in the app's language
+const worded = (opts) => (opts ? { ...opts, title: opts.title ? t(opts.title) : opts.title, filters: opts.filters ? opts.filters.map((f) => ({ ...f, name: f.name ? t(f.name) : f.name })) : opts.filters } : opts);
+
 export const platform = {
   ...base,
+  openDialog: (opts) => base.openDialog(worded(opts)),
+  saveDialog: (opts) => base.saveDialog(worded(opts)),
+  pickFolder: (opts) => base.pickFolder(worded(opts)),
   listDesigns: async () => (await base.listDesigns()).filter((m) => !m.versionOf),
   listVersions: async (designId) => (await base.listDesigns()).filter((m) => m.versionOf === designId).sort((a, b) => (b.modified || 0) - (a.modified || 0)),
   saveVersion: (id, json, meta) => base.saveDesign(id, json, meta),

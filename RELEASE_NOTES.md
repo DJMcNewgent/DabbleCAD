@@ -1,3 +1,26 @@
+Version 2.9.0 brings three things that people using the app asked for: other languages, a bent pipe, and sizes in the Shape panel that stay true after a resize. There is also a new help page that explains every tool.
+
+- **Languages.** DabbleCAD can now be shown in **Spanish, Russian, German and French**. Open **Settings**: **Language** is the first thing there. The app changes at once, without a restart, and changes back the same way. If your device is set to one of these languages, the app asks once whether to use it.
+- **These are first drafts.** The four translations were made by machine and have not yet been checked by people who speak the languages. Expect some odd wording, and some words too long for their button. A text with no translation is shown in English. If a safety note for a laser or a CNC machine is unclear, read it in English.
+- **Translate or correct it yourself, without programming.** In **Settings > Language**, **Save the file to translate** gives you every text of the app (about 3,000) in one file. Fill in your language in any text editor, then press **Add a language file…**: the app switches to your file at once, so you see each text in its place. Send the file in on GitHub to share it. The steps are in [CONTRIBUTING.md](https://github.com/DJMcNewgent/DabbleCAD/blob/main/CONTRIBUTING.md#translate-dabblecad).
+- **Bent Pipe.** A new shape under **Generators**, also found by searching for "pipe", "tube" or "elbow": a pipe that runs straight, turns and runs straight again. Its settings are the outside diameter, the wall, the bend radius (to the middle of the pipe), the bend angle from 0° (straight) to 180° (a U), and the length of each straight end. A wall of 0 makes a solid rod. Turned into a hole, it cuts a bent channel through another shape.
+- **Sizes in the Shape panel stay true.** Most shapes are stretched to the size you give them. Until now the lengths in the **Shape** panel did not follow: a cone made 40 mm across still said "Base Radius 10", and typing 15 there made it 60 mm across. Now the panel shows the real size (20), and what you type is what you get (15 gives 30 mm across). This holds for every length in the panel: the radii of a cone, the tube of a torus, the wall of a cup, the bore of a gear, and the sizes of bolts, hinges, boxes and the other generators.
+- **Help for every tool.** A new page, [HELP.md](https://github.com/DJMcNewgent/DabbleCAD/blob/main/HELP.md), says what each button and tool does and how to use it, one workspace at a time: 3D Design, Laser, CNC, Visual CNC and the Depth Map Studio, with the shortcuts at the end. The **?** button in the app has a link to it (the page is on the website, so it needs the internet, and it is in English).
+- **Bigger cones.** A cone's radius can be typed up to 150 mm (it stopped at 20), and further by resizing.
+
+**Good to know**
+
+- The language is a choice in Settings, kept from one start to the next. English remains the language the app is written in.
+- Not translated: the system's own windows for opening and saving files, the words inside exported files (G-code comments, drawings), and the names the app gives new shapes and designs. Designs and their names are never changed by the language.
+- A language file you add yourself is kept on your device only, and takes the place of a language of the same code that came with the app. **Remove** takes it away again.
+- A bend cannot be tighter than the pipe is thick: a bend radius smaller than half the diameter is held at the tightest that works.
+- A shape stretched more one way than another, such as a cone pulled into an oval, has no single radius. The Shape panel then measures along the width (X), and says so. Making a cone taller or shorter does not count: its radii stay exact.
+- Shapes that are built at their real size already (box, cylinder, tube, polygon, box shell) are unchanged.
+- Checked by automated tests on Windows and in the Android app in an emulator. The translations themselves have not been read through by a person.
+
+Download `DabbleCAD-2.9.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.8.0 lets you choose which corner of a shape moves when you type a size, as a tester asked.
 
 - **Pick the corner that moves.** Click one of the white squares at the corners of a selected shape, without dragging it. It turns red, with a ring round it. Now type a length or a width: that corner moves, and the opposite corner stays where it is. Click another square to change corner, or the red one again to let it go.

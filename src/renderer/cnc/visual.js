@@ -3,6 +3,7 @@
 // those without being shown, and the 3D view is carved again after every change.
 import { h, clear, button, icon, toast, modal, popupMenu, confirmDialog } from '../ui/dom.js';
 import { platform } from '../platform.js';
+import { original } from '../i18n.js';
 import { calcInput } from '../core/expr.js';
 import { LaserWorkspace } from '../laser/workspace.js';
 import { deep, flatten, translate, apply, mul, walkShapes, boundsOf } from '../laser/model.js';
@@ -509,7 +510,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     if (this.preview) { this.preview.finKey = null; this.preview.infoBase = null; }
     super._startPreview(resetView);
     const pv = this.preview;
-    pv.infoBase = pv.info.textContent;
+    pv.infoBase = original(pv.info);
     cancelAnimationFrame(this._underRaf);
     if (this.faceSeg) {
       const part = this.hasPart();
@@ -562,7 +563,7 @@ export class VisualCncWorkspace extends CncWorkspace {
       on = !!pv.finOk;
     }
     pv.view.showFinished(on);
-    if (pv.infoBase != null) { const text = pv.infoBase + (on ? ' · the finished piece, drawn from the model' : ''); if (pv.info.textContent !== text) pv.info.textContent = text; }
+    if (pv.infoBase != null) { const text = pv.infoBase + (on ? ' · the finished piece, drawn from the model' : ''); if (original(pv.info) !== text) pv.info.textContent = text; }
   }
 
   // ---------------------------------------------------------------- panels
@@ -910,7 +911,7 @@ export function materialDialog(ws) {
       numRow('Plunge rate', draft.plunge * 100, (v) => { draft.plunge = v / 100; }, { unit: '% of the feed rate', min: 5, max: 100, step: 5, dp: 0 }),
       h('div', { class: 'insp-note' }, 'Not sure? Start from the nearest standard material, cut a test piece, and raise the feed rate until the cut sounds and looks right.'),
       h('div', { class: 'modal-actions' },
-        button({ label: 'Back', cls: 'btn-outline', onClick: list }),
+        button({ label: 'Go back', cls: 'btn-outline', onClick: list }),
         button({ label: key ? 'Save' : 'Add material', cls: 'btn-primary', onClick: () => {
           if (!draft.name.trim()) { toast('Give the material a name', 'warn'); return; }
           const all = custom(), id = key || 'my' + Date.now().toString(36);

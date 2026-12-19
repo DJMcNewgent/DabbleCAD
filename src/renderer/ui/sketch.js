@@ -1,6 +1,7 @@
 // Sketch: draw a precise 2D outline (rectangles, circles, polygons, with typed dimensions)
 // and pull it up into a 3D shape. Items can add material or cut it away.
 import { h, modal, button, toast, clear } from './dom.js';
+import { t } from '../i18n.js';
 import { regionPolys } from '../core/solid.js';
 import { calcInput } from '../core/expr.js';
 
@@ -94,7 +95,7 @@ export function sketchDialog(existing) {
         ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 2; ctx.setLineDash([10, 5]);
         ctx.beginPath(); ctx.moveTo(W / 2 + 0.5, 0); ctx.lineTo(W / 2 + 0.5, H); ctx.stroke();
         ctx.setLineDash([]);
-        ctx.fillStyle = '#ffb347'; ctx.font = '12px sans-serif'; ctx.fillText('spin axis', W / 2 + 6, 14);
+        ctx.fillStyle = '#ffb347'; ctx.font = '12px sans-serif'; ctx.fillText(t('spin axis'), W / 2 + 6, 14);
       }
       const path = (pts, close = true) => { ctx.beginPath(); pts.forEach((p, i) => { const q = toPx(p); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }); if (close) ctx.closePath(); };
       for (const pass of [false, true]) {
@@ -119,7 +120,7 @@ export function sketchDialog(existing) {
       }
       ctx.fillStyle = css('--text', '#e6e9ef'); ctx.font = '12px sans-serif';
       if (cursor) ctx.fillText(`${cursor[0].toFixed(1)}, ${cursor[1].toFixed(1)} mm`, 10, H - 10);
-      ctx.fillText(`${sheet} mm wide`, W - 86, H - 10);
+      { const wide = t('{0} mm wide', sheet); ctx.fillText(wide, W - 14 - ctx.measureText(wide).width, H - 10); }
     }
 
     const hit = (pt) => { for (let i = items.length - 1; i >= 0; i--) if (inside(pt, outline(items[i]))) return items[i]; return null; };

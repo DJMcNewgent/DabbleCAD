@@ -1,7 +1,8 @@
 // Application shell: layout, toolbars, keyboard shortcuts, auto-save and file handling.
 import * as THREE from 'three';
 import { initSolid } from './core/solid.js';
-import { h, clear, button, icon, toast, popupMenu, promptDialog, confirmDialog, effectiveTheme } from './ui/dom.js';
+import { h, clear, button, icon, toast, modal, popupMenu, promptDialog, confirmDialog, effectiveTheme } from './ui/dom.js';
+import * as i18n from './i18n.js';
 import { platform } from './platform.js';
 import { Viewport, HOME_VIEW } from './view/viewport.js';
 import { ViewCube } from './view/viewcube.js';
@@ -41,6 +42,8 @@ export class App {
   async init() {
     this.settings = await platform.getSettings();
     document.documentElement.dataset.theme = effectiveTheme(this.settings.theme);
+    // the language first, so everything that is built from here on is already in it
+    if (this.settings.language && this.settings.language !== 'en') await i18n.setLanguage(this.settings.language);
     // with 'system', follow the desktop when it switches between light and dark
     if (typeof matchMedia === 'function') {
       matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (this.settings.theme === 'system' && this.viewport) this._applyTheme(); });
@@ -63,10 +66,44 @@ export class App {
     if (boot) boot.remove();
     setTimeout(() => this._checkForUpdate(), 4000);
     if (this.settings.welcomeSeen !== true && !this.settings.smoke) welcomeDialog(this);
+    // a device set to a language the app has: ask once, in that language, whether to use it
+    if (!this.settings.language && !this.settings.smoke) { const own = i18n.deviceLanguage(); if (own) this.offerLanguage(own); }
     if (this.settings.gpuAutoDisabled) toast('GPU acceleration was turned off after a graphics crash. You can re-enable it in Settings.', 'warn', 7000);
   }
 
   toast(msg, kind, ms) { toast(msg, kind, ms); }
+
+  /** Show the app in a language ('en' for English) and remember the choice. */
+  async setLanguage(code) {
+    const got = await i18n.setLanguage(code);
+    this.patchSettings({ language: got });
+    this._fitToolbar();
+    return got;
+  }
+
+  /** Words on the tool buttons only while they all fit: a longer language, or a narrower window, leaves the pictures (the words stay as tooltips). */
+  _fitToolbar() {
+    const bar = this.toolbar;
+    if (!bar) return;
+    bar.classList.remove('tight');
+    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+  }
+
+  /** Ask, in the device's own language, whether to use it. Asked once: either answer is remembered. */
+  async offerLanguage(code) {
+    const lang = i18n.languages().find((l) => l.code === code);
+    if (!lang) return;
+    const say = await i18n.phrases(code);
+    let chosen = false;
+    const m = modal({ title: lang.name, width: 420, onClose: () => { if (!chosen) this.patchSettings({ language: 'en' }); } });
+    m.el.setAttribute('translate', 'no');
+    m.body.append(
+      h('p', { class: 'modal-text' }, say('Use DabbleCAD in {0}?', lang.name)),
+      h('p', { class: 'modal-text insp-note' }, say('You can change the language at any time in Settings.')),
+      h('div', { class: 'modal-actions' },
+        button({ label: 'English', cls: 'btn-outline', onClick: () => m.close() }),
+        button({ label: lang.name, cls: 'btn-primary', onClick: async () => { chosen = true; m.close(); await this.setLanguage(code); } })));
+  }
   prompt(title, label, value) { return promptDialog(title, label, value); }
 
   logoMark() {
@@ -171,6 +208,7 @@ export class App {
     this.vcncRoot = h('div', { class: 'laser-root vcnc-root' });
     // on a narrow screen the side panel slides in over the view; this button opens and closes it
     this.sideToggle = button({ icon: 'cube', title: 'Shapes and tools', cls: 'side-toggle', onClick: () => root.classList.toggle('side-open') });
+    this.toolbar = toolbar;
     root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side, this.sideToggle), this.laserRoot, this.cncRoot, this.vcncRoot);
 
     this.viewport = new Viewport(this.viewEl, this.settings);
@@ -279,6 +317,8 @@ export class App {
       else this.importData(files);
     });
     window.addEventListener('blur', () => this.flushSave());
+    if (window.ResizeObserver) new ResizeObserver(() => this._fitToolbar()).observe(this.toolbar);
+    i18n.onLanguage(() => requestAnimationFrame(() => this._fitToolbar()));
     platform.onBeforeClose(async (unloadEvent) => {
       if (unloadEvent) {
         // browser tab: only synchronous work is possible, so let the browser ask instead of our dialog
@@ -330,7 +370,7 @@ export class App {
       const close = h('button', { class: 'design-tab-close', type: 'button', title: 'Close this tab (the design stays in Your designs)', 'aria-label': 'Close ' + name }, icon('close', 13));
       close.addEventListener('click', (e) => { e.stopPropagation(); this._tabAction(() => this.closeTab(t.id)); });
       const el = h('div', { class: 'design-tab' + (active ? ' active' : '') + (dirty ? ' dirty' : ''), role: 'tab', tabindex: '0', 'aria-selected': active ? 'true' : 'false', title: name + (dirty ? ' (unsaved changes)' : '') },
-        h('span', { class: 'design-tab-name' }, name), close);
+        h('span', { class: 'design-tab-name', translate: false }, name), close);
       el.dataset.id = t.id;
       const show = () => this._tabAction(() => this.openDesign(t.id));
       el.addEventListener('click', show);
@@ -1159,8 +1199,9 @@ export class App {
     const b = ed.bounds(nodes);
     const u = ed.units, unit = u === 'brick' ? 'bricks' : u;
     const name = nodes.length === 1 ? (nodes[0].name || kindName(nodes[0])) : `${nodes.length} shapes`;
-    this.status.textContent = b.isEmpty() ? name
-      : `${name}  ·  ${formatLength(b.max.x - b.min.x, u)} × ${formatLength(b.max.y - b.min.y, u)} × ${formatLength(b.max.z - b.min.z, u)} ${unit}`;
+    // the name stands on its own, so it can be shown in the app's language
+    clear(this.status).append(h('span', {}, name), b.isEmpty() ? ''
+      : `  ·  ${formatLength(b.max.x - b.min.x, u)} × ${formatLength(b.max.y - b.min.y, u)} × ${formatLength(b.max.z - b.min.z, u)} ${i18n.t(unit)}`);
   }
 
   _contextMenu(e) {

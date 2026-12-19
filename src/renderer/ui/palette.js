@@ -132,7 +132,7 @@ export function paletteCommands(app) {
   for (const entry of [...CATALOG, ...app.shapes.creations]) {
     const run = entry.special === 'sketch' ? () => app.openSketch(null) : entry.special === 'scribble' ? () => app.openScribble(null)
       : entry.special === 'relief' ? () => app.openRelief() : () => ed.addAtViewCenter(nodeFromCatalog(entry));
-    add('Add shape', entry.name, run, { ic: 'cube', ...d3, keywords: (cats[entry.cat] || '') + ' ' + (entry.kind || '') });
+    add('Add shape', entry.name, run, { ic: 'cube', ...d3, keywords: (cats[entry.cat] || '') + ' ' + (entry.kind || '') + ' ' + (entry.keywords || '') });
   }
   return out;
 }

@@ -386,7 +386,62 @@ const BELTS = {
 };
 const SELF_TAP = { 'M2.5': [2.1, 2.9, 5], M3: [2.5, 3.4, 6], M4: [3.3, 4.5, 8] }; // pilot hole, clearance hole, post diameter
 
+/**
+ * A pipe, or a solid rod, that runs straight, turns through an angle and runs straight again. It lies
+ * flat: the bend is in the X-Y plane. The bend radius is measured to the middle of the pipe.
+ */
+function bentPipe(p) {
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  const ro = Math.max(0.5, num(p.diameter, 20) / 2);
+  const wall = num(p.wall, 2);
+  // no wall, or one that would close the hole, makes a solid rod
+  const ri = wall > 0.01 && ro - wall > 0.05 ? ro - wall : 0;
+  // the inside of the bend cannot be tighter than the pipe itself
+  const Rb = Math.max(num(p.radius, 25), ro + 0.05);
+  const ang = (Math.min(180, Math.max(0, num(p.angle, 90))) * Math.PI) / 180;
+  const sides = Math.round(Math.min(96, Math.max(8, num(p.sides, 48))));
+  let start = Math.max(0, num(p.start, 20)), end = Math.max(0, num(p.end, 20));
+  if (ang < 1e-6 && start + end < 0.01) end = 2 * ro; // nothing but a point: a short straight piece instead
+  // stations along the middle line: [x, y, outward x, outward y], outward pointing away from the bend's centre
+  const st = [];
+  if (start > 0.001) st.push([Rb, -start, 1, 0]);
+  const steps = ang > 1e-6 ? Math.max(1, Math.ceil((ang / (2 * Math.PI)) * sides)) : 0;
+  for (let i = 0; i <= steps; i++) { const a = steps ? (ang * i) / steps : 0, c = Math.cos(a), s = Math.sin(a); st.push([Rb * c, Rb * s, c, s]); }
+  if (end > 0.001) { const c = Math.cos(ang), s = Math.sin(ang); st.push([Rb * c - s * end, Rb * s + c * end, c, s]); }
+  const ring = ([x, y, nx, ny], r) => { const out = []; for (let j = 0; j < sides; j++) { const a = (j / sides) * 2 * Math.PI, c = r * Math.cos(a); out.push([x + nx * c, y + ny * c, r * Math.sin(a)]); } return out; };
+  const outer = st.map((s) => ring(s, ro)), inner = ri ? st.map((s) => ring(s, ri)) : null;
+  const tri = [];
+  const last = st.length - 1;
+  for (let i = 0; i < last; i++) {
+    for (let j = 0; j < sides; j++) {
+      const k = (j + 1) % sides;
+      tri.push(...outer[i][j], ...outer[i + 1][j], ...outer[i + 1][k], ...outer[i][j], ...outer[i + 1][k], ...outer[i][k]);
+      if (inner) tri.push(...inner[i][j], ...inner[i + 1][k], ...inner[i + 1][j], ...inner[i][j], ...inner[i][k], ...inner[i + 1][k]);
+    }
+  }
+  for (let j = 0; j < sides; j++) {
+    const k = (j + 1) % sides;
+    if (inner) {
+      // the ends are flat rings
+      tri.push(...outer[0][j], ...outer[0][k], ...inner[0][k], ...outer[0][j], ...inner[0][k], ...inner[0][j]);
+      tri.push(...outer[last][j], ...inner[last][k], ...outer[last][k], ...outer[last][j], ...inner[last][j], ...inner[last][k]);
+    } else {
+      tri.push(st[0][0], st[0][1], 0, ...outer[0][j], ...outer[0][k]);
+      tri.push(st[last][0], st[last][1], 0, ...outer[last][k], ...outer[last][j]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(tri), 3));
+  return g;
+}
+
 const EXTRA_KINDS = {
+  bentpipe: {
+    name: 'Bent Pipe',
+    params: [R('diameter', 'Outside diameter (mm)', 2, 200, 0.5, 20), R('wall', 'Wall (mm, 0 = solid)', 0, 50, 0.1, 2), R('radius', 'Bend radius (mm)', 1, 300, 0.5, 25), R('angle', 'Bend angle (°)', 0, 180, 1, 90),
+      R('start', 'Straight start (mm)', 0, 500, 0.5, 20), R('end', 'Straight end (mm)', 0, 500, 0.5, 20), R('sides', 'Smoothness', 8, 96, 1, 48)],
+    build: (p) => bentPipe(p),
+  },
   pulley: {
     name: 'Timing Pulley',
     params: [S('belt', 'Belt', Object.keys(BELTS), 'GT2 (2 mm)'), R('teeth', 'Teeth', 10, 120, 1, 20), R('width', 'Belt width (mm)', 3, 30, 0.5, 6), R('bore', 'Bore (mm)', 0, 30, 0.1, 5), S('flanges', 'Flanges', ['both', 'bottom', 'none'], 'both'), R('clearance', 'Groove clearance (mm)', 0, 0.4, 0.01, 0.08)],
@@ -605,4 +660,5 @@ export const GENERATOR_CATALOG = [
   ['spurgear', 'Spur Gear', '#f2b134'], ['gearrack', 'Gear Rack', '#f2b134'], ['gridbin', 'Grid Bin', '#5b8def'], ['gridbase', 'Grid Base Plate', '#546e7a'],
   ['knob', 'Knob', '#37474f'], ['bracket', 'Corner Bracket', '#90a4ae'], ['ventpanel', 'Honeycomb Panel', '#4c9f70'], ['screwhole', 'Screw Hole', '#b0bec5', { hole: true }],
   ['pulley', 'Timing Pulley', '#b0bec5'], ['coilspring', 'Coil Spring', '#90a4ae'], ['enclosure', 'Project Box', '#5b8def'], ['wallhook', 'Wall Hook', '#e07a5f'], ['cableclip', 'Cable Clip', '#37474f'], ['loft', 'Loft / Vase', '#8e6fd8'],
+  ['bentpipe', 'Bent Pipe', '#5f7adb', { keywords: 'tube elbow bend curved hose' }],
 ];

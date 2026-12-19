@@ -1,14 +1,15 @@
 {
   "name": "dabblecad",
   "productName": "DabbleCAD",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "description": "One offline, open-source app for 3D design, laser projects, and depth maps. Tinkercad-style modeling; runs locally, no account needed.",
   "main": "electron/main.js",
   "author": "DJMcNewgent",
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node tools/lang.js && vite build",
+    "lang": "node tools/lang.js",
     "start": "vite build && node tools/run.js",
     "app": "node tools/run.js",
     "package": "npm run package:win",
@@ -31,6 +32,8 @@
     "test:glcontext": "vite build && node tools/run.js --smoke=tools/smoke-glcontext.js",
     "test:grip": "vite build && node tools/run.js --smoke=tools/smoke-grip.js",
     "test:flip": "vite build && node tools/run.js --smoke=tools/smoke-flip.js",
+    "test:pipe": "vite build && node tools/run.js --smoke=tools/smoke-pipe.js",
+    "test:lang": "node tools/lang.js && vite build && node tools/run.js --smoke=tools/smoke-lang.js",
     "test:all": "npm run build && node tools/test.js",
     "test:packaged": "node tools/test.js --packaged",
     "version": "node tools/ios.js --set-version"

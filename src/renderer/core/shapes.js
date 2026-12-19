@@ -285,7 +285,7 @@ export const KINDS = {
   },
   cone: {
     name: 'Cone',
-    params: [R('top', 'Top Radius', 0, 20, 0.1, 0), R('base', 'Base Radius', 0.1, 20, 0.1, 10), R('sides', 'Sides', 3, 96, 1, 48)],
+    params: [R('top', 'Top Radius', 0, 150, 0.1, 0), R('base', 'Base Radius', 0.1, 150, 0.1, 10), R('sides', 'Sides', 3, 96, 1, 48)],
     build: (p) => revolve([[0, 0], [p.base, 0], [p.top, 20], [0, 20]], Math.round(p.sides)),
   },
   pyramid: {
@@ -585,6 +585,32 @@ export const KINDS = {
 };
 
 Object.assign(KINDS, GENERATOR_KINDS);
+
+// Settings that are lengths. Most shapes are built at one size and stretched to fit, so the Shape
+// panel multiplies these by the stretch and shows millimetres as they are on the workplane.
+// 'x', 'y', 'z': runs along that axis of the shape. 'r': across the shape (X and Y). 'a': every way.
+const LENGTHS = {
+  cone: { top: 'r', base: 'r' }, torus: { radius: 'r', tube: 'a' }, ring: { wall: 'a' }, bowl: { wall: 'a' }, cup: { wall: 'a' },
+  hollowbox: { wall: 'a' }, gear: { depth: 'r', bore: 'r' }, spring: { wire: 'a', radius: 'r' }, arch: { opening: 'a' },
+  profile: { wall: 'a' }, knot: { tube: 'a' }, text: { bevel: 'a' },
+  bolt: { diameter: 'r', pitch: 'z', length: 'z' }, nut: { diameter: 'r', pitch: 'z', height: 'z', clearance: 'r' },
+  standoff: { outer: 'r', hole: 'r', height: 'z' }, hinge: { width: 'y', leaf: 'x', thickness: 'z', pin: 'a', clearance: 'a' },
+  snapclip: { length: 'x', width: 'y', thickness: 'z', hook: 'z', base: 'x' },
+  lidbox: { width: 'x', depth: 'y', height: 'z', wall: 'a', radius: 'r', lip: 'z', clearance: 'r' },
+  loft: { bottom: 'r', top: 'r', height: 'z', wall: 'a' }, spurgear: { module: 'r', thickness: 'z', bore: 'r', backlash: 'r' },
+  gearrack: { module: 'a', thickness: 'z', base: 'y' }, gridbin: { wall: 'a' },
+  knob: { diameter: 'r', height: 'z', shaft: 'r', depth: 'z', clearance: 'r' }, screwhole: { length: 'z', extra: 'r' },
+  bracket: { width: 'y', legA: 'x', legB: 'z', thickness: 'a', hole: 'a' },
+  ventpanel: { width: 'x', depth: 'y', thickness: 'z', cell: 'r', wall: 'r', border: 'r' },
+  pulley: { width: 'z', bore: 'r', clearance: 'r' }, coilspring: { outer: 'r', wire: 'a', length: 'z' },
+  enclosure: { width: 'x', depth: 'y', height: 'z', wall: 'a', radius: 'r', clearance: 'r' },
+  wallhook: { width: 'y', height: 'z', reach: 'a', thickness: 'a', tip: 'z', hole: 'a' },
+  cableclip: { cable: 'a', wall: 'a', width: 'y', tab: 'x', hole: 'r' },
+  bentpipe: { diameter: 'a', wall: 'a', radius: 'r', start: 'r', end: 'r' },
+};
+for (const [kind, keys] of Object.entries(LENGTHS)) {
+  for (const def of KINDS[kind].params) if (keys[def.key]) def.mm = keys[def.key];
+}
 
 export function defaultParams(kind) {
   const out = {};
