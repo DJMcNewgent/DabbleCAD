@@ -94,8 +94,8 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 /* ---------- tool bar ---------- */
 .toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .toolbar .btn { height: 34px; min-width: 36px; }
-.toolbar.tight .btn-label { display: none; }
-.toolbar.tight .spacer { flex: 1 0 4px; }
+.toolbar.tight .btn-label, .topbar.tight .btn-label, .topbar.tight .logo-name { display: none; }
+.toolbar.tight .spacer, .topbar.tight .spacer { flex: 1 0 4px; }
 
 /* ---------- main ---------- */
 .main { flex: 1; min-height: 0; display: flex; }

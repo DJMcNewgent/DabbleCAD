@@ -66,6 +66,9 @@ function gridMaterial(opacity) {
   });
 }
 
+/** Are the left and the right mouse button both held? (A pen's side button and a finger are not a mouse.) */
+export const bothButtons = (e) => e.pointerType === 'mouse' && (e.buttons & 3) === 3;
+
 export class Viewport {
   constructor(container, settings) {
     this.container = container;
@@ -420,6 +423,8 @@ export class Viewport {
   /**
    * Orbit or pan with the pointer that just went down, until it is released. Returns
    * { cancel } to stop early; onEnd(moved, event) runs when the pointer is released.
+   * With both mouse buttons held the view is slid (panned), and it goes on sliding until
+   * every button is let go, whichever of the two went down first.
    */
   navigate(e, mode, onEnd = null) {
     const el = this.canvas;
@@ -428,12 +433,14 @@ export class Viewport {
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     this.navigating = true;
     let lastX = e.clientX, lastY = e.clientY, moved = 0;
+    let both = bothButtons(e);
     const speed = this.settings.orbitSpeed || 1;
     const move = (ev) => {
       const dx = ev.clientX - lastX, dy = ev.clientY - lastY;
       lastX = ev.clientX; lastY = ev.clientY;
       moved += Math.abs(dx) + Math.abs(dy);
-      const m = e.button === 2 ? (ev.shiftKey ? 'pan' : 'orbit') : mode;
+      if (bothButtons(ev)) both = true;
+      const m = both ? 'pan' : e.button === 2 ? (ev.shiftKey ? 'pan' : 'orbit') : mode;
       if (m === 'orbit') {
         this.theta -= dx * 0.0085 * speed;
         this.phi = Math.min(Math.PI - 0.0006, Math.max(0.0006, this.phi - dy * 0.0085 * speed));
@@ -454,7 +461,7 @@ export class Viewport {
     };
     const up = (ev) => {
       stop();
-      if (e.button === 2 && moved < 5 && this.handlers.contextMenu) this.handlers.contextMenu(ev);
+      if (e.button === 2 && !both && moved < 5 && this.handlers.contextMenu) this.handlers.contextMenu(ev);
       if (onEnd) onEnd(moved, ev);
     };
     el.addEventListener('pointermove', move);

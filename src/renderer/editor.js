@@ -6,6 +6,7 @@ import { layFlatRotation } from './core/printtools.js';
 import { toast } from './ui/dom.js';
 import { KINDS } from './core/shapes.js';
 import { FaceHighlight } from './view/facehl.js';
+import { bothButtons } from './view/viewport.js';
 
 class Emitter {
   constructor() { this._l = {}; }
@@ -550,15 +551,27 @@ export class Editor extends Emitter {
     this.setFrame(this.frame.clone().setPosition(origin));
   }
 
+  /**
+   * Follow a left-button drag on the view. If the right button goes down as well, the drag is
+   * put down where it is (onEnd(event, true)) and the view is slid instead, until the buttons are let go.
+   */
   _track(e, onMove, onEnd) {
     const el = this.viewport.canvas;
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-    const move = (ev) => onMove(ev);
-    const up = (ev) => {
-      try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    const done = () => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);
       el.removeEventListener('pointercancel', up);
+    };
+    const move = (ev) => {
+      if (!bothButtons(ev)) return onMove(ev);
+      done();
+      onEnd(ev, true);
+      if (!this.viewport.navigating) this.viewport.navigate(ev, 'pan');
+    };
+    const up = (ev) => {
+      try { el.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      done();
       onEnd(ev);
     };
     el.addEventListener('pointermove', move);
@@ -659,7 +672,9 @@ export class Editor extends Emitter {
       box.style.top = Math.min(sy, ev.clientY) - rect.top + 'px';
       box.style.width = Math.abs(ev.clientX - sx) + 'px';
       box.style.height = Math.abs(ev.clientY - sy) + 'px';
-    }, (ev) => {
+    }, (ev, slid) => {
+      // (the right button went down too: the view is being slid, so nothing is selected or cleared)
+      if (slid) { if (box) box.remove(); return; }
       if (!box) {
         if (!add) this.clearSelection();
         return;

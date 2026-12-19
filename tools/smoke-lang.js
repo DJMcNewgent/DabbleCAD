@@ -132,6 +132,16 @@ const TEST = {
   const keys = Object.keys(template.strings);
   const values = (s) => [...new Set((s.match(/\{\d+[|}]/g) || []).map((v) => v.slice(1, -1)))].sort().join();
   out.bundled = {};
+  // How many buttons of the bars are past the edge, in English, at this width and at narrower ones (the bars
+  // scroll sideways when they must). A language may not push any more of them over than English does.
+  const rootEl = document.getElementById('app'), edge = () => rootEl.getBoundingClientRect().right;
+  const offNow = () => [...document.querySelectorAll('.topbar .btn, .toolbar .btn, .workspace-bar .ws-tab')].filter((b) => b.offsetParent && b.getBoundingClientRect().right > edge() + 1).map((b) => b.title.slice(0, 24));
+  const WIDTHS = [1240, 1100, 1030].filter((w) => w < window.innerWidth);
+  const settle = async (most) => { let cut = null; for (let i = 0; i < 30; i++) { await wait(100); cut = offNow(); if (cut.length <= most) break; } return cut; };
+  const english = { 0: offNow().length };
+  for (const width of WIDTHS) { rootEl.style.width = width + 'px'; english[width] = (await settle(0)).length; }
+  rootEl.style.width = ''; await wait(400);
+  out.offInEnglish = english;
   // a saved G-code file is the same in every language: a controller can take a letter outside plain ASCII as a command
   const cnc = app.cnc, laserLib = lib.laser;
   const gcodeNow = () => { try { return cnc.gcode(true).text; } catch (err) { return 'failed: ' + err.message; } };
@@ -155,10 +165,20 @@ const TEST = {
     out.bundled[lang.code].group = group;
     check('gcode-same-' + lang.code, gcodeNow() === gcodeEnglish);
     // the whole window still fits: nothing in the top bars is pushed off the screen
-    const off = [...document.querySelectorAll('.topbar .btn, .toolbar .btn, .tabbar .btn')].filter((b) => b.offsetParent && b.getBoundingClientRect().right > window.innerWidth + 1).length;
+    // ...in a wide window and in narrower ones: where the words do not fit, the bars keep the pictures
+    const narrow = {};
+    for (const width of WIDTHS) {
+      rootEl.style.width = width + 'px';
+      // (the bars fit themselves on the next frame, and a frame of the 3D view can take a while to draw)
+      const cut = await settle(english[width]);
+      if (cut.length > english[width]) narrow[width] = cut;
+    }
+    rootEl.style.width = ''; await wait(400);
+    check('bundled-fits-narrow-' + lang.code, Object.keys(narrow).length === 0, narrow);
+    const off = (await settle(english[0])).length;
     out.bundled[lang.code].offScreen = off;
     const grid = document.querySelector('.shape-grid');
-    check('bundled-fits-' + lang.code, off === 0 && grid.scrollWidth <= grid.clientWidth + 1, [off, grid.scrollWidth, grid.clientWidth]);
+    check('bundled-fits-' + lang.code, off <= english[0] && grid.scrollWidth <= grid.clientWidth + 1, [off, grid.scrollWidth, grid.clientWidth]);
     const cone = add('cone'); ed.select([cone.id]); await wait(60);
     await shot('lang-' + lang.code);
     lib.dialogs.settingsDialog(app); await wait(250);

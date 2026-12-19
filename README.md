@@ -9,10 +9,12 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
-## Update: 19 December 2026 (version 2.9.0)
+## Update: 19 December 2026 (version 2.9.1)
 
-New in version 2.9.0, each asked for by someone using the app:
+New in version 2.9.1, each asked for by someone using the app:
 
+- **Slide the view with both mouse buttons:** in 3D Design, hold the left and the right mouse
+  button and drag to slide (pan) the view instead of turning it.
 - **Help for every tool:** [HELP.md](HELP.md) says what each button and tool does, one workspace
   at a time. The **?** button in the app has a link to it.
 - **Languages:** DabbleCAD can be shown in Spanish, Russian, German and French. Choose one under
@@ -687,7 +689,7 @@ unchanged, except that deleting a design still removes that copy.
 ## Navigation
 
 - **Orbit:** right-drag, or Ctrl + left-drag.
-- **Pan:** middle-drag, or Shift + right-drag.
+- **Pan:** hold both mouse buttons and drag, middle-drag, or Shift + right-drag.
 - **Zoom:** scroll wheel, `+`, or `-`.
 - **Fit / Home:** `F` / `Home`.
 - **Perspective / orthographic:** `O`.

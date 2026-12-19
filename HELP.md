@@ -237,7 +237,7 @@ While you sculpt or select, press **Done** (`Enter`) to keep the changes or **Ca
 | To do this | Mouse and keyboard |
 | --- | --- |
 | Turn the view (orbit) | Right-drag, or `Ctrl` + drag |
-| Slide the view (pan) | Middle-drag, or `Shift` + right-drag |
+| Slide the view (pan) | Hold both mouse buttons and drag, middle-drag, or `Shift` + right-drag |
 | Zoom | Scroll wheel, or `+` and `-` |
 | Fit the selection in view | `F` |
 | Home view | `Home` |
@@ -437,7 +437,7 @@ Press `?` in the app for this list.
 | Viewing | |
 | --- | --- |
 | Orbit | Right-drag, or `Ctrl` + drag |
-| Pan | Middle-drag, or `Shift` + right-drag |
+| Pan | Both mouse buttons + drag, middle-drag, or `Shift` + right-drag |
 | Zoom | Scroll, `+`, `-` |
 | Fit view to selection | `F` |
 | Home view | `Home` |

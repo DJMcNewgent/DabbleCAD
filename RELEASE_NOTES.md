@@ -1,4 +1,4 @@
-Version 2.9.0 brings three things that people using the app asked for: other languages, a bent pipe, and sizes in the Shape panel that stay true after a resize. There is also a new help page that explains every tool.
+Version 2.9.1 brings four things that people using the app asked for: other languages, a bent pipe, sizes in the Shape panel that stay true after a resize, and sliding the view with both mouse buttons. There is also a new help page that explains every tool. (No version 2.9.0 was published: one of its own checks found buttons pushed off the edge of a narrow window in the new languages, and that is put right here.)
 
 - **Languages.** DabbleCAD can now be shown in **Spanish, Russian, German and French**. Open **Settings**: **Language** is the first thing there. The app changes at once, without a restart, and changes back the same way. If your device is set to one of these languages, the app asks once whether to use it.
 - **These are first drafts.** The four translations were made by machine and have not yet been checked by people who speak the languages. Expect some odd wording, and some words too long for their button. A text with no translation is shown in English. If a safety note for a laser or a CNC machine is unclear, read it in English.
@@ -6,10 +6,13 @@ Version 2.9.0 brings three things that people using the app asked for: other lan
 - **Bent Pipe.** A new shape under **Generators**, also found by searching for "pipe", "tube" or "elbow": a pipe that runs straight, turns and runs straight again. Its settings are the outside diameter, the wall, the bend radius (to the middle of the pipe), the bend angle from 0° (straight) to 180° (a U), and the length of each straight end. A wall of 0 makes a solid rod. Turned into a hole, it cuts a bent channel through another shape.
 - **Sizes in the Shape panel stay true.** Most shapes are stretched to the size you give them. Until now the lengths in the **Shape** panel did not follow: a cone made 40 mm across still said "Base Radius 10", and typing 15 there made it 60 mm across. Now the panel shows the real size (20), and what you type is what you get (15 gives 30 mm across). This holds for every length in the panel: the radii of a cone, the tube of a torus, the wall of a cup, the bore of a gear, and the sizes of bolts, hinges, boxes and the other generators.
 - **Help for every tool.** A new page, [HELP.md](https://github.com/DJMcNewgent/DabbleCAD/blob/main/HELP.md), says what each button and tool does and how to use it, one workspace at a time: 3D Design, Laser, CNC, Visual CNC and the Depth Map Studio, with the shortcuts at the end. The **?** button in the app has a link to it (the page is on the website, so it needs the internet, and it is in English).
+- **Slide the view with both mouse buttons.** In 3D Design, hold the left and the right mouse button together and drag: the view slides (pans) instead of turning. It does not matter which button goes down first, and the view goes on sliding until both are let go. A drag with the right button alone still turns the view, and the middle button and Shift + right-drag still slide it.
 - **Bigger cones.** A cone's radius can be typed up to 150 mm (it stopped at 20), and further by resizing.
 
 **Good to know**
 
+- Where the words on the buttons of the two top bars do not all fit, in a longer language or a narrower window, the bars show the pictures alone; the words stay as tooltips.
+- If the right button joins while a shape is being dragged, the shape is put down where it had got to and the view slides from there. A pen's side button does not count as a second mouse button.
 - The language is a choice in Settings, kept from one start to the next. English remains the language the app is written in.
 - Not translated: the system's own windows for opening and saving files, the words inside exported files (G-code comments, drawings), and the names the app gives new shapes and designs. Designs and their names are never changed by the language.
 - A language file you add yourself is kept on your device only, and takes the place of a language of the same code that came with the app. **Remove** takes it away again.
@@ -18,7 +21,7 @@ Version 2.9.0 brings three things that people using the app asked for: other lan
 - Shapes that are built at their real size already (box, cylinder, tube, polygon, box shell) are unchanged.
 - Checked by automated tests on Windows and in the Android app in an emulator. The translations themselves have not been read through by a person.
 
-Download `DabbleCAD-2.9.0-android.apk` below and open it on the device to update the Android app.
+Download `DabbleCAD-2.9.1-android.apk` below and open it on the device to update the Android app.
 
 ---
 Version 2.8.0 lets you choose which corner of a shape moves when you type a size, as a tester asked.

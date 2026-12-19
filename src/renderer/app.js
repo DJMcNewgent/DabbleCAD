@@ -81,12 +81,13 @@ export class App {
     return got;
   }
 
-  /** Words on the tool buttons only while they all fit: a longer language, or a narrower window, leaves the pictures (the words stay as tooltips). */
+  /** Words on the buttons of the two bars only while they all fit: a longer language, or a narrower window, leaves the pictures (the words stay as tooltips). */
   _fitToolbar() {
-    const bar = this.toolbar;
-    if (!bar) return;
-    bar.classList.remove('tight');
-    if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    for (const bar of [this.topbar, this.toolbar]) {
+      if (!bar) continue;
+      bar.classList.remove('tight');
+      if (bar.scrollWidth > bar.clientWidth + 1) bar.classList.add('tight');
+    }
   }
 
   /** Ask, in the device's own language, whether to use it. Asked once: either answer is remembered. */
@@ -209,6 +210,7 @@ export class App {
     // on a narrow screen the side panel slides in over the view; this button opens and closes it
     this.sideToggle = button({ icon: 'cube', title: 'Shapes and tools', cls: 'side-toggle', onClick: () => root.classList.toggle('side-open') });
     this.toolbar = toolbar;
+    this.topbar = topbar;
     root.append(topbar, workspaceBar, toolbar, h('div', { class: 'main' }, this.outliner, this.viewEl, this.side, this.sideToggle), this.laserRoot, this.cncRoot, this.vcncRoot);
 
     this.viewport = new Viewport(this.viewEl, this.settings);
@@ -317,7 +319,7 @@ export class App {
       else this.importData(files);
     });
     window.addEventListener('blur', () => this.flushSave());
-    if (window.ResizeObserver) new ResizeObserver(() => this._fitToolbar()).observe(this.toolbar);
+    if (window.ResizeObserver) { const fit = new ResizeObserver(() => this._fitToolbar()); fit.observe(this.toolbar); fit.observe(this.topbar); }
     i18n.onLanguage(() => requestAnimationFrame(() => this._fitToolbar()));
     platform.onBeforeClose(async (unloadEvent) => {
       if (unloadEvent) {
