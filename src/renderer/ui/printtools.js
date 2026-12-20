@@ -5,7 +5,9 @@ import { h, modal, button, toast } from './dom.js';
 import { platform } from '../platform.js';
 import { calcInput } from '../core/expr.js';
 import { nodeToMesh, meshNode, meshBounds } from '../core/meshops.js';
-import { splitWithPegs, deformMesh, wrapMesh, sweepPath, footprint, arrangeOnBed } from '../core/printtools.js';
+import { splitWithPegs, deformMesh, wrapMesh, sweepPath, footprint, arrangeOnBed, silhouette } from '../core/printtools.js';
+import { getGeometry } from '../core/geometry.js';
+import { extrusionNode } from '../core/io.js';
 import { encodeGif } from '../core/gif.js';
 
 const AXES = ['x', 'y', 'z'];
@@ -75,6 +77,96 @@ export async function layFlatTool(app) {
   if (hit.node.locked) { toast('That shape is locked'); return false; }
   ed.layFlat(hit.node, hit.normal, hit.point);
   return true;
+}
+
+// ------------------------------------------------------------------ align to face, snap to point
+/** Ask for two clicks; the first has to be on a shape that may be moved. Resolves to the two hits, or null. */
+async function twoClicks(app, prompt, options) {
+  const ed = app.editor;
+  if (app.explode.on) app.explode.set(false); // faces and points are clicked on the real shapes
+  let why = '';
+  const pts = await ed.pickPoints(2, prompt, (list) => {
+    if (list.length !== 1) return;
+    why = !list[0].node ? 'Click the shape that should move first' : list[0].node.locked ? 'That shape is locked' : '';
+    if (why) setTimeout(() => ed.setTool('select'), 0);
+  }, options);
+  if (why) toast(why, 'info', 4000);
+  return pts && !why ? pts : null;
+}
+
+/** Align to face: click a face of the shape to move, then the face of another shape it should lie against. */
+export async function alignFaceTool(app) {
+  const ed = app.editor;
+  if (ed.doc.nodes.filter((n) => !n.hidden).length < 2) { toast('Align to face needs two shapes: add another one first', 'info', 4000); return false; }
+  const pts = await twoClicks(app, 'Align to face: click a face of the shape to move, then the face it should lie against', { faces: true });
+  if (!pts) return false;
+  if (!pts[1].node || pts[1].node === pts[0].node) { toast('Click a face of another shape the second time', 'info', 4000); return false; }
+  return ed.mateFaces(pts[0], pts[1]);
+}
+
+/** Snap to point: click a point on the shape to move, then the point it should go to. The shape is not turned. */
+export async function snapPointTool(app) {
+  const ed = app.editor;
+  if (!ed.doc.nodes.some((n) => !n.hidden)) { toast('Add a shape first'); return false; }
+  const pts = await twoClicks(app, 'Snap to point: click a point on the shape to move, then the point it should go to. A click near a corner takes the corner.', { snap: true });
+  if (!pts) return false;
+  if (pts[1].node === pts[0].node) { toast('Click a point on another shape, or on the workplane, the second time', 'info', 4000); return false; }
+  return ed.movePointToPoint(pts[0], pts[1]);
+}
+
+// ------------------------------------------------------------------ silhouette
+/**
+ * Add a flat plate in the outline of `nodes` as they are seen from above the workplane. where:
+ * 'under' lifts the shapes and puts the plate beneath them; 'inside' leaves them and lets the plate
+ * share their lowest layer. Returns the plate. One undo step.
+ */
+export function addSilhouette(ed, nodes, { thickness = 2, grow = 0, fill = true, where = 'under' } = {}) {
+  const solid = nodes.filter((n) => !n.hole);
+  const from = solid.length ? solid : nodes;
+  const polys = silhouette(from, ed.planeInv, { grow, fill });
+  if (!polys) throw new Error('This needs the solid engine, which did not start');
+  if (!polys.length) throw new Error('These shapes have no outline to trace');
+  const b = ed.planeBounds(from);
+  const plate = extrusionNode(polys, 'Silhouette', thickness);
+  // an outline shape is drawn about the middle of its outlines: move it back to where they are
+  let x0 = Infinity, y0 = Infinity;
+  for (const p of polys) for (const [x, y] of p.outer) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); }
+  const g = getGeometry(plate);
+  if (!g.boundingBox) g.computeBoundingBox();
+  const lift = where === 'under' && !from.some((n) => n.locked);
+  const z = where === 'under' && !lift ? b.min.z - thickness : b.min.z; // (locked shapes cannot be lifted: the plate goes beneath them)
+  ed.plane.clone().multiply(new THREE.Matrix4().makeTranslation(x0 - g.boundingBox.min.x, y0 - g.boundingBox.min.y, z - g.boundingBox.min.z)).toArray(plate.matrix);
+  if (lift) ed.applyPlane(from, ed.startMatrices(from), new THREE.Matrix4().makeTranslation(0, 0, thickness));
+  ed.doc.nodes.push(plate);
+  ed.selection = new Set([plate.id, ...from.map((n) => n.id)]);
+  ed.sync();
+  ed.commit();
+  ed.emit('selection');
+  return plate;
+}
+
+export function silhouetteDialog(app) {
+  const ed = app.editor;
+  const nodes = ed.selectedNodes().filter((n) => !n.hidden);
+  if (!nodes.length) { toast('Select the shapes to make a silhouette of'); return null; }
+  const state = { thickness: 2, grow: 0, fill: true, where: 'under' };
+  const m = modal({ title: 'Silhouette', width: 440 });
+  const run = async () => {
+    const plate = await work(app, () => addSilhouette(ed, nodes, state));
+    if (!plate) return;
+    m.close();
+    toast('Added a plate in the outline of the selection. Press Group to join them into one shape.', 'info', 6000);
+  };
+  m.body.append(
+    h('div', { class: 'insp-note' }, 'Makes a flat plate in the outline of the selection, as it is seen from straight above the workplane. Good for a solid back behind lettering or a drawing.'),
+    h('div', { class: 'row' },
+      num(state, 'thickness', 'Thickness (mm)', { min: 0.2, max: 200, step: 0.5 }),
+      num(state, 'grow', 'Wider all round (mm)', { min: 0, max: 100, step: 0.5, title: 'More than 0 makes the plate stand out round the shape as a rim' })),
+    choice(state, 'where', 'Where the plate goes', [['under', 'Under the shape: the shape is lifted to make room'], ['inside', 'In the bottom of the shape: nothing moves']]),
+    tick(state, 'fill', 'Fill the openings inside the outline'),
+    actions(m, 'Make the plate', run));
+  m.el.__tool = { state, run };
+  return m;
 }
 
 // ------------------------------------------------------------------ split for printing

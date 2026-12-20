@@ -238,23 +238,15 @@ export class Gizmo {
         : axis === 'y' ? [b.min.x - o * 1.7, along(b, c, 'y', k), b.min.z]
           : [b.max.x + o * 0.9, b.max.y + o * 0.9, along(b, c, 'z', k)]), { group: 'align' });
       (this.alignItems || (this.alignItems = [])).push({ el, axis, mode });
-      // Resting the pointer on a dot shows what it would do. The dots stay where they are meanwhile:
-      // if they followed the shapes, the dot would slide from under the pointer, the preview would end,
-      // the dot would come back, and the shapes would jump to and fro.
-      const end = () => { const r = this.alignPreview; if (!r || r.el !== el) return false; this.alignPreview = null; r.restore(); return true; };
-      el.addEventListener('pointerenter', () => {
-        this._endAlignPreview();
-        this.alignPreview = { el, restore: () => {} }; // (set first: aligning moves the shapes, which asks for the box)
-        this.alignPreview.restore = this.editor.align(axis, mode, true);
-        this.viewport.requestRender();
-      });
-      el.addEventListener('pointerleave', () => { if (end()) this._boxOnly(); });
-      el.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        end();
-        this.editor.align(axis, mode);
-      });
+      this._tryOnHover(el, (preview) => this.editor.align(axis, mode, preview));
     });
+    // space evenly: one button at the far end of each row of dots, when three or more shapes are selected
+    for (const axis of ['x', 'y', 'z']) {
+      const el = this._handle('gz-mirror gz-spread gz-spread-' + axis, `Space evenly along ${axis.toUpperCase()}: the two shapes at the ends stay, the gaps between all of them become equal`, icon('distribute', 22));
+      add(el, (b, c, o) => (axis === 'x' ? [b.max.x + o * 1.3, b.min.y - o * 1.7, b.min.z]
+        : axis === 'y' ? [b.min.x - o * 1.7, b.max.y + o * 1.3, b.min.z] : [b.max.x + o * 0.9, b.max.y + o * 0.9, b.max.z + o * 1.3]), { group: 'spread' });
+      this._tryOnHover(el, (preview) => this.editor.distribute(axis, preview) || (() => {}));
+    }
     // mirror arrows
     for (const axis of ['x', 'y', 'z']) {
       const el = this._handle('gz-mirror gz-mirror-' + axis, `Mirror along ${axis.toUpperCase()}`, icon('flip', 22));
@@ -268,6 +260,28 @@ export class Gizmo {
     this.rulerClose.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.editor.ruler = null; this.refresh(); });
     this.notesHost = h('div', { class: 'gz-notes' });
     this.layer.append(this.rulerClose, this.notesHost);
+  }
+
+  /**
+   * Resting the pointer on an align dot or a spread button shows what it would do (`run(true)` makes
+   * the change and returns the way back); a press keeps it. The handles stay where they are meanwhile:
+   * if they followed the shapes, the handle would slide from under the pointer, the preview would end,
+   * the handle would come back, and the shapes would jump to and fro.
+   */
+  _tryOnHover(el, run) {
+    const end = () => { const r = this.alignPreview; if (!r || r.el !== el) return false; this.alignPreview = null; r.restore(); return true; };
+    el.addEventListener('pointerenter', () => {
+      this._endAlignPreview();
+      this.alignPreview = { el, restore: () => {} }; // (set first: moving the shapes asks for the box)
+      this.alignPreview.restore = run(true);
+      this.viewport.requestRender();
+    });
+    el.addEventListener('pointerleave', () => { if (end()) this._boxOnly(); });
+    el.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      end();
+      run(false);
+    });
   }
 
   // ---------------------------------------------------------------- state
@@ -374,7 +388,7 @@ export class Gizmo {
     this.rulerLines.geometry.dispose();
     this.rulerLines.geometry = new THREE.BufferGeometry();
     this.rulerLines.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    this.rulerLines.matrix.copy(this.editor.frame).multiply(T(r.x, r.y, 0.05));
+    this.rulerLines.matrix.copy(this.editor.plane).multiply(T(r.x, r.y, 0.05));
     this.rulerLines.updateMatrixWorld(true);
   }
 
@@ -387,11 +401,14 @@ export class Gizmo {
     const show = {
       edit: !!b && !locked && (tool === 'select' || tool === 'place') && !ed.placing,
       dims: !!b && ed.settings.showDims !== false && tool !== 'align' && tool !== 'mirror' && !ed.placing,
-      elev: !!b && !locked && tool === 'select' && (this.hoverLift || this.dragKind === 'lift' || Math.abs(b.min.z) > 1e-6),
+      // (a shape on its own, tilted axes: the height above the workplane is not along them)
+      elev: !!b && !locked && !ed.ownTilted && tool === 'select' && (this.hoverLift || this.dragKind === 'lift' || Math.abs(b.min.z) > 1e-6),
       align: !!b && !locked && tool === 'align',
       mirror: !!b && !locked && tool === 'mirror',
-      ruler: !!b && !!ed.ruler,
+      // (the ruler measures along the workplane, the box may stand along a shape's own axes)
+      ruler: !!b && !!ed.ruler && !ed.own,
     };
+    show.spread = show.align && ed.selectedNodes().length > 2;
     this.trail = this._trail(b);
     show.move = !!this.trail && !locked && tool === 'select' && !ed.placing && this.dragKind == null;
     if (this.dragKind === 'rotate') { show.dims = false; show.elev = false; }
@@ -488,7 +505,7 @@ export class Gizmo {
     }
     // ruler origin button
     if (ed.ruler) {
-      vp.project(new THREE.Vector3(ed.ruler.x, ed.ruler.y, 0).applyMatrix4(ed.frame), p);
+      vp.project(new THREE.Vector3(ed.ruler.x, ed.ruler.y, 0).applyMatrix4(ed.plane), p);
       this.rulerClose.style.display = p.behind ? 'none' : '';
       this.rulerClose.style.transform = `translate(${Math.round(p.x - 16)}px, ${Math.round(p.y + 16)}px) translate(-50%, -50%)`;
     } else {
@@ -821,6 +838,8 @@ export class Gizmo {
     const input = h('input', { class: 'gz-input', type: 'text', value: fmtDeg(deg) });
     const el = h('div', { class: 'gz-label gz-rotbox', title: 'Degrees (applies after a short pause, or Enter)' }, input, h('span', {}, '\u00b0'));
     this.layer.append(el);
+    // the angle is typed along the axes the turn was made in: a shape's own axes follow it as it turns
+    const f = ed.frame.clone(), fi = ed.frameInv.clone();
     const st = { axis, nodes, start, c, deg, el, input, timer: null, selKey: [...ed.selection].join(',') };
     st.apply = () => {
       clearTimeout(st.timer); st.timer = null;
@@ -829,7 +848,7 @@ export class Gizmo {
       const d = Math.round(v * 100) / 100;
       if (Math.abs(d - st.deg) < 1e-9) return;
       st.deg = d;
-      ed.applyLocal(nodes, start, about(c, rotMatrix(axis, d)));
+      ed.applyWorld(nodes, start, f.clone().multiply(about(c, rotMatrix(axis, d))).multiply(fi));
       ed.sync(); ed.commit(); ed.emit('selection');
     };
     input.addEventListener('input', () => { clearTimeout(st.timer); st.timer = setTimeout(st.apply, LIVE_MS); });

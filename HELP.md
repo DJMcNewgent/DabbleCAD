@@ -66,9 +66,13 @@ size, and joining them or cutting one out of another.
 The **Shapes** panel is on the right. Drag a shape onto the workplane, or click it and then
 click the workplane.
 
-- The list at the top of the panel chooses a group of shapes: Basic Shapes, More Shapes,
-  Symbols & Flat Shapes, Structural & Hardware, Generators (real sizes), Text & Numbers,
-  Design Starters, Your Creations, and All Shapes.
+- The list at the top of the panel chooses a group of shapes: Favourites, Basic Shapes,
+  More Shapes, Symbols & Flat Shapes, Structural & Hardware, Generators (real sizes),
+  Text & Numbers, Design Starters, Your Creations, and All Shapes.
+- **Favourites:** each shape has a small star in its corner (move the pointer over the
+  shape to see it; on a touch screen it is always there). Press the star and the shape is
+  also listed under **Favourites**; press it again to take it out. Once you have
+  favourites, the panel opens on them.
 - The search box finds a shape by name. It also knows other words for a shape, so
   "elbow" finds the Bent Pipe.
 - **Import** brings in a file (see [Import and Export](#import-and-export)).
@@ -91,6 +95,11 @@ click the workplane.
   on that side.
 - **Lift:** drag the black cone above the shape to raise it off the workplane or lower it.
 - **Rotate:** drag one of the curved arrows. Hold `Shift` for steps of 45°, or type an angle.
+- **Local axes:** a shape that has been turned is normally still moved and resized along
+  the workplane. Press **Local axes** at the bottom right and its box, its arrows, its
+  sizes and its turns follow the shape's own directions instead: a bar lying at 30° gets
+  longer along its length, not wider across the grid. Press it again to go back. The
+  position you type is always a place on the workplane.
 - **Menu:** right-click a shape for the commands that fit it.
 
 Faint dashed lines join the corners of a selected shape, and a raised shape shows a dashed
@@ -140,7 +149,7 @@ its width (X).
 | **Intersect** | `Ctrl+I` | Keeps only the part where the selected shapes overlap. |
 | **Bundle** | `Ctrl+B` | Makes the shapes move together while they stay separate shapes. |
 | **Ungroup** | `Ctrl+Shift+G` | Takes a group or bundle apart again. |
-| **Align** | `L` | Dots appear round the selection. Click a dot to line the shapes up on that side or in the middle. To line shapes up with one that stays put, click that shape first. |
+| **Align** | `L` | Dots appear round the selection. Click a dot to line the shapes up on that side or in the middle. To line shapes up with one that stays put, click that shape first. With three or more shapes selected, a button at the end of each row of dots **spaces them evenly**: the two shapes at the ends stay, and the gaps between all of them become equal. Rest the pointer on a dot or a button to see the result before you click. |
 | **Mirror** | `M` | Arrows appear. Click one to flip the selection that way. |
 | **Center** | | Moves the selection to the middle of the workplane. Several shapes keep their places beside each other. |
 | **Cruise** | `C` | While it is on, a dragged shape sits on the faces of other shapes. |
@@ -148,8 +157,10 @@ its width (X).
 Double-click a group to change its parts: the solid shape shows the result and the faint
 shapes are the parts. Press **Done** when you have finished.
 
-At the bottom right, **Edit Grid** sets the size of the workplane and the units, and
-**Snap Grid** sets the step that shapes move by.
+At the bottom right, **Local axes** switches between the workplane's directions and a
+turned shape's own (see [Selecting, moving and resizing](#selecting-moving-and-resizing)),
+**Edit Grid** sets the size of the workplane and the units, and **Snap Grid** sets the step
+that shapes move by.
 
 ### Workplane, Ruler and Notes
 
@@ -199,6 +210,10 @@ Open **More tools** on the toolbar.
 
 | Tool | What it does |
 | --- | --- |
+| **Align to face** | Click a flat face of the shape that should move, then a face of another shape. The first shape turns and moves until the two faces lie against each other, middle on middle. If the shape is part of the selection, everything selected goes with it. |
+| **Snap to point** | Click a point on the shape that should move, then the point it should go to, on another shape or on the workplane. A click near a corner takes the corner exactly. The shape is moved, not turned. |
+| **Silhouette** | Makes a flat plate in the outline of the selection, as it is seen from straight above. Set its thickness, how far it stands out all round, whether openings inside the outline are filled, and whether it goes under the shape (the shape is lifted to make room) or into the bottom of it. Good for a solid back behind lettering. |
+| **Plane cut** | Shows a see-through plane through the selection. Drag the orange arrow to slide it, and the two round handles to tilt it (`Shift` for steps of 15°), or type the position and the angles in the bar at the bottom. Choose **X**, **Y** or **Z** for the direction of the cut, and whether to keep both halves or one side. **Cut** (`Enter`) makes the cut; `Esc` leaves the shape as it was. The shape becomes a mesh when it is cut. |
 | **Lay flat on a face** | Click a face and the shape turns to sit on it. Good before printing. |
 | **Arrange on the bed** | Packs the shapes onto the workplane by their real outlines. |
 | **Split for printing** | Cuts a part in two across X, Y or Z, with loose dowels, pegs on one piece, or a plain cut. |
@@ -220,7 +235,7 @@ imported model.
 - **Select faces:** paint or lasso part of the surface, then erase and fill it, pull it
   out, offset it, cut it off as a new shape, smooth it or refine it. Double-click selects
   a whole connected piece.
-- **Edit:** mirror, cut with a plane, close cracks, fill holes, make solid, hollow (with
+- **Edit:** mirror, plane cut (the same tool as under [More tools](#more-tools)), close cracks, fill holes, make solid, hollow (with
   drain holes), offset, reduce, remesh, smooth, make a pattern (wireframe, honeycomb,
   lattice), make slices for sheet material, separate pieces, combine, add a tube, and
   convert units.

@@ -273,7 +273,8 @@ export class Inspector {
   _transformSection() {
     const ed = this.editor;
     const u = () => ed.units;
-    const pos = (axis) => this._numField('ax-' + axis, (b) => formatLength(b.min[axis], u()), (v) => ed.setPosition(axis, parseLength(v, u())));
+    // (a position is a place on the workplane, also when the sizes are measured along the shape's own axes)
+    const pos = (axis) => this._numField('ax-' + axis, (b, onPlane) => formatLength(onPlane.min[axis], u()), (v) => ed.setPosition(axis, parseLength(v, u())));
     const size = (axis) => this._numField('ax-' + axis, (b) => formatLength(b.max[axis] - b.min[axis], u()), (v) => ed.setSize(axis, parseLength(v, u()), this.uniform && this.uniform.checked));
     const rot = (axis) => {
       const input = h('input', { class: 'input ax-' + axis, type: 'text', placeholder: '0°', title: 'Type an angle and press Enter to rotate by it' });
@@ -292,6 +293,7 @@ export class Inspector {
       h('div', { class: 'xyz' }, h('span', {}, 'Rotate'), rot('x'), rot('y'), rot('z')),
       h('label', { class: 'check' }, this.uniform, 'Scale all axes together'),
       h('div', { class: 'insp-note' }, `Values in ${unit}, measured on the workplane. A size keeps the left, front and bottom where they are; click a square on the shape to move that corner instead.`),
+      ed.own ? h('div', { class: 'insp-note insp-own' }, 'Local axes: the sizes and the turns are along this shape\'s own directions. The position is still its place on the workplane.') : '',
     ]);
   }
 
@@ -301,7 +303,8 @@ export class Inspector {
     if (!nodes.length) return;
     const b = this.editor.bounds(nodes);
     if (b.isEmpty()) return;
-    for (const f of this.numberFields) if (document.activeElement !== f.input) f.input.value = f.get(b);
+    const onPlane = this.editor.own ? this.editor.planeBounds(nodes) : b;
+    for (const f of this.numberFields) if (document.activeElement !== f.input) f.input.value = f.get(b, onPlane);
   }
 
   focusText() {

@@ -93,7 +93,7 @@ export class MeshPanel {
    * Run a mesh operation on every selected shape. fn(mesh, node) returns a mesh, a list of
    * meshes, or null to leave that shape alone. The shapes become mesh shapes in one undo step.
    */
-  async run(fn, { done, smooth = false, names = null } = {}) {
+  async run(fn, { done, smooth = false, names = null, missed = 'Nothing needed changing' } = {}) {
     const nodes = this._nodes();
     if (!nodes) return false;
     const ed = this.ed;
@@ -110,7 +110,7 @@ export class MeshPanel {
           list.forEach((m, i) => fresh.push(ops.meshNode(m, n, { smooth, keepId: i === 0, name: names ? names(n, i, list.length) : undefined })));
         }
       });
-      if (!changed) { toast('Nothing needed changing'); return false; }
+      if (!changed) { toast(missed, 'info', 4000); return false; }
       ed.replaceNodes(ids, fresh);
       if (done) toast(typeof done === 'function' ? done(fresh) : done);
       return true;
@@ -188,20 +188,10 @@ export class MeshPanel {
   }
 
   // ---------------------------------------------------------------- edit commands
-  async planeCut() {
-    const nodes = this._nodes();
-    if (!nodes) return;
-    const b = this.ed.bounds(nodes, true), c = b.getCenter(new THREE.Vector3());
-    const v = await formDialog('Plane cut', [
-      { key: 'axis', label: 'Cut across', type: 'select', value: '2', options: AXES },
-      { key: 'at', label: 'Position along that axis (mm)', value: +c.z.toFixed(2) },
-      { key: 'keep', label: 'Keep', type: 'select', value: 'both', options: [['both', 'Both halves, as two shapes'], ['above', 'The side toward +'], ['below', 'The side toward −']] },
-      { key: 'cap', label: 'Fill the cut face', type: 'check', value: true },
-    ], { ok: 'Cut', note: `The selection spans X ${fmt(b.min.x)} to ${fmt(b.max.x)}, Y ${fmt(b.min.y)} to ${fmt(b.max.y)}, Z ${fmt(b.min.z)} to ${fmt(b.max.z)}.` });
-    if (!v) return;
-    const n = [0, 0, 0];
-    n[+v.axis] = 1;
-    await this.run((M) => { const parts = ops.planeCut(M, n, v.at, { keep: v.keep, cap: v.cap }); return parts.length ? parts : null; }, { done: 'Cut', names: (node, i, count) => (count > 1 ? `${node.name || 'Mesh'} ${i ? 'B' : 'A'}` : undefined) });
+  /** Plane cut: a plane is shown through the selection, to slide and tilt in the view before the cut is made. */
+  planeCut() {
+    if (!this._nodes()) return false;
+    return this.app.cutter.open();
   }
 
   async symmetrize() {
@@ -648,7 +638,7 @@ export class MeshPanel {
         ['Mirror', 'Cut the shape in half and mirror one side to make it symmetric', () => this.symmetrize(), dis(n)],
         ['Duplicate', 'Copy the selection in place (Ctrl+D)', () => ed.duplicate(), dis(n)],
         ['Align', 'Line shapes up (L)', () => ed.setTool('align'), dis(n)],
-        ['Plane cut', 'Slice the shape with a plane and keep one or both halves', () => this.planeCut(), dis(n)],
+        ['Plane cut', 'Slice the shape with a plane you slide and tilt in the view, and keep one or both halves', () => this.planeCut(), dis(n)],
         ['Close cracks', 'Weld edges that almost touch', () => this.run((M) => { const r = ops.closeCracks(M, Math.hypot(...ops.meshBounds(M).size) * 5e-4); return r.merged ? r.mesh : null; }, { done: 'Cracks closed' }), dis(n)],
         ['Fill holes', 'Close every opening in the surface', () => this.run((M) => { const r = ops.fillHoles(M); return r.filled ? r.mesh : null; }, { done: 'Holes filled' }), dis(n)],
         ['Flip normals', 'Turn the surface inside out', () => this.run((M) => ops.flipNormals(M), { done: 'Flipped' }), dis(n)],

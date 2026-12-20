@@ -20,7 +20,8 @@ import { reliefDialog } from './ui/relief.js';
 import { SectionView } from './ui/section.js';
 import { ExplodeView } from './ui/explode.js';
 import { Coach, lessonsDialog } from './ui/lessons.js';
-import { layFlatTool, splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog } from './ui/printtools.js';
+import { layFlatTool, splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog, alignFaceTool, snapPointTool, silhouetteDialog } from './ui/printtools.js';
+import { PlaneCutter } from './ui/planecut.js';
 import { commandPalette } from './ui/palette.js';
 import { versionsDialog, saveVersion, deleteVersions, AUTO_EVERY_MS } from './ui/versions.js';
 import { settingsDialog, gridDialog, exportDialog, shortcutsDialog, welcomeDialog, updateDialog, statsDialog, patternDialog, noteDialog, aboutDialog, saveChangesDialog } from './ui/dialogs.js';
@@ -184,7 +185,7 @@ export class App {
       h('span', { class: 'spacer' }),
       tb('section', 'section', 'Section view: cut the design open to look inside (X)', () => this.section.toggle()),
       tb('measure', 'ruler', 'Measure the distance between two points (U)', () => this.measureTool()),
-      tb('more', 'tools', 'More tools: lay flat, split, bend, wrap, sweep, exploded view, arrange, animation', () => this.moreTools(this.btn.more), 'More tools'),
+      tb('more', 'tools', 'More tools: align to face, snap to point, silhouette, plane cut, lay flat, split, bend, wrap, sweep, exploded view, arrange, animation', () => this.moreTools(this.btn.more), 'More tools'),
       tb('stats', 'stats', 'Size, volume and weight', () => statsDialog(this)),
       tb('pattern', 'pattern', 'Pattern: repeat the selection in rows or a circle', () => patternDialog(this)),
       tb('drop', 'drop', 'Drop to workplane (D)', () => this.editor.dropToWorkplane()),
@@ -232,7 +233,9 @@ export class App {
     this.status = h('div', { class: 'statusbar' });
     this.snapSel = h('select', { class: 'select', title: 'Snap Grid' });
     this.snapSel.addEventListener('change', () => { this.editor.doc.workplane.snap = parseFloat(this.snapSel.value); this._markDirty(); this.snapSel.blur(); });
-    this.gridbar = h('div', { class: 'gridbar' },
+    this.axesBtn = button({ label: 'Local axes', icon: 'axes', size: 16, cls: 'btn-outline btn-axes' + (this.settings.localAxes ? ' active' : ''),
+      title: 'Local axes: a shape that stands at an angle is moved, resized and turned along its own directions, not the workplane\'s. Click to turn it on or off.', onClick: () => this.setLocalAxes(!this.editor.localAxes) });
+    this.gridbar = h('div', { class: 'gridbar' }, this.axesBtn,
       button({ label: 'Edit Grid', cls: 'btn-outline', title: 'Workplane size and units', onClick: () => gridDialog(this) }),
       h('label', {}, 'Snap Grid'), this.snapSel);
     this.voxelDetail = h('input', { type: 'range', min: 12, max: 128, step: 1, value: 56, title: 'Detail' });
@@ -254,6 +257,7 @@ export class App {
     this.showSideTab('shapes');
     this.section = new SectionView(this);
     this.explode = new ExplodeView(this);
+    this.cutter = new PlaneCutter(this);
     this.coach = new Coach(this);
     this.dashboard = new Dashboard(this);
     this.laser = new LaserWorkspace(this, this.laserRoot);
@@ -907,10 +911,28 @@ export class App {
     return ok;
   }
 
+  /** Local axes on or off (kept for next time). */
+  setLocalAxes(on) {
+    this.editor.setLocalAxes(on);
+    this.patchSettings({ localAxes: !!on });
+    this.axesBtn.classList.toggle('active', !!on);
+    toast(on ? 'Local axes on: a shape that stands at an angle moves, resizes and turns along its own directions' : 'Local axes off: shapes move along the workplane', 'info', 4000);
+  }
+
+  /** Space the selection evenly along an axis ('x', 'y' or 'z'). */
+  spaceEvenly(axis) {
+    if (!this.editor.distribute(axis)) toast('Select three or more shapes to space them evenly');
+  }
+
   /** The tools that do not have a button of their own. */
   moreToolItems() {
-    const ed = this.editor, one = ed.movableNodes().length === 1, any = ed.doc.nodes.length > 0;
+    const ed = this.editor, one = ed.movableNodes().length === 1, any = ed.doc.nodes.length > 0, some = ed.movableNodes().length > 0;
     return [
+      { label: 'Align to face…', icon: 'mate', disabled: ed.doc.nodes.length < 2, onClick: () => alignFaceTool(this) },
+      { label: 'Snap to point…', icon: 'snapPoint', disabled: !any, onClick: () => snapPointTool(this) },
+      { label: 'Silhouette…', icon: 'silhouette', disabled: !ed.selection.size, onClick: () => silhouetteDialog(this) },
+      { label: 'Plane cut…', icon: 'cut', disabled: !some, onClick: () => this.cutter.open() },
+      'sep',
       { label: 'Lay flat on a face…', icon: 'drop', disabled: !any, onClick: () => this.layFlat() },
       { label: 'Arrange on the bed…', icon: 'pattern', disabled: !any, onClick: () => arrangeDialog(this) },
       { label: 'Split for printing…', icon: 'cut', disabled: !one, onClick: () => splitDialog(this) },
@@ -1037,6 +1059,7 @@ export class App {
   setViewMode(mode, silent = false) {
     if (mode === this.viewMode) return;
     if (this.meshMode.active) { this.meshMode.exit(true); this._updateBanner(); }
+    if (this.cutter.on) this.cutter.close();
     this.viewMode = mode;
     for (const b of this.modeSeg.children) b.classList.toggle('active', b.dataset.mode === mode);
     // "laser" below means either flat workspace (laser or CNC): both replace the 3D view
@@ -1179,11 +1202,13 @@ export class App {
       place: 'Click or tap on the workplane or on a shape\'s face to place the shape. Hold Ctrl to ignore shapes.',
       align: ed.alignAnchor && ed.node(ed.alignAnchor)
         ? 'Aligning to the shape outlined in orange: it stays where it is and the others move to it. Click a dot to align; click that shape again to let everything move.'
-        : ed.selection.size > 1 ? 'Click a dot to align. To line shapes up with one that stays put, click that shape first.' : 'Click a dot to align. Select two or more shapes to line them up with each other.',
+        : ed.selection.size > 2 ? 'Click a dot to align, or a button at the end of a row to space the shapes evenly. To line shapes up with one that stays put, click that shape first.'
+          : ed.selection.size > 1 ? 'Click a dot to align. To line shapes up with one that stays put, click that shape first.' : 'Click a dot to align. Select two or more shapes to line them up with each other.',
       mirror: 'Click an arrow to flip the selection.',
       pick: ed.picking ? ed.picking.prompt + (ed.picking.count > 1 ? ` (${ed.picking.points.length} of ${ed.picking.count})` : '') : '',
     }[ed.tool];
     clear(this.banner);
+    if (this.cutter && this.cutter.on) return; // the plane cut has its own bar in the same place
     if (this.meshMode.active) {
       this.banner.append(h('span', {}, this.meshMode.sub === 'sculpt' ? 'Sculpting: drag on the shape. Shift smooths, Alt reverses the brush.' : 'Selecting faces: drag to select, Shift removes, double-click takes a whole piece.'),
         button({ label: 'Cancel', cls: 'btn-outline', onClick: () => this.exitMeshMode(false) }), button({ label: 'Done', cls: 'btn-primary', onClick: () => this.exitMeshMode(true) }));
@@ -1217,7 +1242,7 @@ export class App {
     const at = { x: e.clientX, y: e.clientY };
     if (!n) {
       // on the empty workplane, the copied shapes go where the click was (front-left corner there)
-      const spot = ed.planePoint(e);
+      const spot = ed.floorPoint(e);
       popupMenu([
         { label: spot ? 'Paste here' : 'Paste', icon: 'paste', shortcut: spot ? undefined : 'Ctrl+V', disabled: !ed.clipboard, onClick: () => ed.paste(false, spot) },
         { label: 'Select all', icon: 'select', shortcut: 'Ctrl+A', onClick: () => ed.selectAll() },
@@ -1292,6 +1317,13 @@ export class App {
       if (ctrl && key === 'a' && mode.sub === 'select') { done(); mode.selectAll(); return; }
       if (!ctrl && key === 'i' && mode.sub === 'select') { done(); mode.selectInvert(); return; }
       if ((key === 'Delete' || key === 'Backspace') && mode.sub === 'select') { done(); mode.discard(); return; }
+      if (ctrl || !['f', 'o', 'Home', '+', '=', '-', '_', '?', 'F1'].includes(key)) return;
+    }
+
+    if (this.cutter.on) {
+      // a plane cut is being placed: Enter cuts, Esc gives up, and only the keys that move the view pass through
+      if (key === 'Escape') { done(); this.cutter.close(); return; }
+      if (key === 'Enter') { done(); this.cutter.apply(); return; }
       if (ctrl || !['f', 'o', 'Home', '+', '=', '-', '_', '?', 'F1'].includes(key)) return;
     }
 

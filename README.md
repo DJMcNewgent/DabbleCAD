@@ -9,6 +9,24 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 20 December 2026 (version 2.10.0)
+
+New in version 2.10.0, six tools for 3D Design:
+
+- **Space evenly:** with three or more shapes selected, the **Align** tool has a button at the
+  end of each row of dots. It makes the gaps between the shapes equal; the two at the ends stay.
+- **Align to face** and **Snap to point** (under **More tools**): click a face of one shape and
+  a face of another, and the first turns and moves to lie against the second. Or click a corner
+  and the place it should go, and the shape moves there without turning.
+- **Local axes** (bottom right): a shape that stands at an angle is moved, resized and turned
+  along its own directions instead of the workplane's.
+- **Silhouette** (under **More tools**): a flat plate in the outline of the selection, for a
+  solid back behind lettering or a drawing.
+- **Favourite shapes:** press the star on a shape in the Shapes panel and it is listed under
+  **Favourites**, the first group in the panel.
+- **Plane cut you can see:** the cutting plane is shown in the view. Slide and tilt it with its
+  handles, or type the numbers, and keep both halves or one side.
+
 ## Update: 19 December 2026 (version 2.9.1)
 
 New in version 2.9.1, each asked for by someone using the app:
@@ -406,6 +424,11 @@ This is the list of features. For how to use each tool, see **[HELP.md](HELP.md)
 - Click a resize square to choose the corner that a typed size moves: it turns red, and the
   opposite corner stays where it is. With none picked, the left, front and bottom stay.
 - Drag a resize square past the opposite side to turn the shape over (mirror it) on that side.
+- **Local axes:** a switch at the bottom right. While it is on, a shape that stands at an angle
+  is moved, resized and turned along its own directions.
+- **Align** lines shapes up on a side or in the middle, and with three or more shapes it can
+  **space them evenly**.
+- **Favourite shapes:** star the shapes you use most and find them under **Favourites**.
 - **Search** (`Ctrl+K`): type a few letters to find any command, shape, or saved design.
 - **Objects list** with a search box; open a group to see the parts inside it.
 - Drag a box on empty space to select every shape it touches; Shift adds to the selection.
@@ -436,6 +459,13 @@ This is the list of features. For how to use each tool, see **[HELP.md](HELP.md)
   outline at the bottom into another at the top (circle, square, triangle, hexagon,
   octagon or star) with an optional twist, bulge and hollow wall.
 - **More tools** (the toolbar button, or search with `Ctrl+K`):
+  - **Align to face:** click a face of one shape, then a face of another; the first turns and
+    moves to lie against the second.
+  - **Snap to point:** click a corner or any point on a shape, then the point it should go to.
+  - **Silhouette:** a flat plate in the outline of the selection as seen from above, with a
+    thickness and an optional rim.
+  - **Plane cut:** a cutting plane shown in the view, slid and tilted with handles or typed
+    numbers; keep both halves or one side.
   - **Lay flat:** click a face and the shape turns to sit on it.
   - **Split for printing:** cut a part across X, Y or Z, with loose dowels, pegs on one
     piece, or a plain cut. Pegs are only placed where there is material round them.

@@ -1,7 +1,8 @@
 // Command palette: type a few letters to find any command, shape or design (Ctrl+K).
 import { h, clear, icon } from './dom.js';
 import { platform } from '../platform.js';
-import { splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog } from './printtools.js';
+import { t } from '../i18n.js';
+import { splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog, alignFaceTool, snapPointTool, silhouetteDialog } from './printtools.js';
 import { lessonsDialog } from './lessons.js';
 import { CATALOG, CATEGORIES, nodeFromCatalog } from '../core/shapes.js';
 import { EXPORT_FORMATS } from '../core/io.js';
@@ -82,6 +83,14 @@ export function paletteCommands(app) {
 
   add('Tools', 'Align', () => ed.setTool('align'), { shortcut: 'L', ic: 'align', ...d3 });
   add('Tools', 'Mirror', () => ed.setTool('mirror'), { shortcut: 'M', ic: 'mirror', ...d3, keywords: 'flip' });
+  add('Tools', 'Space evenly along X', () => app.spaceEvenly('x'), { ic: 'distribute', ...d3, keywords: 'distribute spacing gap equal spread' });
+  add('Tools', 'Space evenly along Y', () => app.spaceEvenly('y'), { ic: 'distribute', ...d3, keywords: 'distribute spacing gap equal spread' });
+  add('Tools', 'Space evenly along Z', () => app.spaceEvenly('z'), { ic: 'distribute', ...d3, keywords: 'distribute spacing gap equal spread stack' });
+  add('Tools', 'Align to face', () => alignFaceTool(app), { ic: 'mate', ...d3, keywords: 'mate join faces together touch attach' });
+  add('Tools', 'Snap to point', () => snapPointTool(app), { ic: 'snapPoint', ...d3, keywords: 'corner vertex move attach' });
+  add('Tools', 'Silhouette: a plate in the outline of the selection', () => silhouetteDialog(app), { ic: 'silhouette', ...d3, keywords: 'shadow outline backing back plate base svg' });
+  add('Tools', 'Plane cut', () => app.cutter.open(), { ic: 'cut', ...d3, keywords: 'slice split cut in two tilt' });
+  add('Tools', 'Local axes on / off', () => app.setLocalAxes(!ed.localAxes), { ic: 'axes', ...d3, keywords: 'world own direction rotated move resize' });
   add('Tools', 'Center on grid', () => app.centerOnGrid(), { ic: 'centerGrid', ...d3, keywords: 'centre middle workplane build surface' });
   add('Tools', 'Drop to workplane', () => ed.dropToWorkplane(), { shortcut: 'D', ic: 'drop', ...d3 });
   add('Tools', 'Pattern: rows or a circle', () => patternDialog(app), { ic: 'pattern', ...d3, keywords: 'array repeat' });
@@ -162,7 +171,9 @@ export function commandPalette(app) {
     const q = input.value.trim();
     if (!q) shown = commands.filter((c) => c.group !== 'Add shape' && c.group !== 'Open design');
     else {
-      shown = commands.map((c) => ({ c, s: Math.max(matchScore(q, c.label), matchScore(q, c.group + ' ' + c.label) * 0.9, c.keywords ? matchScore(q, c.keywords) * 0.6 : 0) }))
+      // a command is found by its name in the app's language, and by its English name and keywords as well
+      const own = (c) => { const label = t(c.label); return label === c.label ? 0 : Math.max(matchScore(q, label), matchScore(q, t(c.group) + ' ' + label) * 0.9); };
+      shown = commands.map((c) => ({ c, s: Math.max(matchScore(q, c.label), matchScore(q, c.group + ' ' + c.label) * 0.9, c.keywords ? matchScore(q, c.keywords) * 0.6 : 0, own(c)) }))
         .filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 60).map((x) => x.c);
     }
     active = Math.min(active, Math.max(0, shown.length - 1));

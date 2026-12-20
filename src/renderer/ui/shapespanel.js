@@ -7,6 +7,12 @@ import { thumbnail, dropThumbnail } from '../view/thumbs.js';
 import { isIOS } from '../platform.js';
 
 const STORE_KEY = 'dabble.creations';
+const FAV_KEY = 'dabble.favourites';
+
+/** The shapes that were starred, in the order they were starred (ids of shapes in the library or in Your Creations). */
+function loadFavourites() {
+  try { const raw = JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); return Array.isArray(raw) ? raw.filter((id) => typeof id === 'string') : []; } catch { return []; }
+}
 
 function loadCreations() {
   try {
@@ -25,9 +31,11 @@ export class ShapesPanel {
   constructor(editor, host, app) {
     this.editor = editor;
     this.app = app;
-    this.category = 'basic';
     this.query = '';
     this.creations = loadCreations();
+    this.favourites = loadFavourites();
+    // someone who has starred shapes finds them first
+    this.category = this.entriesOf('fav').length ? 'fav' : 'basic';
     // saved creations can use installed fonts: load those before anything is built from them, or the text is cached in the fallback font
     this.fontsReady = (async () => {
       const names = new Set();
@@ -42,7 +50,8 @@ export class ShapesPanel {
       this.tools[id] = b;
       return b;
     };
-    this.select = h('select', { class: 'select', title: 'Shape category' }, CATEGORIES.map((c) => h('option', { value: c.id }, c.name)));
+    this.select = h('select', { class: 'select', title: 'Shape category' }, [{ id: 'fav', name: 'Favourites' }, ...CATEGORIES].map((c) => h('option', { value: c.id }, c.name)));
+    this.select.value = this.category;
     this.select.addEventListener('change', () => { this.category = this.select.value; this.select.blur(); this.render(); });
     this.search = h('input', { class: 'input', type: 'search', placeholder: 'Search shapes' });
     this.search.addEventListener('input', () => { this.query = this.search.value.trim().toLowerCase(); this.render(); });
@@ -67,9 +76,26 @@ export class ShapesPanel {
     this.render();
   }
 
+  /** The shapes of one category. Favourites are the starred shapes that still exist, in the order they were starred. */
+  entriesOf(category) {
+    const all = [...CATALOG, ...this.creations];
+    if (category === 'fav') return this.favourites.map((id) => all.find((e) => e.id === id)).filter(Boolean);
+    return category === 'all' ? all : all.filter((e) => e.cat === category);
+  }
+
+  isFavourite(id) { return this.favourites.includes(id); }
+
+  /** Star a shape, or take its star away. Starred shapes are listed under Favourites. */
+  toggleFavourite(id) {
+    this.favourites = this.isFavourite(id) ? this.favourites.filter((x) => x !== id) : [...this.favourites, id];
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(this.favourites)); } catch { toast('Could not save: storage is full', 'error'); }
+    this.render();
+    return this.isFavourite(id);
+  }
+
   entries() {
     const all = [...CATALOG, ...this.creations];
-    let list = this.category === 'all' ? all : all.filter((e) => e.cat === this.category);
+    let list = this.entriesOf(this.category);
     if (this.query) list = all.filter((e) => e.name.toLowerCase().includes(this.query) || e.kind === this.query || (e.keywords || '').split(' ').some((w) => w.startsWith(this.query)));
     return list;
   }
@@ -79,7 +105,8 @@ export class ShapesPanel {
     const list = this.entries();
     if (!list.length) {
       this.grid.append(h('div', { class: 'side-empty' }, this.category === 'mine' && !this.query
-        ? 'Select something in your design and press “Save shape” to keep it here for reuse.' : 'No shapes match.'));
+        ? 'Select something in your design and press “Save shape” to keep it here for reuse.'
+        : this.category === 'fav' && !this.query ? 'Press the star on a shape to keep it here, so the shapes you use most are quick to find.' : 'No shapes match.'));
       return;
     }
     for (const entry of list) this.grid.append(this._tile(entry));
@@ -93,6 +120,12 @@ export class ShapesPanel {
       return n;
     }).then((url) => { if (url) { img.src = url; img.style.visibility = ''; } });
     const tile = h('div', { class: 'shape-tile', role: 'button', tabindex: '0', 'aria-label': entry.name, title: entry.special === 'relief' ? 'Picture relief: turn a photo into a lithophane or a raised relief' : entry.special === 'scribble' ? 'Scribble: draw your own shape' : entry.special === 'sketch' ? 'Sketch: draw an exact outline with typed sizes, then pull it into 3D' : `${entry.name}: drag onto the workplane, or click then click to place` }, img, h('span', {}, entry.name));
+    const starred = this.isFavourite(entry.id);
+    const star = h('button', { class: 'shape-fav' + (starred ? ' on' : ''), type: 'button', 'aria-pressed': starred ? 'true' : 'false', title: starred ? 'Remove from Favourites' : 'Add to Favourites' }, icon('star', 13));
+    star.addEventListener('pointerdown', (e) => e.stopPropagation());
+    star.addEventListener('keydown', (e) => e.stopPropagation());
+    star.addEventListener('click', (e) => { e.stopPropagation(); this.toggleFavourite(entry.id); });
+    tile.append(star);
     if (entry.cat === 'mine') {
       const del = h('button', { class: 'shape-del', type: 'button', title: 'Remove from Your Creations' }, '×');
       del.addEventListener('pointerdown', (e) => e.stopPropagation());

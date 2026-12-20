@@ -5,13 +5,66 @@ import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized, 
 import { layFlatRotation } from './core/printtools.js';
 import { toast } from './ui/dom.js';
 import { KINDS } from './core/shapes.js';
-import { FaceHighlight } from './view/facehl.js';
+import { FaceHighlight, flatRegion } from './view/facehl.js';
 import { bothButtons } from './view/viewport.js';
 
 class Emitter {
   constructor() { this._l = {}; }
   on(evt, fn) { (this._l[evt] ||= []).push(fn); return this; }
   emit(evt, data) { for (const fn of this._l[evt] || []) fn(data); }
+}
+
+/**
+ * The three directions a shape stands along, as a rotation (m: the shape's matrix on the workplane).
+ * A box has no front or top of its own, so of the 24 ways to name its directions the one nearest
+ * the workplane's is taken: the most upright is Z, and of the other two the one most along X is X.
+ * A shape turned by quarter turns therefore gives no rotation at all.
+ */
+export function ownAxes(m) {
+  const e = m.elements, out = new THREE.Matrix4();
+  const x = new THREE.Vector3(e[0], e[1], e[2]), y = new THREE.Vector3(e[4], e[5], e[6]);
+  if (x.lengthSq() < 1e-18) return out;
+  x.normalize();
+  y.addScaledVector(x, -y.dot(x));
+  if (y.lengthSq() < 1e-18) return out;
+  y.normalize();
+  const ax = [x, y, new THREE.Vector3().crossVectors(x, y)];
+  let k = 0;
+  for (let i = 1; i < 3; i++) if (Math.abs(ax[i].z) > Math.abs(ax[k].z) + 1e-9) k = i;
+  const up = ax[k].clone();
+  if (up.z < 0) up.negate();
+  const rest = ax.filter((_, i) => i !== k);
+  const rx = (Math.abs(rest[1].x) > Math.abs(rest[0].x) + 1e-9 ? rest[1] : rest[0]).clone();
+  if (rx.x < 0) rx.negate();
+  return out.makeBasis(rx, new THREE.Vector3().crossVectors(up, rx), up);
+}
+
+/** Do two such rotations stand along the same three lines (whichever way each is named)? */
+function sameAxes(a, b) {
+  const p = a.elements, q = b.elements;
+  for (let i = 0; i < 3; i++) {
+    let found = false;
+    for (let j = 0; j < 3 && !found; j++) found = Math.abs(p[i * 4] * q[j * 4] + p[i * 4 + 1] * q[j * 4 + 1] + p[i * 4 + 2] * q[j * 4 + 2]) > 1 - 1e-6;
+    if (!found) return false;
+  }
+  return true;
+}
+
+/** The middle of the flat face that was clicked (`hit` as pickNode() returns it), in world millimetres. */
+export function faceCentre(hit) {
+  if (!hit.mesh || hit.faceIndex == null) return hit.point.clone();
+  const { fill } = flatRegion(hit.mesh.geometry, hit.faceIndex);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), sum = new THREE.Vector3(), n = new THREE.Vector3();
+  let area = 0;
+  for (let i = 0; i + 8 < fill.length; i += 9) {
+    a.set(fill[i], fill[i + 1], fill[i + 2]).applyMatrix4(hit.mesh.matrixWorld);
+    b.set(fill[i + 3], fill[i + 4], fill[i + 5]).applyMatrix4(hit.mesh.matrixWorld);
+    c.set(fill[i + 6], fill[i + 7], fill[i + 8]).applyMatrix4(hit.mesh.matrixWorld);
+    const w = n.subVectors(b, a).cross(c.clone().sub(a)).length() / 2;
+    sum.addScaledVector(a.add(b).add(c), w / 3);
+    area += w;
+  }
+  return area > 1e-12 ? sum.multiplyScalar(1 / area) : hit.point.clone();
 }
 
 const SEL_COLOR = 0x29c5ff;
@@ -56,9 +109,16 @@ export class Editor extends Emitter {
     this.meshes = new Map();
     this.tool = 'select';
     this.cruise = false;
+    // `plane` is the workplane. `frame` holds the axes shapes are moved, sized and turned along: the
+    // workplane's, or (Local axes) those of the selected shape when it stands at an angle. See _syncAxes.
+    this.plane = new THREE.Matrix4();
+    this.planeInv = new THREE.Matrix4();
     this.frame = new THREE.Matrix4();
     this.frameInv = new THREE.Matrix4();
     this.hasFrame = false;
+    this.localAxes = !!settings.localAxes;
+    this.own = false; // the axes are the selected shape's own
+    this.ownTilted = false; // and its Z is not the workplane's: heights above the workplane are not along it
     this.ruler = null; // { x, y } in frame coordinates
     this.alignAnchor = null;
     this.moved = null; // the move the view is showing the distances of: see _dragMove
@@ -95,6 +155,47 @@ export class Editor extends Emitter {
     this.emit('doc', { loaded: true });
     this.emit('selection');
     this.emit('history');
+  }
+
+  /** Listeners always find the axes up to date: they depend on what is selected and how it is turned. */
+  emit(evt, data) {
+    if (evt === 'selection' || evt === 'doc') this._syncAxes();
+    super.emit(evt, data);
+  }
+
+  /**
+   * Set `frame` to the axes in use. With Local axes on, and the selection standing at an angle on the
+   * workplane (all of it the same way), they are the selection's own; otherwise the workplane's.
+   */
+  _syncAxes() {
+    const r = this.localAxes ? this._ownRotation() : null;
+    const next = r ? this.plane.clone().multiply(r) : this.plane;
+    this.own = !!r;
+    this.ownTilted = !!r && Math.abs(r.elements[10] - 1) > 1e-6;
+    if (next.equals(this.frame)) return false;
+    this.frame.copy(next);
+    this.frameInv.copy(next).invert();
+    return true;
+  }
+
+  /** How the selection is turned on the workplane, or null when it is not, or its shapes do not agree. */
+  _ownRotation() {
+    let first = null;
+    for (const n of this.selectedNodes()) {
+      const r = ownAxes(mat4(n.matrix).premultiply(this.planeInv));
+      if (!first) first = r; else if (!sameAxes(first, r)) return null;
+    }
+    if (!first) return null;
+    const e = first.elements;
+    return Math.abs(e[0] - 1) < 1e-9 && Math.abs(e[5] - 1) < 1e-9 && Math.abs(e[10] - 1) < 1e-9 ? null : first;
+  }
+
+  /** Local axes: move, resize and turn a shape along its own directions instead of the workplane's. */
+  setLocalAxes(on) {
+    this.localAxes = !!on;
+    this.moved = null;
+    this.emit('selection');
+    this.emit('tool');
   }
 
   get snap() { return this.doc.workplane.snap; }
@@ -325,6 +426,22 @@ export class Editor extends Emitter {
     return box;
   }
 
+  /** Bounds of nodes on the workplane itself, whatever axes are in use. */
+  planeBounds(nodes) {
+    const box = new THREE.Box3(), m = new THREE.Matrix4();
+    for (const n of nodes) {
+      const g = getGeometry(n);
+      if (!g.attributes.position.count) continue;
+      expandBox(box, g, m.fromArray(n.matrix).premultiply(this.planeInv));
+    }
+    return box;
+  }
+
+  /** Apply a change given in workplane coordinates (applyLocal works along the axes in use). */
+  applyPlane(nodes, start, delta) {
+    this.applyWorld(nodes, start, this.plane.clone().multiply(delta).multiply(this.planeInv));
+  }
+
   snapValue(v) {
     const s = this.snap;
     return s > 0 ? Math.round(v / s) * s : v;
@@ -363,15 +480,15 @@ export class Editor extends Emitter {
   // ---------------------------------------------------------------- workplane frame / tools
   setFrame(matrix) {
     if (matrix) {
-      this.frame.copy(matrix);
+      this.plane.copy(matrix);
       this.hasFrame = true;
     } else {
-      this.frame.identity();
+      this.plane.identity();
       this.hasFrame = false;
     }
-    this.frameInv.copy(this.frame).invert();
+    this.planeInv.copy(this.plane).invert();
     this.ruler = null;
-    this.viewport.setFrame(this.hasFrame ? this.frame : null);
+    this.viewport.setFrame(this.hasFrame ? this.plane : null);
     this.emit('selection');
     this.emit('tool');
   }
@@ -380,7 +497,7 @@ export class Editor extends Emitter {
     if (this.placing && tool !== 'place') this.cancelPlace();
     this.tool = this.tool === tool && tool !== 'select' && tool !== 'place' ? 'select' : tool;
     if (this.tool !== 'align' && this.alignAnchor) { this.alignAnchor = null; this.refreshOutlines(); }
-    if (this.picking && this.tool !== 'pick') { const p = this.picking; this.picking = null; p.done(null); }
+    if (this.picking && this.tool !== 'pick') { const p = this.picking; this.picking = null; if (p.faces) this.highlightFace(null); p.done(null); }
     this.viewport.canvas.style.cursor = ['workplane', 'ruler', 'note', 'pick'].includes(this.tool) ? 'crosshair' : '';
     this.emit('tool');
     this.emit('selection');
@@ -394,7 +511,15 @@ export class Editor extends Emitter {
 
   localRay(e) { return this.viewport.rayFromClient(e.clientX, e.clientY).applyMatrix4(this.frameInv); }
 
-  /** Intersection of the pointer with the workplane (frame z = height), in frame coordinates. */
+  /** Where the pointer meets the workplane itself, in workplane coordinates (the axes in use may be a shape's own). */
+  floorPoint(e, height = 0) {
+    const ray = this.viewport.rayFromClient(e.clientX, e.clientY).applyMatrix4(this.planeInv);
+    if (Math.abs(ray.direction.z) < 1e-6) return null;
+    const t = (height - ray.origin.z) / ray.direction.z;
+    return t < 0 ? null : ray.at(t, new THREE.Vector3());
+  }
+
+  /** Intersection of the pointer with the plane of the axes in use (frame z = height), in frame coordinates. */
   planePoint(e, height = 0) {
     const ray = this.localRay(e);
     if (Math.abs(ray.direction.z) < 1e-6) return null;
@@ -432,6 +557,8 @@ export class Editor extends Emitter {
   // ---------------------------------------------------------------- pointer handling
   _hover(e) {
     if (this.disabled) return;
+    // while a face is being asked for, the one under the pointer lights up
+    if (this.tool === 'pick' && this.picking && this.picking.faces) return this.highlightFace(this.pickNode(e));
     if (this.tool === 'workplane' || this.tool === 'ruler' || this.tool === 'note' || this.tool === 'pick' || this.placing) return;
     const hit = this.pickNode(e);
     this.viewport.canvas.style.cursor = hit && !hit.node.locked ? 'move' : '';
@@ -448,7 +575,7 @@ export class Editor extends Emitter {
     if (this.tool === 'workplane') return this._pickWorkplane(e);
     if (this.tool === 'pick') return this._pickPoint(e);
     if (this.tool === 'ruler') {
-      const p = this.planePoint(e);
+      const p = this.floorPoint(e);
       if (p) this.ruler = { x: this.snapValue(p.x), y: this.snapValue(p.y) };
       this.setTool('select');
       return;
@@ -456,7 +583,7 @@ export class Editor extends Emitter {
     if (this.tool === 'note') {
       const hit = this.pickNode(e);
       let pos = hit ? hit.point : null;
-      if (!pos) { const p = this.planePoint(e); if (p) pos = p.applyMatrix4(this.frame); }
+      if (!pos) { const p = this.floorPoint(e); if (p) pos = p.applyMatrix4(this.plane); }
       if (pos) this.emit('note-new', pos);
       this.setTool('select');
       return;
@@ -500,10 +627,10 @@ export class Editor extends Emitter {
    * Ask for points on the model: resolves to [{ point, normal, node }] once `count` have been
    * clicked, or null when the tool is cancelled. `prompt` is shown in the banner.
    */
-  pickPoints(count, prompt, onPoint = null, { snap = false } = {}) {
+  pickPoints(count, prompt, onPoint = null, { snap = false, faces = false } = {}) {
     if (this.picking) this.setTool('select');
     return new Promise((resolve) => {
-      this.picking = { count, prompt, points: [], onPoint, snap, done: resolve };
+      this.picking = { count, prompt, points: [], onPoint, snap, faces, done: resolve };
       this.tool = 'select';
       this.setTool('pick');
     });
@@ -513,13 +640,14 @@ export class Editor extends Emitter {
     const p = this.picking;
     if (!p) return this.setTool('select');
     const hit = this.pickNode(e);
-    let entry = hit ? { point: p.snap ? this.snapToCorner(hit) : hit.point, normal: hit.normal, node: hit.node } : null;
-    if (!entry) { const q = this.planePoint(e); if (q) entry = { point: q.applyMatrix4(this.frame), normal: new THREE.Vector3(0, 0, 1).transformDirection(this.frame), node: null }; }
+    let entry = hit ? { point: p.snap ? this.snapToCorner(hit) : hit.point, normal: hit.normal, node: hit.node, mesh: hit.mesh, faceIndex: hit.faceIndex } : null;
+    if (!entry) { const q = this.floorPoint(e); if (q) entry = { point: q.applyMatrix4(this.plane), normal: new THREE.Vector3(0, 0, 1).transformDirection(this.plane), node: null }; }
     if (!entry) return;
     p.points.push(entry);
     if (p.onPoint) p.onPoint(p.points);
     if (p.points.length < p.count) { this.emit('tool'); return; }
     this.picking = null;
+    if (p.faces) this.highlightFace(null);
     this.setTool('select');
     p.done(p.points);
   }
@@ -546,9 +674,9 @@ export class Editor extends Emitter {
   workplaneAtSelection() {
     const nodes = this.selectedNodes();
     if (!nodes.length) return;
-    const b = this.bounds(nodes);
-    const origin = new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z).applyMatrix4(this.frame);
-    this.setFrame(this.frame.clone().setPosition(origin));
+    const b = this.planeBounds(nodes);
+    const origin = new THREE.Vector3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, b.max.z).applyMatrix4(this.plane);
+    this.setFrame(this.plane.clone().setPosition(origin));
   }
 
   /**
@@ -748,7 +876,7 @@ export class Editor extends Emitter {
     const hw = box.isEmpty() ? 0 : (box.max.x - box.min.x) / 2, hl = box.isEmpty() ? 0 : (box.max.y - box.min.y) / 2;
     // snap the footprint corner so edges land on the grid
     const px = this.snapValue(x - hw) + hw, py = this.snapValue(y - hl) + hl;
-    const m = this.frame.clone().multiply(T(px - cx, py - cy, z - minz)).multiply(mat4(base));
+    const m = this.plane.clone().multiply(T(px - cx, py - cy, z - minz)).multiply(mat4(base));
     m.toArray(node.matrix);
   }
 
@@ -758,14 +886,14 @@ export class Editor extends Emitter {
    * so its bottom lies flat against that face.
    */
   placeOnHit(node, hit) {
-    const local = hit.point.clone().applyMatrix4(this.frameInv);
-    const n = hit.normal.clone().transformDirection(this.frameInv);
+    const local = hit.point.clone().applyMatrix4(this.planeInv);
+    const n = hit.normal.clone().transformDirection(this.planeInv);
     if (n.z > 0.999) return this.placeAt(node, local.x, local.y, local.z);
     const base = node._base || (node._base = [...node.matrix]);
     const box = expandBox(new THREE.Box3(), getGeometry(node), mat4(base));
     const c = box.isEmpty() ? new THREE.Vector3() : new THREE.Vector3((box.min.x + box.max.x) / 2, (box.min.y + box.max.y) / 2, box.min.z);
     const rot = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n));
-    const m = this.frame.clone().multiply(T(local.x, local.y, local.z)).multiply(rot).multiply(T(-c.x, -c.y, -c.z)).multiply(mat4(base));
+    const m = this.plane.clone().multiply(T(local.x, local.y, local.z)).multiply(rot).multiply(T(-c.x, -c.y, -c.z)).multiply(mat4(base));
     m.toArray(node.matrix);
   }
 
@@ -783,7 +911,7 @@ export class Editor extends Emitter {
     const r = this.viewport.canvas.getBoundingClientRect();
     // the 3D view is hidden (e.g. laser workspace): there is no meaningful view centre
     if (!(r.width > 0 && r.height > 0)) return { x: 0, y: 0 };
-    const p = this.planePoint({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    const p = this.floorPoint({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
     if (!p || !isFinite(p.x) || !isFinite(p.y)) return { x: 0, y: 0 };
     const hw = this.doc.workplane.width / 2, hl = this.doc.workplane.length / 2;
     if (!this.hasFrame && (Math.abs(p.x) > hw * 1.5 || Math.abs(p.y) > hl * 1.5)) return { x: 0, y: 0 };
@@ -817,7 +945,7 @@ export class Editor extends Emitter {
       const over = overCanvas(ev);
       // land on the face of a shape under the pointer; Ctrl keeps it on the workplane
       const hit = over && !ev.ctrlKey && !ev.metaKey ? this.pickNode(ev) : null;
-      const p = hit ? hit.point : over ? this.planePoint(ev) : null;
+      const p = hit ? hit.point : over ? this.floorPoint(ev) : null;
       ghost.visible = !!p;
       this.highlightFace(hit);
       if (hit) {
@@ -901,7 +1029,7 @@ export class Editor extends Emitter {
    */
   paste(inPlace = false, at = null) {
     if (!this.clipboard || !this.clipboard.length) return;
-    const b = at ? this.bounds(this.clipboard) : null;
+    const b = at ? this.planeBounds(this.clipboard) : null;
     let move;
     if (b && !b.isEmpty()) {
       move = T(this.snapValue(at.x) - b.min.x, this.snapValue(at.y) - b.min.y, 0);
@@ -909,7 +1037,7 @@ export class Editor extends Emitter {
       this.pasteCount += 1;
       move = T(inPlace ? 0 : Math.max(this.snap, 1) * 10 * this.pasteCount, 0, 0);
     }
-    const delta = this.frame.clone().multiply(move).multiply(this.frameInv);
+    const delta = this.plane.clone().multiply(move).multiply(this.planeInv);
     const fresh = this.clipboard.map((n) => {
       const c = cloneNode(n, true);
       c.locked = false;
@@ -1167,11 +1295,11 @@ export class Editor extends Emitter {
   centerOnGrid() {
     const nodes = this.movableNodes();
     if (!nodes.length) return false;
-    const b = this.bounds(nodes);
+    const b = this.planeBounds(nodes);
     if (b.isEmpty()) return false;
     const dx = -(b.min.x + b.max.x) / 2, dy = -(b.min.y + b.max.y) / 2;
     if (Math.abs(dx) < 1e-9 && Math.abs(dy) < 1e-9) return false;
-    this.transformSelection(T(dx, dy, 0), nodes);
+    this._movedOnPlane(nodes, T(dx, dy, 0));
     return true;
   }
 
@@ -1180,9 +1308,18 @@ export class Editor extends Emitter {
     if (!nodes.length) return;
     const start = this.startMatrices(nodes);
     for (const n of nodes) {
-      const b = this.bounds([n]);
-      if (!b.isEmpty()) this.applyLocal([n], start, T(0, 0, -b.min.z));
+      const b = this.planeBounds([n]);
+      if (!b.isEmpty()) this.applyPlane([n], start, T(0, 0, -b.min.z));
     }
+    this.sync();
+    this.commit();
+    this.emit('selection');
+  }
+
+  /** One-shot move or change given in workplane coordinates, with history. */
+  _movedOnPlane(nodes, delta) {
+    if (!nodes.length) return;
+    this.applyPlane(nodes, this.startMatrices(nodes), delta);
     this.sync();
     this.commit();
     this.emit('selection');
@@ -1191,10 +1328,10 @@ export class Editor extends Emitter {
   /** Turn a shape so the face with the given (world) normal sits on the workplane. `point` is a point on that face. */
   layFlat(node, normal, point) {
     if (!node || node.locked) return false;
-    const down = new THREE.Vector3(0, 0, -1).transformDirection(this.frame);
+    const down = new THREE.Vector3(0, 0, -1).transformDirection(this.plane);
     this.applyWorld([node], this.startMatrices([node]), about(point, layFlatRotation(normal, down)));
-    const b = this.bounds([node]);
-    if (!b.isEmpty()) this.applyLocal([node], this.startMatrices([node]), T(0, 0, -b.min.z));
+    const b = this.planeBounds([node]);
+    if (!b.isEmpty()) this.applyPlane([node], this.startMatrices([node]), T(0, 0, -b.min.z));
     this.selection = new Set([node.id]);
     this.sync();
     this.commit();
@@ -1231,6 +1368,84 @@ export class Editor extends Emitter {
     if (!nodes.length) return;
     const c = this.bounds(nodes).getCenter(new THREE.Vector3());
     this.transformSelection(about(c, S(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1, axis === 'z' ? -1 : 1)), nodes);
+  }
+
+  /**
+   * Space the selected shapes evenly along an axis. The two at the ends stay where they are and the
+   * others are moved between them, so that the gaps between neighbours are all the same. With
+   * `preview` nothing is kept: the function that is returned puts the shapes back. Null: fewer than three.
+   */
+  distribute(axis, preview = false) {
+    const mid = (b) => (b.min[axis] + b.max[axis]) / 2;
+    const items = this.selectedNodes().map((n) => ({ n, b: this.bounds([n]) })).filter((it) => !it.b.isEmpty()).sort((p, q) => mid(p.b) - mid(q.b));
+    if (items.length < 3) return null;
+    const first = items[0].b, last = items[items.length - 1].b;
+    const used = items.reduce((s, it) => s + (it.b.max[axis] - it.b.min[axis]), 0);
+    const gap = (last.max[axis] - first.min[axis] - used) / (items.length - 1);
+    const nodes = items.map((it) => it.n).filter((n) => !n.locked);
+    const start = this.startMatrices(nodes);
+    let at = first.max[axis] + gap;
+    for (const it of items.slice(1, -1)) {
+      const d = at - it.b.min[axis];
+      if (!it.n.locked && Math.abs(d) > 1e-9) this.applyLocal([it.n], start, T(axis === 'x' ? d : 0, axis === 'y' ? d : 0, axis === 'z' ? d : 0));
+      at += it.b.max[axis] - it.b.min[axis] + gap;
+    }
+    if (preview) return () => { for (const n of nodes) n.matrix = [...start.get(n.id)]; this.touch(nodes); };
+    this.sync();
+    this.commit();
+    this.emit('selection');
+    return () => {};
+  }
+
+  /** The gaps between neighbouring selected shapes along an axis, in order (bounding boxes; less than nothing: they overlap). */
+  gaps(axis) {
+    const mid = (b) => (b.min[axis] + b.max[axis]) / 2;
+    const boxes = this.selectedNodes().map((n) => this.bounds([n])).filter((b) => !b.isEmpty()).sort((p, q) => mid(p) - mid(q));
+    return boxes.slice(1).map((b, i) => b.min[axis] - boxes[i].max[axis]);
+  }
+
+  /**
+   * The shapes a click on `node` stands for when it is to be moved up to `target`: the whole selection
+   * if it is part of it, unless the target is selected too. Then the shape goes alone.
+   */
+  _moveSet(node, target = null) {
+    const all = this.selection.has(node.id) && !(target && this.selection.has(target.id));
+    return (all ? this.movableNodes() : [node]).filter((n) => !n.locked);
+  }
+
+  /**
+   * Align to face: turn and move a shape so that the flat face clicked on it (`from`) lies against the
+   * face clicked on another shape (`to`), the middle of one on the middle of the other. Both are hits
+   * as pickNode() returns them. If the first shape is part of the selection, the selection goes with it.
+   */
+  mateFaces(from, to) {
+    if (!from || !from.node || !to || !to.node || to.node === from.node) return false;
+    const nodes = this._moveSet(from.node, to.node);
+    if (!nodes.length) return false;
+    const a = faceCentre(from), b = faceCentre(to);
+    const turn = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(from.normal.clone().normalize(), to.normal.clone().normalize().negate()));
+    this.applyWorld(nodes, this.startMatrices(nodes), T(b.x, b.y, b.z).multiply(turn).multiply(T(-a.x, -a.y, -a.z)));
+    this.selection = new Set(nodes.map((n) => n.id));
+    this.moved = null;
+    this.sync();
+    this.commit();
+    this.emit('selection');
+    return true;
+  }
+
+  /** Snap to point: move a shape (it is not turned) so that the point clicked on it lands on the second point. */
+  movePointToPoint(from, to) {
+    if (!from || !from.node || !to || to.node === from.node) return false;
+    const nodes = this._moveSet(from.node, to.node);
+    if (!nodes.length) return false;
+    const d = to.point.clone().sub(from.point);
+    this.applyWorld(nodes, this.startMatrices(nodes), T(d.x, d.y, d.z));
+    this.selection = new Set(nodes.map((n) => n.id));
+    this.moved = null;
+    this.sync();
+    this.commit();
+    this.emit('selection');
+    return true;
   }
 
   rotateSelection(axis, degrees) {
@@ -1343,12 +1558,13 @@ export class Editor extends Emitter {
     this.transformSelection(about(new THREE.Vector3(still('x'), still('y'), still('z')), s), nodes);
   }
 
+  /** Put the low end of the selection at a place on the workplane (X, Y) or a height above it (Z). */
   setPosition(axis, value) {
     const nodes = this.movableNodes();
-    const b = this.bounds(nodes);
+    const b = this.planeBounds(nodes);
     if (b.isEmpty() || !isFinite(value)) return;
     const d = value - b.min[axis];
-    this.transformSelection(T(axis === 'x' ? d : 0, axis === 'y' ? d : 0, axis === 'z' ? d : 0), nodes);
+    this._movedOnPlane(nodes, T(axis === 'x' ? d : 0, axis === 'y' ? d : 0, axis === 'z' ? d : 0));
   }
 
   /** Linear or circular pattern of the selection. */
@@ -1366,7 +1582,7 @@ export class Editor extends Emitter {
       } else {
         local = T(dx * i, dy * i, dz * i);
       }
-      const world = this.frame.clone().multiply(local).multiply(this.frameInv);
+      const world = this.plane.clone().multiply(local).multiply(this.planeInv);
       for (const n of nodes) {
         const c = cloneNode(n, true);
         c.locked = false;

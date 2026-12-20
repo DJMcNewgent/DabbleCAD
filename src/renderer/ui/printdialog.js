@@ -36,7 +36,8 @@ export function printCheckDialog(app, { selectedOnly = false } = {}) {
         const nodes = printNodes(ed, selectedOnly).filter((n) => !n.locked);
         if (!nodes.length) { toast('The shapes are locked', 'warn'); return; }
         ed.select(nodes.map((n) => n.id));
-        ed.transformSelection(new THREE.Matrix4().makeTranslation(0, 0, -result.summary.minZ));
+        ed.applyWorld(nodes, ed.startMatrices(nodes), new THREE.Matrix4().makeTranslation(0, 0, -result.summary.minZ));
+        ed.sync(); ed.commit(); ed.emit('selection');
         run();
       } }) : null;
       list.append(h('div', { class: 'pc-item pc-' + item.level },

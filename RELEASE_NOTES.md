@@ -1,3 +1,31 @@
+Version 2.10.0 adds six tools to 3D Design: spacing shapes evenly, joining two shapes face to face or point to point, moving a turned shape along its own directions, a plate in the outline of a shape, favourite shapes, and a plane cut that is placed in the view.
+
+- **Space evenly.** Select three or more shapes and press **Align** (`L`). At the end of each row of dots there is now a button: it makes the gaps between the shapes equal along that direction. The two shapes at the ends stay where they are. Rest the pointer on the button to see the result, and click to keep it. Shapes of different sizes get equal gaps, not equally spaced middles.
+- **Align to face.** **More tools > Align to face…**, then click a flat face of the shape that should move, and a face of another shape. The first shape turns and moves until the two faces lie against each other, the middle of one on the middle of the other. The face under the pointer lights up before you click.
+- **Snap to point.** **More tools > Snap to point…**, then click a point on the shape that should move, and the point it should go to. A click near a corner takes the corner exactly, so a corner can be put on a corner. The second point can be on another shape or on the workplane. The shape is moved, not turned.
+- **Local axes.** A new button at the bottom right, beside Edit Grid. A shape that has been turned was always moved and resized along the workplane: stretching a bar that lies at 30° made it wider across the grid, not longer. With **Local axes** on, the box round the shape, its arrows, its sizes and its turns follow the shape's own directions. The arrow keys move it along its own length as well. The app remembers the choice.
+- **Silhouette.** **More tools > Silhouette…** makes a flat plate in the outline of the selection, as it is seen from straight above the workplane. Set the thickness, and how much wider it is all round (a rim). Openings inside the outline can be filled or left open. The plate goes under the shape, which is lifted to make room, or into the bottom of the shape with nothing moved. Lettering with a silhouette under it becomes one printable sign: select both and press Group.
+- **Favourite shapes.** Each shape in the Shapes panel has a small star in its corner. Press it, and the shape is also listed under **Favourites**, the first group in the list. Once you have favourites, the panel opens on them.
+- **A plane cut you can see.** **Plane cut** (in **More tools**, and in **Mesh tools > Edit** as before) used to ask for numbers in a window. It now shows the plane in the view, through the middle of the shape. Drag the orange arrow to slide it and the two round handles to tilt it, or type the position and the two angles in the bar at the bottom. **X**, **Y** and **Z** set the direction of the cut. Keep both halves, or one side: the side that will go is hidden straight away, so you see the result before you cut. **Cut** or `Enter` makes the cut; `Esc` leaves the shape alone.
+- **Search in your language.** The command search (`Ctrl+K`) now shows the names of all its commands in the app's language, and finds a command by that name as well as by its English one. The hints of the Align tool are translated too.
+
+**Good to know**
+
+- All six tools are also in the search (`Ctrl+K`): type "space", "face", "point", "local", "silhouette" or "cut".
+- **Space evenly** measures the boxes round the shapes. A locked shape between the others stays where it is.
+- **Align to face** and **Snap to point** move the shape that is clicked first. If it is part of the selection, everything selected moves with it as one piece. A locked shape is not moved.
+- **Local axes** has an effect only on shapes that stand at an angle. A shape turned by a quarter or a half turn is still square to the workplane, so nothing changes for it. With several shapes selected, their own directions are used when all of them are turned the same way; otherwise the workplane's are.
+- With Local axes on, the position that is typed or shown is still the shape's place on the workplane, new shapes still land square on the workplane, and the ruler's numbers are put away while a turned shape is selected, because the ruler measures along the workplane.
+- A silhouette is made from what is seen from above: an overhang counts, and a hole that does not go all the way through does not. If a shape in the selection is locked, the plate goes beneath it instead of lifting it.
+- A shape that is cut with a plane becomes a mesh, as before: its settings in the Shape panel (radius, sides and so on) are gone afterwards. If the plane does not pass through the shape, nothing is changed and the plane stays, so you can move it and try again.
+- The sliding handle of the plane moves in steps of the Snap Grid. Hold `Shift` while tilting for steps of 15°.
+- Favourites are kept on this device, like Your Creations.
+- The new texts were translated into Spanish, Russian, German and French by machine, like the rest of those translations, and have not yet been checked by people who speak the languages.
+- Checked by automated tests on Windows and in the Android app in an emulator. Not yet tried by hand on a touch screen.
+
+Download `DabbleCAD-2.10.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.9.1 brings four things that people using the app asked for: other languages, a bent pipe, sizes in the Shape panel that stay true after a resize, and sliding the view with both mouse buttons. There is also a new help page that explains every tool. (No version 2.9.0 was published: one of its own checks found buttons pushed off the edge of a narrow window in the new languages, and that is put right here.)
 
 - **Languages.** DabbleCAD can now be shown in **Spanish, Russian, German and French**. Open **Settings**: **Language** is the first thing there. The app changes at once, without a restart, and changes back the same way. If your device is set to one of these languages, the app asks once whether to use it.

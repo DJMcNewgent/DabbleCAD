@@ -50,6 +50,16 @@ const P = {
   bundle: 'M4 8l8-4 8 4-8 4zM4 8v8l8 4 8-4V8M12 12v8',
   align: 'M4 3v18M8 6h10v4H8zM8 14h6v4H8z',
   mirror: 'M12 3v18M9 7 4 12l5 5zM15 7l5 5-5 5z',
+  // three bars with the same gap between them, held between two end lines
+  distribute: 'M3 3v18M21 3v18M6.5 8h2.5v8H6.5zM10.750 6h2.500v12h-2.500zM15 9h2.500v6H15z',
+  // the axes of a shape that stands at an angle
+  axes: 'M5 19 16 14M5 19 9 6M5 19l10 2M16 14l-3.200-.400M16 14l-2 2.400M9 6 6.600 8.200M9 6l1.400 3',
+  // one face laid against another
+  mate: 'M3 5h8v14H3zM13 9h8v6h-8zM11 12h2',
+  // a point brought to a point
+  snapPoint: 'M4 20 14.500 9.500M14.500 9.500V15M14.500 9.500H9M18 6m-2.200 0a2.200 2.200 0 1 0 4.400 0a2.200 2.200 0 1 0-4.400 0',
+  // the outline of a shape as a flat plate
+  silhouette: 'M5 15c0-6 3-10 7-10s7 4 7 10zM3 19h18',
   // the four corners of the build surface, the two dashed lines through its middle and a square where they cross
   centerGrid: [{ d: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4' }, { d: 'M12 2.5v6.2M12 15.3v6.2M2.5 12h6.2M15.3 12h6.2', stroke: 'var(--accent)', 'stroke-dasharray': '1.7 2.1', 'stroke-linecap': 'butt', 'stroke-width': 2 }, { d: 'M10.3 10.3h3.4v3.4h-3.4z', stroke: 'var(--accent)', fill: 'var(--accent)', 'stroke-width': 1 }],
   cruise: 'M6 4v7a6 6 0 0 0 12 0V4h-4v7a2 2 0 0 1-4 0V4zM6 7h4M14 7h4',

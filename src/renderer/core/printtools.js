@@ -312,6 +312,63 @@ export function footprint(node) {
   return [[[box.min.x, box.min.y], [box.max.x, box.min.y], [box.max.x, box.max.y], [box.min.x, box.max.y]]];
 }
 
+// ------------------------------------------------------------------ silhouette
+/**
+ * The outline of shapes seen from straight above the workplane, as sketch outlines
+ * ([{ outer, holes }], workplane millimetres). `planeInv` takes world points onto the workplane.
+ * `grow` widens the outline all round; `fill` closes the openings inside it. Null: no solid kernel.
+ */
+export function silhouette(nodes, planeInv, { grow = 0, fill = true } = {}) {
+  const api = kernel();
+  if (!api) return null;
+  const made = [];
+  const keep = (x) => { made.push(x); return x; };
+  try {
+    const parts = [];
+    for (const node of nodes) {
+      const geo = bakedWorldGeometry(node, false);
+      geo.applyMatrix4(planeInv);
+      const solid = toSolid(geo);
+      if (solid) { keep(solid); parts.push(keep(solid.project())); } else {
+        // not a closed solid: every triangle that can be seen from above casts its own shadow
+        const pos = geo.attributes.position, tris = [];
+        for (let i = 0; i + 2 < pos.count; i += 3) {
+          const a = [pos.getX(i), pos.getY(i)], b = [pos.getX(i + 1), pos.getY(i + 1)], c = [pos.getX(i + 2), pos.getY(i + 2)];
+          const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+          if (Math.abs(area) > 1e-9) tris.push(area > 0 ? [a, b, c] : [a, c, b]);
+        }
+        if (tris.length) parts.push(keep(new api.CrossSection(tris, 'NonZero')));
+      }
+      geo.dispose();
+    }
+    if (!parts.length) return [];
+    let cs = parts.length > 1 ? keep(api.CrossSection.union(parts)) : parts[0];
+    if (Math.abs(grow) > 1e-6) cs = keep(cs.offset(grow, 'Round'));
+    cs = keep(cs.simplify(0.02));
+    const loops = cs.toPolygons().map((loop) => Array.from(loop, (p) => [p[0], p[1]])).filter((loop) => loop.length > 2);
+    const area = (l) => { let s = 0; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+    const inside = (p, l) => {
+      let hit = false;
+      for (let i = 0, j = l.length - 1; i < l.length; j = i++) {
+        if ((l[i][1] > p[1]) !== (l[j][1] > p[1]) && p[0] < ((l[j][0] - l[i][0]) * (p[1] - l[i][1])) / (l[j][1] - l[i][1]) + l[i][0]) hit = !hit;
+      }
+      return hit;
+    };
+    let outers = loops.filter((l) => area(l) > 0).map((outer) => ({ outer, holes: [] }));
+    if (fill) {
+      // with the openings closed, an island inside one is covered by the plate around it
+      outers = outers.filter((o) => !outers.some((q) => q !== o && inside(o.outer[0], q.outer)));
+    } else {
+      for (const hole of loops.filter((l) => area(l) < 0)) {
+        // the smallest outline that holds an opening is the one it is cut out of
+        const owner = outers.filter((o) => inside(hole[0], o.outer)).sort((p, q) => area(p.outer) - area(q.outer))[0];
+        if (owner) owner.holes.push(hole);
+      }
+    }
+    return outers;
+  } finally { free([...new Set(made)]); }
+}
+
 /**
  * Pack outlines onto a bed centred on the origin. items: [{ id, loops }]. Returns
  * { placed: [{ id, matrix }], missed: [id] } where matrix is the 4x4 (column-major array) that
