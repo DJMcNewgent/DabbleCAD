@@ -5,6 +5,8 @@ import { getGeometry, expandBox, getEdges, measure, stats as geoStats, isSized, 
 import { layFlatRotation } from './core/printtools.js';
 import { toast } from './ui/dom.js';
 import { KINDS } from './core/shapes.js';
+import { setScope } from './core/expr.js';
+import { scopeOf, applyLinks, withLink } from './core/values.js';
 import { FaceHighlight, flatRegion } from './view/facehl.js';
 import { bothButtons } from './view/viewport.js';
 
@@ -140,6 +142,8 @@ export class Editor extends Emitter {
   load(doc) {
     this.editing = null;
     this.doc = doc;
+    if (!Array.isArray(doc.values)) doc.values = [];
+    setScope(scopeOf(doc)); // the calculator in every number box knows this design's named values
     this.selection.clear();
     this.setFrame(null);
     this.ruler = null;
@@ -214,6 +218,7 @@ export class Editor extends Emitter {
     return {
       nodes: this.doc.nodes.map((n) => cloneNode(n)),
       notes: this.doc.notes.map((n) => ({ ...n, pos: [...n.pos] })),
+      values: (this.doc.values || []).map((v) => ({ ...v })),
       selection: [...this.selection],
     };
   }
@@ -221,6 +226,8 @@ export class Editor extends Emitter {
   _restore(state) {
     this.doc.nodes = state.nodes.map((n) => cloneNode(n));
     this.doc.notes = state.notes.map((n) => ({ ...n, pos: [...n.pos] }));
+    this.doc.values = (state.values || []).map((v) => ({ ...v }));
+    setScope(scopeOf(this.doc));
     const ids = new Set(this.doc.nodes.map((n) => n.id));
     this.selection = new Set(state.selection.filter((id) => ids.has(id)));
     this.dupState = null;
@@ -1211,6 +1218,31 @@ export class Editor extends Emitter {
     this.sync();
     if (commit) this.commit();
     this.emit('selection');
+  }
+
+// ---------------------------------------------------------------- named values
+  /**
+   * Replace the design's named values ([{ name, value, min, max, step }]) and give every size
+   * that follows one its new number. Returns { changed, failed } (see applyLinks).
+   */
+  setValues(values, { commit = true } = {}) {
+    this.doc.values = values.map((v) => ({ ...v }));
+    const scope = scopeOf(this.doc);
+    setScope(scope);
+    const res = applyLinks(this.doc.nodes, scope);
+    if (res.changed) this.doc.nodes = res.nodes;
+    this.sync();
+    if (commit) this.commit();
+    this.emit('transform');
+    if (commit) this.emit('selection');
+    return { changed: res.changed, failed: res.failed };
+  }
+
+  /** Remember the sum typed for one size of the selected shapes (see applyLinks for the keys), or forget it. No undo step of its own. */
+  linkSelection(key, formula) {
+    const ids = new Set(this.movableNodes().filter((n) => n.type === 'shape' && (formula || (n.links && key in n.links))).map((n) => n.id));
+    if (!ids.size) return;
+    this.doc.nodes = this.doc.nodes.map((n) => (ids.has(n.id) ? withLink(n, key, formula) : n));
   }
 
   setHole(hole) { this.patchSelection({ hole }); }

@@ -9,6 +9,10 @@ import { EXPORT_FORMATS } from '../core/io.js';
 import { settingsDialog, gridDialog, exportDialog, shortcutsDialog, statsDialog, patternDialog, aboutDialog } from './dialogs.js';
 import { printCheckDialog } from './printdialog.js';
 import { versionsDialog } from './versions.js';
+import { printerDialog, fitTestDialog, makeFitDialog, testPieceTool } from './fitdialogs.js';
+import { colorBandsDialog, filamentPaintingDialog } from './colordialogs.js';
+import { valuesDialog } from './valuesdialog.js';
+import { textureDialog } from './texturedialog.js';
 
 /**
  * How well `query` matches `text`: every letter must appear in order. Letters at the start
@@ -59,6 +63,8 @@ export function paletteCommands(app) {
   add('File', 'Save a picture of the view', () => app.exportScreenshot(), { ic: 'camera', ...d3, keywords: 'screenshot png' });
   add('File', 'Print check', () => printCheckDialog(app, {}), { ic: 'stats', ...d3, keywords: '3d printing problems overhang' });
   add('File', 'Open in slicer', () => app.openInSlicer(false), { ic: 'export', ...d3 });
+  add('File', 'Slice for printing: layers, time and G-code', () => app.slice(), { ic: 'list', ...d3, keywords: 'gcode slicer print preview filament infill' });
+  add('File', 'Export a part for each colour (3MF)', () => app.exportAs('3mf', false, { colors: true }), { ic: 'export', ...d3, keywords: 'multi colour color ams mmu filament multicolor' });
 
   add('Edit', 'Undo', () => ed.undo(), { shortcut: 'Ctrl+Z', ic: 'undo', ...d3 });
   add('Edit', 'Redo', () => ed.redo(), { shortcut: 'Ctrl+Y', ic: 'redo', ...d3 });
@@ -109,6 +115,14 @@ export function paletteCommands(app) {
   add('Tools', 'Lay flat on a face', () => app.layFlat(), { ic: 'drop', ...d3, keywords: 'orient print bed bottom rotate face down' });
   add('Tools', 'Arrange on the bed', () => arrangeDialog(app), { ic: 'pattern', ...d3, keywords: 'pack nest plate printer layout' });
   add('Tools', 'Split for printing: cut in two with pegs', () => splitDialog(app), { ic: 'cut', ...d3, keywords: 'cut halves dowel pin too big' });
+  add('Tools', 'My printer', () => printerDialog(app), { ic: 'settings', ...d3, keywords: 'bed nozzle material fit tolerance clearance profile' });
+  add('Tools', 'Fit test: measure how your printer fits', () => fitTestDialog(app), { ic: 'ruler', ...d3, keywords: 'tolerance clearance calibrate gap tight loose' });
+  add('Tools', 'Fit one part into another', () => makeFitDialog(app), { ic: 'plug', ...d3, keywords: 'socket clearance cut hole tolerance mate pocket' });
+  add('Tools', 'Cut out a test piece', () => testPieceTool(app), { ic: 'cut', ...d3, keywords: 'test slice joint try small print' });
+  add('Tools', 'Colours by height', () => colorBandsDialog(app), { ic: 'section', ...d3, keywords: 'color change filament swap layer multi colour bands' });
+  add('Tools', 'Filament painting from a picture', () => filamentPaintingDialog(app), { ic: 'sun', ...d3, keywords: 'hueforge picture photo color layers lithophane' });
+  add('Tools', 'Texture: knurl, ribs, leather and more', () => textureDialog(app), { ic: 'mesh', ...d3, keywords: 'grip pattern surface emboss bumps honeycomb displacement' });
+  add('Tools', 'Values: named numbers with sliders', () => valuesDialog(app), { ic: 'ruler', ...d3, keywords: 'parameters variables customize customizer formula' });
   add('Tools', 'Twist', () => deformDialog(app, 'twist'), { ic: 'rotate', ...d3, keywords: 'deform spiral' });
   add('Tools', 'Taper', () => deformDialog(app, 'taper'), { ic: 'rotate', ...d3, keywords: 'deform narrow draft' });
   add('Tools', 'Bend', () => deformDialog(app, 'bend'), { ic: 'rotate', ...d3, keywords: 'deform curve arch' });

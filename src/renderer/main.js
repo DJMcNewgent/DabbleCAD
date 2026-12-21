@@ -41,6 +41,23 @@ import * as printtools from './core/printtools.js';
 import * as printui from './ui/printtools.js';
 import * as gif from './core/gif.js';
 import * as lessons from './ui/lessons.js';
+import * as printcheck from './core/printcheck.js';
+import * as printer from './core/printer.js';
+import * as fittools from './core/fittools.js';
+import * as printfix from './core/printfix.js';
+import * as fitui from './ui/fitdialogs.js';
+import * as printdialog from './ui/printdialog.js';
+import * as generators from './core/generators.js';
+import * as slicer from './core/slicer.js';
+import * as sliceui from './ui/slicedialog.js';
+import * as colorparts from './core/colorparts.js';
+import * as colorui from './ui/colordialogs.js';
+import * as filamentpaint from './core/filamentpaint.js';
+import * as values from './core/values.js';
+import * as texture from './core/texture.js';
+import * as textureui from './ui/texturedialog.js';
+import * as valuesui from './ui/valuesdialog.js';
+import { unzipSync, strFromU8 } from 'three/examples/jsm/libs/fflate.module.js';
 import { platform } from './platform.js';
 import { installTouch, installHoldMenus } from './touch.js';
 
@@ -48,7 +65,7 @@ installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { i18n, depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { texture, textureui, values, valuesui, colorui, filamentpaint, zip: { unzipSync, strFromU8 }, slicer, sliceui, colorparts, printcheck, printer, fittools, printfix, fitui, printdialog, generators, i18n, depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
 const started = app.init();
 window.dabbleStarted = started; // settles when the first design is open: the automated checks wait for it
 // the iPad build check (tools/ios-check.js): only a simulator build ever asks for it

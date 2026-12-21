@@ -1,6 +1,8 @@
 // Import (STL / STEP / OBJ / GLB / 3MF / PLY / SVG / images / .dabble) and export (STL / OBJ / GLB / 3MF / SVG).
 import * as THREE from 'three';
 import { fusedExportGeometry } from './printcheck.js';
+import { colorParts } from './colorparts.js';
+import { easeBottom } from './printfix.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -382,6 +384,38 @@ function write3MF(nodes, geos) {
   return zipSync({ '[Content_Types].xml': strToU8(types), '_rels/.rels': strToU8(rels), '3D/3dmodel.model': strToU8(model) });
 }
 
+const MODEL_TYPES = '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>';
+const MODEL_RELS = '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+
+/**
+ * A 3MF for a multi-colour printer: one object made of a part for each colour, so a slicer
+ * loads the design as one thing and each part can be given its own filament.
+ * parts: [{ color, name, geometry }] (see colorParts).
+ */
+export function write3MFColors(parts, title = 'design') {
+  const safe = (text) => String(text).replace(/[^\w -]/g, '') || 'part';
+  const mats = parts.map((p) => `<base name="${safe(p.name)}" displaycolor="${p.color.toUpperCase()}FF"/>`).join('');
+  const objects = [], comps = [];
+  parts.forEach((part, i) => {
+    const plain = new THREE.BufferGeometry();
+    plain.setAttribute('position', part.geometry.attributes.position.clone());
+    const m = mergeVertices(plain, 1e-4);
+    const pos = m.attributes.position, idx = m.index;
+    const verts = [], tris = [];
+    for (let k = 0; k < pos.count; k++) verts.push(`<vertex x="${+pos.getX(k).toFixed(5)}" y="${+pos.getY(k).toFixed(5)}" z="${+pos.getZ(k).toFixed(5)}"/>`);
+    for (let k = 0; k < idx.count; k += 3) {
+      const a = idx.getX(k), b = idx.getX(k + 1), c = idx.getX(k + 2);
+      if (a !== b && b !== c && a !== c) tris.push(`<triangle v1="${a}" v2="${b}" v3="${c}"/>`);
+    }
+    const id = i + 2;
+    objects.push(`<object id="${id}" name="${safe(part.name)}" type="model" pid="1" pindex="${i}"><mesh><vertices>${verts.join('')}</vertices><triangles>${tris.join('')}</triangles></mesh></object>`);
+    comps.push(`<component objectid="${id}"/>`);
+  });
+  const whole = parts.length + 2;
+  const model = `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><metadata name="Application">DabbleCAD</metadata><metadata name="Title">${safe(title)}</metadata><resources><basematerials id="1">${mats}</basematerials>${objects.join('')}<object id="${whole}" name="${safe(title)}" type="model"><components>${comps.join('')}</components></object></resources><build><item objectid="${whole}"/></build></model>`;
+  return zipSync({ '[Content_Types].xml': strToU8(MODEL_TYPES), '_rels/.rels': strToU8(MODEL_RELS), '3D/3dmodel.model': strToU8(model) });
+}
+
 function writeGLB(nodes, geos) {
   const scene = new THREE.Scene();
   const root = new THREE.Group();
@@ -455,18 +489,30 @@ function writeSVG(geos, height = 0.01) {
 }
 
 /** Build export data. Returns { data, extension, filterName } or throws. */
-export async function exportModel(editor, format, { selectedOnly = false, fuse = true } = {}) {
+export async function exportModel(editor, format, { selectedOnly = false, fuse = true, ease = 0, colors = false } = {}) {
   const nodes = exportNodes(editor, selectedOnly);
   if (!nodes.length) throw new Error(selectedOnly ? 'Select at least one solid shape to export' : 'There is nothing to export yet');
   const geos = nodes.map((n) => bakedWorldGeometry(n, true));
+  // against a first layer that is squashed wider: a small slope on the edge of whatever stands on the plate
+  const eased = (list) => {
+    if (!(ease > 0.01)) return list;
+    const low = list.map((g) => { g.computeBoundingBox(); return g.boundingBox.min.z; }), plate = Math.min(...low);
+    return list.map((g, i) => (low[i] - plate < 0.05 ? easeBottom(g, ease) : g));
+  };
+  if (format === '3mf' && colors) {
+    // one body for each colour, in one object: a slicer gives each its own filament
+    const parts = colorParts(nodes);
+    const geo = eased(parts.map((p) => p.geometry));
+    return { data: write3MFColors(parts.map((p, i) => ({ ...p, geometry: geo[i] })), editor.doc.name || 'design'), extension: '3mf', filterName: '3MF model', colors: parts.map((p) => ({ color: p.color, name: p.name })) };
+  }
   switch (format) {
     case 'stl': {
       // one watertight shell prints more reliably than overlapping ones; fall back when a part is not a closed solid
       const fused = fuse && nodes.length > 1 ? fusedExportGeometry(nodes) : null;
-      return { data: writeSTL(fused ? [fused] : geos), extension: 'stl', filterName: 'STL mesh', fused: !!fused };
+      return { data: writeSTL(eased(fused ? [fused] : geos)), extension: 'stl', filterName: 'STL mesh', fused: !!fused };
     }
     case 'obj': return { data: writeOBJ(nodes, geos), extension: 'obj', filterName: 'Wavefront OBJ' };
-    case '3mf': return { data: write3MF(nodes, geos), extension: '3mf', filterName: '3MF model' };
+    case '3mf': return { data: write3MF(nodes, eased(geos)), extension: '3mf', filterName: '3MF model' };
     case 'glb': return { data: await writeGLB(nodes, geos), extension: 'glb', filterName: 'glTF binary' };
     case 'svg': {
       const svg = writeSVG(geos);

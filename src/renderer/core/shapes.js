@@ -5,6 +5,7 @@ import { textShapes } from './fonts.js';
 import { bevelExtrude, twistExtrude, revolvePolys } from './solid.js';
 import { GENERATOR_KINDS, GENERATOR_CATALOG } from './generators.js';
 import { makeShape, makeGroup, uid, cloneNode } from './doc.js';
+import { fitted } from './printer.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -132,6 +133,33 @@ export function extrude(shapes, depth, { bevel = 0, bevelSegments = 2, curveSegm
     depth: b > 0 ? depth - 2 * b : depth, steps: 1, curveSegments,
     bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: Math.max(1, Math.round(bevelSegments)),
   });
+}
+
+/**
+ * A circle (radii rx, ry) whose top is a roof that climbs at 45 degrees to a point, or to a short
+ * flat that a printer bridges. The roof points along +Y, turned by `turn` degrees. Counter-clockwise.
+ */
+export function teardropOutline(rx, ry, turn = 0, flat = false, sides = 48) {
+  const tip = Math.PI / 2 + (turn * Math.PI) / 180, n = Math.max(12, sides), pts = [];
+  // the round part: from 45 degrees past the top, the long way round, to 45 degrees before it
+  const from = tip + Math.PI / 4, span = (Math.PI * 3) / 2, steps = Math.max(9, Math.round((n * 3) / 4));
+  for (let i = 0; i <= steps; i++) { const a = from + (span * i) / steps; pts.push([Math.cos(a), Math.sin(a)]); }
+  const c = Math.cos(tip), sn = Math.sin(tip), k = Math.SQRT2 - 1;
+  // along the roof direction (c, sn) and across it (-sn, c)
+  if (flat) pts.push([c + sn * k, sn - c * k], [c - sn * k, sn + c * k]);
+  else pts.push([c * Math.SQRT2, sn * Math.SQRT2]);
+  return pts.map(([x, y]) => [x * rx, y * ry]);
+}
+
+/**
+ * Where the middle of a teardrop's round part sits, measured from the middle of the whole outline,
+ * in the shape's own units (a shape is 20 units across). A shape is centred on its outline, so a
+ * teardrop that takes a round hole's place moves by this much to keep the round part where it was.
+ */
+export function teardropShift(turn = 0, flat = false, sides = 48) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of teardropOutline(10, 10, turn, flat, sides)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return [(x0 + x1) / 2, (y0 + y1) / 2];
 }
 
 // Extrude a profile drawn in the X-Z plane along Y (centred), e.g. roofs and wedges.
@@ -277,6 +305,22 @@ export const KINDS = {
     sized: true,
     params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(4)],
     build: (p, s = [1, 1, 1]) => column(p, s, Math.round(p.sides), 0),
+  },
+  teardrop: {
+    name: 'Teardrop Hole',
+    // a round hole that prints lying on its side: the top is a 45 degree roof instead of an arch that sags.
+    // Its length runs along the shape's own Z, like a cylinder; the roof points along its own Y, turned by 'turn'.
+    sized: true,
+    params: [{ key: 'top', label: 'Top', type: 'select', options: ['pointed', 'flat'], def: 'pointed' }, R('turn', 'Turn the top (degrees)', -180, 180, 1, 0), R('sides', 'Sides', 12, 96, 1, 48)],
+    build: (p, s = [1, 1, 1]) => {
+      const like = column({ bevel: 0, segments: 1 }, s, 8, 0);
+      like.computeBoundingBox();
+      const z0 = like.boundingBox.min.z, h = like.boundingBox.max.z - z0;
+      like.dispose();
+      const g = extrude([shapeFromPoints(teardropOutline(10 * s[0], 10 * s[1], p.turn, p.top === 'flat', Math.round(p.sides)))], h);
+      g.translate(0, 0, z0);
+      return g;
+    },
   },
   sphere: {
     name: 'Sphere',
@@ -614,7 +658,8 @@ for (const [kind, keys] of Object.entries(LENGTHS)) {
 
 export function defaultParams(kind) {
   const out = {};
-  for (const p of KINDS[kind].params) out[p.key] = p.def;
+  // a clearance starts out moved by how much looser or tighter the user's printer was measured to print
+  for (const p of KINDS[kind].params) out[p.key] = p.fit ? fitted(p.def, p.min, p.max) : p.def;
   return out;
 }
 
@@ -780,6 +825,7 @@ export const CATALOG = [
   C('semicircle', 'flat', 'Semicircle', 'flat', '#d81b60', { shape: 'semicircle' }),
   C('quarter', 'flat', 'Quarter Circle', 'flat', '#6d4c41', { shape: 'quarter' }),
 
+  C('teardrop-hole', 'teardrop', 'Teardrop Hole', 'structural', '#b0bec5', {}, { hole: true, keywords: 'sideways horizontal hole roof overhang print' }),
   C('gear', 'gear', 'Gear', 'structural', '#90a4ae'),
   C('hexnut', 'flat', 'Hex Nut', 'structural', '#90a4ae', { shape: 'hexnut' }),
   C('washer', 'flat', 'Washer', 'structural', '#b0bec5', { shape: 'washer' }),

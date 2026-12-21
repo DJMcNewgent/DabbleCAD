@@ -404,6 +404,12 @@ export class MeshPanel {
     if (!nodes) return;
     const v = await formDialog('Thickness', [{ key: 'min', label: 'Thinnest wall you can print (mm)', value: 1, min: 0.05, step: 0.05 }], { ok: 'Analyse' });
     if (!v) return;
+    return this.showThickness(nodes, v.min);
+  }
+
+  /** Colour shapes by wall thickness, red where it is under `min` millimetres (the print check uses this too). */
+  async showThickness(nodes, min) {
+    const v = { min };
     const o = this._overlay(nodes.map((n) => n.id));
     let thinnest = Infinity, below = 0, total = 0, at = null;
     await this.ed._busy(() => {
@@ -445,6 +451,12 @@ export class MeshPanel {
       toast('Supports added as their own shape, so they can be deleted or exported separately');
       return;
     }
+    return this.showOverhangs(nodes, v.angle);
+  }
+
+  /** Colour the faces that need support red (the print check uses this too). */
+  async showOverhangs(nodes, angle = 45) {
+    const v = { angle };
     const o = this._overlay(nodes.map((n) => n.id));
     let area = 0;
     await this.ed._busy(() => {

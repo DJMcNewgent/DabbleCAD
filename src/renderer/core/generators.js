@@ -5,6 +5,8 @@ import { kernel, fromSolid, toSolid, withSolid } from './solid.js';
 
 const R = (key, label, min, max, step, def) => ({ key, label, type: 'range', min, max, step, def });
 const S = (key, label, options, def) => ({ key, label, type: 'select', options, def });
+// a clearance: a new shape starts with it moved to suit the printer's measured fit (see printer.js)
+const FIT = (def) => ({ ...def, fit: true });
 
 /** Run a kernel build; every intermediate registered with `k()` is freed afterwards. */
 function make(fn, fallback = [20, 20, 20]) {
@@ -284,7 +286,7 @@ const MORE_KINDS = {
   knob: {
     name: 'Knob',
     params: [R('diameter', 'Diameter (mm)', 8, 100, 0.5, 30), R('height', 'Height (mm)', 4, 60, 0.5, 14), R('flutes', 'Grip flutes', 0, 36, 1, 8), R('shaft', 'Shaft hole (mm)', 0, 20, 0.05, 6),
-      S('shaftType', 'Shaft', ['D shaft', 'round', 'hex'], 'D shaft'), R('depth', 'Hole depth (mm)', 2, 60, 0.5, 10), R('clearance', 'Clearance (mm)', 0, 0.6, 0.05, 0.15)],
+      S('shaftType', 'Shaft', ['D shaft', 'round', 'hex'], 'D shaft'), R('depth', 'Hole depth (mm)', 2, 60, 0.5, 10), FIT(R('clearance', 'Clearance (mm)', 0, 0.6, 0.05, 0.15))],
     build: (p) => make((api, k) => {
       const Rk = p.diameter / 2, H = p.height, ch = Math.min(1.5, H / 4, Rk / 4);
       const disc = (r, z) => k(k(api.Manifold.cylinder(0.01, r, r, 96)).translate(0, 0, z <= 0 ? 0 : z >= H ? H - 0.01 : z - 0.005));
@@ -315,7 +317,7 @@ const MORE_KINDS = {
   },
   screwhole: {
     name: 'Screw Hole',
-    params: [S('size', 'Screw', Object.keys(SCREWS), 'M3'), S('head', 'Top', ['countersunk', 'counterbore', 'nut trap', 'heat-set insert', 'screw bites in', 'plain'], 'countersunk'), R('length', 'Length (mm)', 2, 120, 0.5, 12), R('extra', 'Extra clearance (mm)', 0, 1, 0.05, 0)],
+    params: [S('size', 'Screw', Object.keys(SCREWS), 'M3'), S('head', 'Top', ['countersunk', 'counterbore', 'nut trap', 'heat-set insert', 'screw bites in', 'plain'], 'countersunk'), R('length', 'Length (mm)', 2, 120, 0.5, 12), FIT(R('extra', 'Extra clearance (mm)', 0, 1, 0.05, 0))],
     build: (p) => make((api, k) => {
       const [clear, capD, capH, sunkD, nutAF, nutH] = SCREWS[p.size] || SCREWS.M3;
       const L = p.length, nominal = parseFloat(String(p.size).slice(1)) || 3;
@@ -444,7 +446,7 @@ const EXTRA_KINDS = {
   },
   pulley: {
     name: 'Timing Pulley',
-    params: [S('belt', 'Belt', Object.keys(BELTS), 'GT2 (2 mm)'), R('teeth', 'Teeth', 10, 120, 1, 20), R('width', 'Belt width (mm)', 3, 30, 0.5, 6), R('bore', 'Bore (mm)', 0, 30, 0.1, 5), S('flanges', 'Flanges', ['both', 'bottom', 'none'], 'both'), R('clearance', 'Groove clearance (mm)', 0, 0.4, 0.01, 0.08)],
+    params: [S('belt', 'Belt', Object.keys(BELTS), 'GT2 (2 mm)'), R('teeth', 'Teeth', 10, 120, 1, 20), R('width', 'Belt width (mm)', 3, 30, 0.5, 6), R('bore', 'Bore (mm)', 0, 30, 0.1, 5), S('flanges', 'Flanges', ['both', 'bottom', 'none'], 'both'), FIT(R('clearance', 'Groove clearance (mm)', 0, 0.4, 0.01, 0.08))],
     build: (p) => make((api, k) => {
       const [pitch, pld, gr, gd] = BELTS[p.belt] || BELTS['GT2 (2 mm)'];
       const n = Math.round(p.teeth), od = (n * pitch) / Math.PI - 2 * pld, ro = od / 2, r = gr + p.clearance;
@@ -480,7 +482,7 @@ const EXTRA_KINDS = {
   enclosure: {
     name: 'Project Box',
     params: [R('width', 'Width (mm)', 20, 250, 1, 80), R('depth', 'Depth (mm)', 20, 250, 1, 50), R('height', 'Height (mm)', 8, 150, 1, 25), R('wall', 'Wall (mm)', 1.2, 5, 0.1, 2), R('radius', 'Corner radius (mm)', 0, 20, 0.5, 3),
-      S('screw', 'Lid screws', Object.keys(SELF_TAP), 'M3'), R('clearance', 'Lid clearance (mm)', 0, 0.8, 0.05, 0.2), S('part', 'Part', ['both', 'box', 'lid'], 'both')],
+      S('screw', 'Lid screws', Object.keys(SELF_TAP), 'M3'), FIT(R('clearance', 'Lid clearance (mm)', 0, 0.8, 0.05, 0.2)), S('part', 'Part', ['both', 'box', 'lid'], 'both')],
     build: (p) => make((api, k) => {
       const W = p.width, D = p.depth, H = p.height, w = Math.min(p.wall, Math.min(W, D) / 6), c = p.clearance;
       const [pilot, clear, postD] = SELF_TAP[p.screw] || SELF_TAP.M3;
@@ -572,7 +574,7 @@ export const GENERATOR_KINDS = {
   },
   nut: {
     name: 'Nut',
-    params: [R('diameter', 'Thread diameter (mm)', 3, 30, 0.5, 8), R('pitch', 'Thread pitch (mm)', 0.8, 5, 0.05, 1.5), R('height', 'Height (mm)', 2, 30, 0.5, 6.5), R('clearance', 'Clearance (mm)', 0, 0.8, 0.05, 0.3)],
+    params: [R('diameter', 'Thread diameter (mm)', 3, 30, 0.5, 8), R('pitch', 'Thread pitch (mm)', 0.8, 5, 0.05, 1.5), R('height', 'Height (mm)', 2, 30, 0.5, 6.5), FIT(R('clearance', 'Clearance (mm)', 0, 0.8, 0.05, 0.3))],
     build: (p) => make((api, k) => {
       const body = k(api.Manifold.extrude([hexPoints(p.diameter * 1.7)], p.height));
       const cutter = k(threadSolid(api, k, p.diameter + 2 * p.clearance, p.pitch, p.height + 2).translate(0, 0, -1));
@@ -591,7 +593,7 @@ export const GENERATOR_KINDS = {
   },
   hinge: {
     name: 'Hinge',
-    params: [R('width', 'Width (mm)', 10, 150, 1, 40), R('leaf', 'Leaf length (mm)', 6, 80, 1, 20), R('thickness', 'Thickness (mm)', 1.2, 8, 0.1, 2.4), R('knuckles', 'Knuckles', 3, 9, 2, 5), R('pin', 'Pin diameter (mm)', 1, 6, 0.05, 1.75), R('clearance', 'Clearance (mm)', 0.1, 0.8, 0.05, 0.3)],
+    params: [R('width', 'Width (mm)', 10, 150, 1, 40), R('leaf', 'Leaf length (mm)', 6, 80, 1, 20), R('thickness', 'Thickness (mm)', 1.2, 8, 0.1, 2.4), R('knuckles', 'Knuckles', 3, 9, 2, 5), R('pin', 'Pin diameter (mm)', 1, 6, 0.05, 1.75), FIT(R('clearance', 'Clearance (mm)', 0.1, 0.8, 0.05, 0.3))],
     build: (p) => make((api, k) => {
       const W = p.width, L = p.leaf, t = p.thickness, c = p.clearance;
       const n = Math.max(3, Math.round(p.knuckles) | 1);
@@ -632,7 +634,7 @@ export const GENERATOR_KINDS = {
   },
   lidbox: {
     name: 'Box with Lid',
-    params: [R('width', 'Width (mm)', 10, 250, 1, 60), R('depth', 'Depth (mm)', 10, 250, 1, 40), R('height', 'Height (mm)', 5, 200, 1, 30), R('wall', 'Wall (mm)', 0.8, 6, 0.1, 1.6), R('radius', 'Corner radius (mm)', 0, 30, 0.5, 4), R('lip', 'Lid lip (mm)', 1, 20, 0.5, 4), R('clearance', 'Lid clearance (mm)', 0, 1, 0.05, 0.2), S('part', 'Part', ['both', 'box', 'lid'], 'both')],
+    params: [R('width', 'Width (mm)', 10, 250, 1, 60), R('depth', 'Depth (mm)', 10, 250, 1, 40), R('height', 'Height (mm)', 5, 200, 1, 30), R('wall', 'Wall (mm)', 0.8, 6, 0.1, 1.6), R('radius', 'Corner radius (mm)', 0, 30, 0.5, 4), R('lip', 'Lid lip (mm)', 1, 20, 0.5, 4), FIT(R('clearance', 'Lid clearance (mm)', 0, 1, 0.05, 0.2)), S('part', 'Part', ['both', 'box', 'lid'], 'both')],
     build: (p) => make((api, k) => {
       const W = p.width, D = p.depth, H = p.height, w = Math.min(p.wall, Math.min(W, D) / 4, H - 0.4), r = p.radius, c = p.clearance;
       const outer = roundedRect(api, k, W, D, r);
@@ -650,7 +652,47 @@ export const GENERATOR_KINDS = {
       return k(api.Manifold.compose([box, k(lid.translate(W + 8, 0, 0))]));
     }, [60, 40, 30]),
   },
+  fittest: {
+    name: 'Fit Test',
+    params: [R('gap', 'Smallest gap (mm)', 0, 0.4, 0.05, 0.1), R('step', 'Step between holes (mm)', 0.05, 0.2, 0.05, 0.05), R('count', 'Holes', 3, 8, 1, 6),
+      R('pin', 'Pin diameter (mm)', 4, 20, 0.5, 8), R('thickness', 'Thickness (mm)', 3, 12, 0.5, 5)],
+    build: (p) => make((api, k) => {
+      const gaps = fitTestGaps(p), n = gaps.length, r = p.pin / 2, T = p.thickness;
+      const pitch = p.pin + 2 * gaps[n - 1] + 5, label = 8, L = n * pitch + 3, Wd = label + pitch + 1;
+      let plate = k(k(api.Manifold.extrude(roundedRect(api, k, L, Wd, 2), T)).translate(L / 2, Wd / 2, 0));
+      const cuts = [];
+      gaps.forEach((g, i) => {
+        const x = 1.5 + pitch * (i + 0.5), y = label + pitch / 2, hr = r + g;
+        // a hole the pin is tried in; the bottom edge is eased so a spread first layer does not spoil the reading
+        cuts.push(k(k(api.Manifold.cylinder(T + 2, hr, hr, 72)).translate(x, y, -1)));
+        cuts.push(k(k(api.Manifold.cylinder(0.5, hr + 0.5, hr, 72)).translate(x, y, -0.01)));
+        // its gap in hundredths of a millimetre, cut into the top: 15 is 0.15 mm
+        const text = String(Math.round(g * 100)).padStart(2, '0'), dw = 2.6, sp = 0.9, tw = text.length * dw + (text.length - 1) * sp;
+        [...text].forEach((ch, c) => cuts.push(k(k(api.Manifold.extrude(digitOutline(api, k, ch, dw, 5, 0.7), 0.8)).translate(x - tw / 2 + c * (dw + sp), 1.6, T - 0.6))));
+      });
+      plate = k(plate.subtract(k(api.Manifold.union(cuts))));
+      // the pin stands on a wider foot, which is also what you hold it by
+      const foot = k(api.Manifold.cylinder(2, r + 3, r + 3, 72)), h = T + 6;
+      const pin = k(k(k(api.Manifold.cylinder(h - 0.6, r, r, 72)).add(k(k(api.Manifold.cylinder(0.6, r, r - 0.5, 72)).translate(0, 0, h - 0.6)))).translate(0, 0, 2));
+      return k(api.Manifold.compose([plate, k(k(foot.add(pin)).translate(L + 5 + r + 3, Wd / 2, 0))]));
+    }, [70, 24, 5]),
+  },
 };
+
+/** The gap (mm, on each side) of each hole of a Fit Test piece, smallest first. */
+export function fitTestGaps(p) {
+  const n = Math.max(1, Math.round(p.count));
+  return Array.from({ length: n }, (_, i) => Math.round((p.gap + i * p.step) * 1000) / 1000);
+}
+
+// which of the seven bars of a digit are lit: top, top right, bottom right, bottom, bottom left, top left, middle
+const DIGIT_BARS = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg' };
+/** The outline of a digit drawn with seven bars, w wide and h tall, its lower left corner on the origin. */
+function digitOutline(api, k, ch, w, h, t) {
+  const m = h / 2, bar = { a: [0, h - t, w, t], b: [w - t, m, t, m], c: [w - t, 0, t, m], d: [0, 0, w, t], e: [0, 0, t, m], f: [0, m, t, m], g: [0, m - t / 2, w, t] };
+  const on = DIGIT_BARS[ch] || 'g';
+  return k(api.CrossSection.union([...on].map((key) => { const [x, y, bw, bh] = bar[key]; return k(k(api.CrossSection.square([bw, bh])).translate(x, y)); })));
+}
 
 Object.assign(GENERATOR_KINDS, MORE_KINDS, EXTRA_KINDS);
 
@@ -661,4 +703,5 @@ export const GENERATOR_CATALOG = [
   ['knob', 'Knob', '#37474f'], ['bracket', 'Corner Bracket', '#90a4ae'], ['ventpanel', 'Honeycomb Panel', '#4c9f70'], ['screwhole', 'Screw Hole', '#b0bec5', { hole: true }],
   ['pulley', 'Timing Pulley', '#b0bec5'], ['coilspring', 'Coil Spring', '#90a4ae'], ['enclosure', 'Project Box', '#5b8def'], ['wallhook', 'Wall Hook', '#e07a5f'], ['cableclip', 'Cable Clip', '#37474f'], ['loft', 'Loft / Vase', '#8e6fd8'],
   ['bentpipe', 'Bent Pipe', '#5f7adb', { keywords: 'tube elbow bend curved hose' }],
+  ['fittest', 'Fit Test', '#f2b134', { keywords: 'tolerance clearance calibrate printer gap loose tight' }],
 ];

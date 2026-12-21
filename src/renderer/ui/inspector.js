@@ -9,6 +9,16 @@ function autoBox(on, onChange, title) {
   cb.addEventListener('change', () => onChange(cb.checked));
   return h('span', { class: 'param-auto', title }, cb, 'Auto');
 }
+/** A size that follows a named value says so: a small mark by its name, and the sum as the box's tip. */
+function showLink(row, num, node, key) {
+  const formula = node.links && node.links[key];
+  if (!formula) return row;
+  num.classList.add('linked');
+  num.title = `= ${formula}. This size follows a named value. Type a number to set it by hand.`;
+  const label = row.querySelector('label');
+  if (label) label.append(h('span', { class: 'param-link', title: `= ${formula}` }, 'ƒ'));
+  return row;
+}
 const AUTO_TIP = 'Use just enough segments for a curve that prints smooth (within 0.01 mm), based on its size';
 import { KINDS, kindName } from '../core/shapes.js';
 import { PALETTE } from '../core/doc.js';
@@ -156,27 +166,28 @@ export class Inspector {
     const ed = this.editor;
     const size = ed.shapeSize(node);
     const live = !(node.round > 0 || node.fillet > 0); // rounded edges are too slow to redo while dragging
-    const row = (axis, label, title, set = (v, commit) => ed.setShapeSize(axis, v, commit), shown = size[axis]) => {
+    const row = (axis, label, title, set = (v, commit) => ed.setShapeSize(axis, v, commit), shown = size[axis], link = 's:' + axis) => {
       const value = Math.round(shown * 100) / 100;
       const range = h('input', { type: 'range', min: 1, max: Math.max(300, Math.ceil(value)), step: 0.5, value, 'aria-label': label });
       const num = calcInput(h('input', { class: 'input', type: 'number', min: 0.1, step: 0.1, value, 'aria-label': label }));
       range.addEventListener('input', () => { num.value = range.value; if (live) set(parseFloat(range.value), false); });
-      range.addEventListener('change', () => { set(parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      range.addEventListener('change', () => { ed.linkSelection(link, null); set(parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
       num.addEventListener('change', () => {
         const v = parseFloat(num.value);
         if (!(v >= 0.1)) { num.value = value; return; }
+        ed.linkSelection(link, num.dataset.formula || null);
         set(v, true);
         ed.emit('selection');
       });
       num.addEventListener('keydown', (e) => e.stopPropagation());
-      return h('div', { class: 'param', title }, h('label', {}, label), range, num);
+      return showLink(h('div', { class: 'param', title }, h('label', {}, label), range, num), num, node, link);
     };
     // a round shape that has not been stretched into an oval has one diameter
     // (measured across the corners, so it does not change with the number of sides)
     const sc = axisScale(node);
     if (KINDS[node.kind].round && Math.abs(sc[0] - sc[1]) < 1e-4) {
       return [
-        row(0, 'Diameter (mm)', 'Size across the shape, corner to corner. The wall and bevel keep their size', (v, commit) => ed.setShapeDiameter(v, commit), 20 * sc[0]),
+        row(0, 'Diameter (mm)', 'Size across the shape, corner to corner. The wall and bevel keep their size', (v, commit) => ed.setShapeDiameter(v, commit), 20 * sc[0], 'd'),
         row(2, 'Height (mm)', 'Size along the shape\'s own Z axis. The wall and bevel keep their size'),
       ];
     }
@@ -199,32 +210,34 @@ export class Inspector {
       const range = h('input', { type: 'range', min, max, step: def.step, value: shown, 'aria-label': def.label });
       const num = calcInput(h('input', { class: 'input', type: 'number', min, max, step: def.step, value: shown, 'aria-label': def.label }));
       range.addEventListener('input', () => { num.value = range.value; ed.setParamReal(def.key, parseFloat(range.value), false); });
-      range.addEventListener('change', () => { ed.setParamReal(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      range.addEventListener('change', () => { ed.linkSelection('r:' + def.key, null); ed.setParamReal(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
       num.addEventListener('change', () => {
         const v = Math.min(max, Math.max(min, parseFloat(num.value)));
         if (!isFinite(v)) { num.value = shown; return; }
         num.value = v; range.value = v;
+        ed.linkSelection('r:' + def.key, num.dataset.formula || null);
         ed.setParamReal(def.key, v, true);
         ed.emit('selection');
       });
       num.addEventListener('keydown', (e) => e.stopPropagation());
-      return h('div', { class: 'param' }, h('label', {}, def.label), range, num);
+      return showLink(h('div', { class: 'param' }, h('label', {}, def.label), range, num), num, node, 'r:' + def.key);
     }
     if (def.type === 'range') {
       const range = h('input', { type: 'range', min: def.min, max: def.max, step: def.step, value });
       const num = calcInput(h('input', { class: 'input', type: 'number', min: def.min, max: def.max, step: def.step, value }));
       const clampV = (v) => Math.min(def.max, Math.max(def.min, v));
       range.addEventListener('input', () => { num.value = range.value; ed.setParam(def.key, parseFloat(range.value), false); });
-      range.addEventListener('change', () => { ed.setParam(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
+      range.addEventListener('change', () => { ed.linkSelection('p:' + def.key, null); ed.setParam(def.key, parseFloat(range.value), true); range.blur(); ed.emit('selection'); });
       num.addEventListener('change', () => {
         const v = clampV(parseFloat(num.value));
         if (!isFinite(v)) return;
         num.value = v; range.value = v;
+        ed.linkSelection('p:' + def.key, num.dataset.formula || null);
         ed.setParam(def.key, v, true);
         ed.emit('selection');
       });
       num.addEventListener('keydown', (e) => e.stopPropagation());
-      if (!def.auto) return h('div', { class: 'param' }, h('label', {}, def.label), range, num);
+      if (!def.auto) return showLink(h('div', { class: 'param' }, h('label', {}, def.label), range, num), num, node, 'p:' + def.key);
       range.disabled = isAuto; num.disabled = isAuto;
       const toggle = autoBox(isAuto, (on) => { ed.setParam(def.key, on ? 'auto' : autoValue(), true); ed.emit('selection'); }, AUTO_TIP);
       return h('div', { class: 'param' }, h('label', {}, def.label, toggle), range, num);

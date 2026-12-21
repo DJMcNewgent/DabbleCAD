@@ -5,6 +5,7 @@ import { EXPORT_FORMATS } from '../core/io.js';
 import { formatLength } from '../view/gizmo.js';
 import { countShapes } from '../core/doc.js';
 import { printCheckDialog } from './printdialog.js';
+import { printerDialog } from './fitdialogs.js';
 import * as i18n from '../i18n.js';
 
 const toggle = (checked, onChange) => {
@@ -119,11 +120,12 @@ export async function settingsDialog(app) {
       isDesktop ? row('Design library', 'Where DabbleCAD keeps your designs.', button({ label: 'Open folder', icon: 'folder', cls: 'btn-outline', onClick: () => platform.openDesignsFolder() })) : null,
       isDesktop ? downloadsRow : null,
       isDesktop ? row('Ask where to save each time', 'Off saves exports straight into the downloads folder without asking. Nothing is overwritten: a second "part.stl" becomes "part (2).stl".', toggle(s.askWhereToSave !== false, (v) => app.patchSettings({ askWhereToSave: v }))) : null),
-    isDesktop ? h('div', { class: 'set-group' }, h('h4', {}, '3D printing'),
-      row('Slicer', s.slicerPath ? s.slicerPath : 'Not set: "Open in slicer" uses whatever app opens 3MF files on this computer.', h('div', { class: 'set-btns' },
+    h('div', { class: 'set-group' }, h('h4', {}, '3D printing'),
+      row('My printer', (() => { const p = app.printer(); return `${p.bed.x} × ${p.bed.y} × ${p.bed.z} mm, ${p.nozzle} mm nozzle, ${p.material}, parts fit with ${p.fit} mm of room. The print check, the fit tools and slicing use these.`; })(), button({ label: 'Change…', cls: 'btn-outline', onClick: () => { m.close(); printerDialog(app); } })),
+      !isDesktop ? null : row('Slicer', s.slicerPath ? s.slicerPath : 'Not set: "Open in slicer" uses whatever app opens 3MF files on this computer.', h('div', { class: 'set-btns' },
         button({ label: 'Choose…', cls: 'btn-outline', onClick: async () => { const p = await platform.pickApp(); if (p) { app.patchSettings({ slicerPath: p }); toast('Slicer set'); m.close(); settingsDialog(app); } } }),
         s.slicerPath ? button({ label: 'Clear', cls: 'btn-ghost', onClick: () => { app.patchSettings({ slicerPath: '' }); m.close(); settingsDialog(app); } }) : null)),
-      row('Send to slicer as STL', 'Off sends 3MF, which keeps colours and separate parts.', toggle(s.slicerFormat === 'stl', (v) => app.patchSettings({ slicerFormat: v ? 'stl' : '3mf' })))) : null,
+      !isDesktop ? null : row('Send to slicer as STL', 'Off sends 3MF, which keeps colours and separate parts.', toggle(s.slicerFormat === 'stl', (v) => app.patchSettings({ slicerFormat: v ? 'stl' : '3mf' })))),
     isDesktop ? h('div', { class: 'set-group' }, h('h4', {}, 'Updates'),
       row(`You have version ${s.version || ''}`, 'Looks on GitHub for a newer release, downloads it and installs it. Your designs and settings are kept.', button({ label: 'Check for updates', cls: 'btn-outline', onClick: () => { m.close(); updateDialog(app); } })),
       row('Tell me about new versions', 'Asks GitHub for the latest release when the app starts. Nothing about you or your designs is sent. Turn off to stay fully offline.', toggle(s.checkUpdates !== false, (v) => app.patchSettings({ checkUpdates: v })))) : null,
@@ -173,6 +175,7 @@ export function exportDialog(app) {
   let selectedOnly = false;
   let fuse = true;
   let parts = false;
+  let colors = false;
   const seg = h('div', { class: 'segmented' });
   const all = button({ label: 'Everything in the design', cls: 'active', onClick: () => set(false) });
   const sel = button({ label: 'The selected shapes', cls: ed.selection.size ? '' : 'disabled', onClick: () => set(true) });
@@ -183,7 +186,7 @@ export function exportDialog(app) {
     const b = h('button', { class: 'format-btn', type: 'button' }, h('b', {}, '.' + f.id.toUpperCase()), h('small', {}, f.hint));
     b.addEventListener('click', async () => {
       if (parts && f.id === 'svg') { toast('The SVG outline is always one drawing. Untick “A separate file for each part” for SVG.', 'warn', 5000); return; }
-      m.close(); await app.exportAs(f.id, selectedOnly, { fuse, parts });
+      m.close(); await app.exportAs(f.id, selectedOnly, { fuse, parts, colors });
     });
     grid.append(b);
   }
@@ -199,9 +202,11 @@ export function exportDialog(app) {
   m.body.append(h('div', { class: 'field' }, h('span', {}, 'Include'), seg), h('div', { class: 'field' }, h('span', {}, 'Format'), grid),
     h('label', { class: 'check' }, (() => { const cb = h('input', { type: 'checkbox', checked: true }); cb.addEventListener('change', () => { fuse = cb.checked; }); return cb; })(), 'Fuse overlapping shapes into one solid (STL)'),
     h('label', { class: 'check', title: 'Each shape or group is saved as its own file, moved to the middle of the plate and set down on it. The files come together in one .zip.' }, (() => { const cb = h('input', { type: 'checkbox' }); cb.addEventListener('change', () => { parts = cb.checked; }); return cb; })(), 'A separate file for each part (STL, 3MF, OBJ or GLB, in one .zip)'),
+    h('label', { class: 'check', title: 'For a printer with several filaments. Every colour of the design becomes a closed part of its own inside one object: open the file in your slicer and give each part a filament. Paint on a mesh becomes a skin 1 mm deep.' }, (() => { const cb = h('input', { type: 'checkbox' }); cb.dataset.key = 'colors'; cb.addEventListener('change', () => { colors = cb.checked; }); return cb; })(), 'A part for each colour, for a multi-colour printer (3MF)'),
     h('div', { class: 'insp-note' }, 'Holes are never exported on their own. Hidden shapes are skipped. Sizes are in millimetres.'),
     h('div', { class: 'modal-actions' },
       button({ label: 'Print check', icon: 'stats', cls: 'btn-outline', title: 'Look for problems before you print', onClick: () => { m.close(); printCheckDialog(app, { selectedOnly }); } }),
+      button({ label: 'Slice…', icon: 'list', cls: 'btn-outline', title: 'See the layers, the print time and the plastic, and save G-code for the printer', onClick: () => { m.close(); app.slice(selectedOnly); } }),
       isDesktop ? button({ label: 'Open in slicer', icon: 'export', cls: 'btn-outline', title: 'Send the design straight to your slicer', onClick: () => { m.close(); app.openInSlicer(selectedOnly); } }) : null));
 }
 

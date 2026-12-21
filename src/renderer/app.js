@@ -22,6 +22,13 @@ import { ExplodeView } from './ui/explode.js';
 import { Coach, lessonsDialog } from './ui/lessons.js';
 import { layFlatTool, splitDialog, deformDialog, wrapDialog, sweepDialog, arrangeDialog, turntableDialog, alignFaceTool, snapPointTool, silhouetteDialog } from './ui/printtools.js';
 import { PlaneCutter } from './ui/planecut.js';
+import { printerDialog, fitTestDialog, makeFitDialog, testPieceTool } from './ui/fitdialogs.js';
+import { printCheckDialog } from './ui/printdialog.js';
+import { sliceDialog } from './ui/slicedialog.js';
+import { colorBandsDialog, filamentPaintingDialog } from './ui/colordialogs.js';
+import { valuesDialog } from './ui/valuesdialog.js';
+import { textureDialog } from './ui/texturedialog.js';
+import { printerOf, setFitGap } from './core/printer.js';
 import { commandPalette } from './ui/palette.js';
 import { versionsDialog, saveVersion, deleteVersions, AUTO_EVERY_MS } from './ui/versions.js';
 import { settingsDialog, gridDialog, exportDialog, shortcutsDialog, welcomeDialog, updateDialog, statsDialog, patternDialog, noteDialog, aboutDialog, saveChangesDialog } from './ui/dialogs.js';
@@ -42,6 +49,7 @@ const LOGO_SVG = '<svg viewBox="0 0 32 32" width="30" height="30"><rect x="1.500
 export class App {
   async init() {
     this.settings = await platform.getSettings();
+    setFitGap(printerOf(this.settings).fit); // new shapes start with this printer's measured fit
     document.documentElement.dataset.theme = effectiveTheme(this.settings.theme);
     // the language first, so everything that is built from here on is already in it
     if (this.settings.language && this.settings.language !== 'en') await i18n.setLanguage(this.settings.language);
@@ -73,6 +81,18 @@ export class App {
   }
 
   toast(msg, kind, ms) { toast(msg, kind, ms); }
+
+  /** The facts about the user's printer: bed, nozzle, layer, plastic and the measured fit. */
+  printer() { return printerOf(this.settings); }
+
+  /** Change some of the printer's facts and keep them. The bed is also kept where older versions look for it. */
+  setPrinter(patch) {
+    const next = { ...this.printer(), ...patch };
+    next.bed = { ...this.printer().bed, ...(patch.bed || {}) };
+    this.patchSettings({ printer: next, bed: { ...next.bed } });
+    setFitGap(next.fit);
+    return next;
+  }
 
   /** Show the app in a language ('en' for English) and remember the choice. */
   async setLanguage(code) {
@@ -571,6 +591,12 @@ export class App {
     this.viewport.theta = HOME_VIEW.theta;
     this.viewport.phi = HOME_VIEW.phi;
     this.viewport.requestRender();
+    // a design made to be adjusted says so: its named values are a few sliders away
+    const count = (doc.values || []).length;
+    if (count && !this.settings.smoke) {
+      const link = h('a', { href: '#', onClick: (e) => { e.preventDefault(); valuesDialog(this); } }, 'Change them');
+      toast(h('span', {}, `This design has ${count} value${count === 1 ? '' : 's'} you can change to make it your own. `, link), 'info', 12000);
+    }
   }
 
   /**
@@ -824,15 +850,18 @@ export class App {
     for (const msg of res.messages) toast(msg, 'warn', 6000);
   }
 
-  async exportAs(format, selectedOnly, { fuse = true, parts = false } = {}) {
+  /** The layers, the time and the plastic of a print, and its G-code. */
+  slice(selectedOnly = false) { return sliceDialog(this, { selectedOnly }); }
+
+  async exportAs(format, selectedOnly, { fuse = true, parts = false, colors = false } = {}) {
     try {
       // parts: a .zip holding one file for each solid, instead of one file with everything in it
-      const out = await this.editor._busy(() => (parts ? exportParts(this.editor, format, { selectedOnly }) : exportModel(this.editor, format, { selectedOnly, fuse })));
+      const out = await this.editor._busy(() => (parts ? exportParts(this.editor, format, { selectedOnly }) : exportModel(this.editor, format, { selectedOnly, fuse, colors, ease: this.printer().ease })));
       const path = await platform.saveDialog({
         title: 'Export ' + out.extension.toUpperCase(), defaultName: `${this._fileBase()}${parts ? ' parts' : ''}.${out.extension}`,
         filters: [{ name: out.filterName, extensions: [out.extension] }], data: out.data,
       });
-      if (path) toast('Exported to ' + path);
+      if (path) toast(out.colors ? `Exported to ${path}: ${out.colors.length} colours (${out.colors.map((c) => c.name).join(', ')}), each a part of its own to give a filament in the slicer` : 'Exported to ' + path, 'info', out.colors ? 8000 : undefined);
     } catch (err) {
       toast(err.message || String(err), 'warn', 5000);
     }
@@ -842,7 +871,7 @@ export class App {
   async openInSlicer(selectedOnly = false) {
     try {
       const format = this.settings.slicerFormat === 'stl' ? 'stl' : '3mf';
-      const out = await this.editor._busy(() => exportModel(this.editor, format, { selectedOnly }));
+      const out = await this.editor._busy(() => exportModel(this.editor, format, { selectedOnly, ease: this.printer().ease }));
       const res = await platform.openInSlicer({ name: `${this._fileBase()}.${out.extension}`, data: out.data });
       if (res && res.ok) toast(res.app ? `Opened in ${res.app}` : `Opened ${out.extension.toUpperCase()} with your default app`);
       else toast('Could not open a slicer' + (res && res.error ? ': ' + res.error : '') + '. Choose your slicer in Settings.', 'warn', 6000);
@@ -936,10 +965,22 @@ export class App {
       { label: 'Lay flat on a face…', icon: 'drop', disabled: !any, onClick: () => this.layFlat() },
       { label: 'Arrange on the bed…', icon: 'pattern', disabled: !any, onClick: () => arrangeDialog(this) },
       { label: 'Split for printing…', icon: 'cut', disabled: !one, onClick: () => splitDialog(this) },
+      { label: 'Print check…', icon: 'stats', disabled: !any, onClick: () => printCheckDialog(this, {}) },
+      { label: 'Slice for printing…', icon: 'list', disabled: !any, onClick: () => this.slice() },
+      { label: 'Colours by height…', icon: 'section', disabled: !one, onClick: () => colorBandsDialog(this) },
+      { label: 'Filament painting…', icon: 'sun', onClick: () => filamentPaintingDialog(this) },
+      'sep',
+      { label: 'Fit one part into another…', icon: 'plug', disabled: ed.movableNodes().length !== 2, onClick: () => makeFitDialog(this) },
+      { label: 'Cut out a test piece…', icon: 'cut', disabled: !any, onClick: () => testPieceTool(this) },
+      { label: 'Fit test…', icon: 'ruler', onClick: () => fitTestDialog(this) },
+      { label: 'My printer…', icon: 'settings', onClick: () => printerDialog(this) },
       'sep',
       { label: 'Bend, twist or taper…', icon: 'rotate', disabled: !one, onClick: () => deformDialog(this) },
       { label: 'Wrap round a cylinder…', icon: 'rotate', disabled: !ed.movableNodes().length, onClick: () => wrapDialog(this) },
       { label: 'Sweep along an outline…', icon: 'pencil', disabled: !one, onClick: () => sweepDialog(this) },
+      { label: 'Texture…', icon: 'mesh', disabled: !one, onClick: () => textureDialog(this) },
+      'sep',
+      { label: 'Values…', icon: 'ruler', onClick: () => valuesDialog(this) },
       'sep',
       { label: 'Exploded view', icon: 'tools', checked: this.explode.on, disabled: !any, onClick: () => this.explode.toggle() },
       { label: 'Turntable animation (GIF)…', icon: 'camera', disabled: !any, onClick: () => turntableDialog(this) },

@@ -43,7 +43,8 @@ function looksLikeText(s, loose = false) {
   if (/[{}\\_^`]/.test(plain)) return false;
   // ; = < > | ~ belong to code, unless they stand in a sentence: a capital first, several words, and a space after the sign
   if (/[<>;=|~$]/.test(plain) && !(/^[A-Z0-9("'\[]/.test(t) && plain.trim().split(/\s+/).length >= 3 && !/[;=|~](?![\s)]|$)/.test(plain) && !/<\/?[a-z]|^[a-z-]+:\s/.test(plain))) return false;
-  if (/^[MLHVCSQTAZmlhvcsqtaz][\d .,-]/.test(t)) return false; // an SVG path
+  if (/^[MLHVCSQTAZmlhvcsqtaz][\d .,-]/.test(t) && !/[A-Za-z]{2}/.test(t)) return false; // an SVG path: one letter, then numbers ("A round hole" is a text)
+  if (/^[b-hj-z] /.test(t)) return false; // the tail of a plural: "s were"
   if (/^[GM]\d+(\.\d+)?( [A-Z]\{?\d| ;|$)/.test(t)) return false; // a line of G-code: a machine reads it, so it stays as it is
   if (/\b\d+(px|rem|em|ms|deg)\b|var\(--|rgba?\(|translate\(|scale\(|rotate\(|calc\(/.test(t)) return false;
   if (/^[\w-]+\/[\w.+-]+$/.test(t)) return false; // a media type or a path

@@ -121,6 +121,7 @@ export function serializeDoc(doc) {
   return JSON.stringify({
     app: 'DabbleCAD', version: 1, name: doc.name, nodes: doc.nodes.map(strip), meshes, meshColors, meshGroups,
     workplane: doc.workplane, notes: doc.notes || [], laser: doc.laser || null, cnc: doc.cnc || null, vcnc: doc.vcnc || null,
+    values: doc.values || [],
   });
 }
 
@@ -152,13 +153,15 @@ export function deserializeDoc(text) {
     laser: raw.laser || null,
     cnc: raw.cnc || null,
     vcnc: raw.vcnc || null,
+    // named values: [{ name, value, min, max, step }]
+    values: Array.isArray(raw.values) ? raw.values.filter((v) => v && typeof v.name === 'string' && isFinite(v.value)).map((v) => ({ ...v, value: +v.value })) : [],
   };
 }
 
 export const defaultWorkplane = () => ({ width: 200, length: 200, snap: 1, units: 'mm' });
 
 export function newDoc(name) {
-  return { name: name || randomName(), nodes: [], workplane: defaultWorkplane(), notes: [] };
+  return { name: name || randomName(), nodes: [], workplane: defaultWorkplane(), notes: [], values: [] };
 }
 
 const ADJ = ['Brilliant', 'Fantastic', 'Mighty', 'Tremendous', 'Shiny', 'Grand', 'Daring', 'Epic', 'Stunning', 'Swanky',

@@ -9,6 +9,32 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 21 December 2026 (version 2.11.0)
+
+New in version 2.11.0, for 3D printing:
+
+- **Parts that fit, on your printer:** print the small **Fit test** once and tell the app which
+  hole the pin slid into. New lids, hinges, knobs, nuts, screw holes and split pegs then start
+  with that gap. **Fit one part into another** cuts a socket with that room round a part, and
+  **Cut out a test piece** copies just a joint so you can print it first.
+- **A print check that shows and fixes:** each problem has a **Show** button that lights the
+  place up in the view, and where there is a fix, a button for it: drop a part onto the plate,
+  split a design that is too big for the bed, or give holes that lie on their side a pointed
+  top that prints without support. It also says about how much plastic the print takes.
+- **Colours for printing:** export a 3MF with a part for each colour, cut a shape into
+  **Colours by height**, or turn a picture into a **Filament painting** made of a few thin
+  layers of plastic.
+- **Slice inside the app:** **Slice for printing** shows the layers, the print time and the
+  plastic used, and saves G-code. It is a basic slicer with no supports, and its G-code has not
+  yet been run on a real printer; see the limitations below.
+- **Values:** give a number a name, such as `wall = 2`, and type the name into any size box.
+  Change the value and every size that uses it follows.
+- **Texture:** knurling, ribs, honeycomb, leather, weave or a pattern from a picture on the
+  faces of a shape, as real geometry that prints as it looks.
+
+All of it is under **More tools**, and in the search (`Ctrl+K`). [HELP.md](HELP.md#getting-ready-to-print)
+says how to use each one.
+
 ## Update: 20 December 2026 (version 2.10.0)
 
 New in version 2.10.0, six tools for 3D Design:
@@ -502,8 +528,23 @@ This is the list of features. For how to use each tool, see **[HELP.md](HELP.md)
     slicing view that hides everything above a height.
   - **Shaders:** matte, glossy, faceted, wireframe, X-ray, and normals looks per shape.
 - **Print check:** before exporting, find shapes that are not closed solids, parts
-  floating above the plate, thin walls, steep overhangs, and designs too big for
-  your printer bed, with a one-click fix for resting the design on the plate.
+  floating above the plate, thin walls, steep overhangs, round holes lying on their side,
+  parts that nearly touch, and designs too big for your printer bed. Each finding can be
+  shown in the view, and there are one-click fixes: rest the design on the plate, split it
+  to fit the bed, or give sideways holes a pointed top. An estimate of the plastic used, in
+  grams and metres.
+- **My printer and the fit test:** the bed, nozzle, layer height, plastic, walls and infill
+  of your printer, and the gap its parts need to slide together, measured with a printed
+  test piece. Generators, split pegs and sockets start with that gap.
+- **Fit one part into another** (a socket with room on every side) and **Cut out a test
+  piece** (print one joint before the whole design).
+- **Slice for printing:** a basic slicer inside the app, with a layer preview, print time,
+  plastic used and G-code in plain Marlin style. No supports.
+- **Colours for printing:** a 3MF with a part for each colour, **Colours by height** with
+  filament changes, and **Filament painting** from a picture.
+- **Texture:** knurling, ribs, rings, bumps, honeycomb, leather, weave or a picture, on
+  flat faces or round a shape without a seam.
+- **Values:** named numbers used in size boxes, each with a slider, saved with the design.
 - **Open in slicer:** send the design straight to your slicer from the Export dialog.
 - A getting-started guide on first launch (reopen it from the **?** button).
 - Blocks and Bricks views.
@@ -828,6 +869,20 @@ DabbleCAD is an early project, not a claim of production certification.
   surface (Cruise places parts on a surface without blending them).
 - The print check is a quick geometric estimate, not a slicer. Imported meshes that
   are not closed solids fall back to a simpler grouping method.
+- The slicer in the app is basic: walls, infill, solid tops and bottoms, a skirt or brim.
+  It makes no supports, and it writes plain Marlin-style G-code (not for Bambu Lab
+  printers). The G-code is checked by automated tests but has not yet been
+  run on a real printer: look through the layers and watch the first print. Its print time is a
+  rough estimate.
+- The 3MF with a part for each colour was read by Bambu Studio's command line as one object
+  that holds every colour as a body of its own. Giving each part a filament in a slicer's
+  window has not yet been tried by hand.
+- Filament painting works from a rough "hides in" figure for each filament, which differs
+  between makers. Expect to adjust it after a first print. Colours by height and filament
+  painting on a printer with one nozzle mean changing the filament by hand at each stop.
+- A texture turns the shape into a mesh of up to about 250,000 triangles. A raised texture
+  makes the shape bigger by its depth.
+- A fit measured with the fit test holds for that printer, plastic and slicer settings.
 - Generator threads use a rounded printable profile, not a machined ISO thread. Print
   a bolt and nut pair and adjust the clearance before relying on a fit.
 - Complex imported geometry and advanced SVG/DXF/3MF features need inspection.

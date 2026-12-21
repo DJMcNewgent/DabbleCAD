@@ -9,12 +9,13 @@ import { splitWithPegs, deformMesh, wrapMesh, sweepPath, footprint, arrangeOnBed
 import { getGeometry } from '../core/geometry.js';
 import { extrusionNode } from '../core/io.js';
 import { encodeGif } from '../core/gif.js';
+import { fitGap } from '../core/printer.js';
 
 const AXES = ['x', 'y', 'z'];
 const fmt = (v) => +(+v).toFixed(2);
 
 /** A number box bound to state[key]; expressions such as "25.4*2" work in it. */
-function num(state, key, label, { min = -1e6, max = 1e6, step = 1, title = '' } = {}, onChange = null) {
+export function num(state, key, label, { min = -1e6, max = 1e6, step = 1, title = '' } = {}, onChange = null) {
   const input = calcInput(h('input', { class: 'input', type: 'number', min, max, step, value: state[key], title }));
   input.dataset.key = key;
   input.addEventListener('change', () => {
@@ -27,7 +28,7 @@ function num(state, key, label, { min = -1e6, max = 1e6, step = 1, title = '' } 
   return h('label', { class: 'field' }, h('span', {}, label), input);
 }
 
-function choice(state, key, label, options, onChange = null) {
+export function choice(state, key, label, options, onChange = null) {
   const sel = h('select', { class: 'select' }, ...options.map(([v, t]) => h('option', { value: v }, t)));
   sel.value = state[key];
   sel.dataset.key = key;
@@ -36,7 +37,7 @@ function choice(state, key, label, options, onChange = null) {
   return h('label', { class: 'field' }, h('span', {}, label), sel);
 }
 
-function tick(state, key, label, onChange = null) {
+export function tick(state, key, label, onChange = null) {
   const box = h('input', { type: 'checkbox' });
   box.checked = !!state[key];
   box.dataset.key = key;
@@ -44,11 +45,11 @@ function tick(state, key, label, onChange = null) {
   return h('label', { class: 'check' }, box, h('span', {}, label));
 }
 
-const actions = (m, label, run) => h('div', { class: 'modal-actions' },
+export const actions = (m, label, run) => h('div', { class: 'modal-actions' },
   button({ label: 'Cancel', cls: 'btn-outline', onClick: () => m.close() }),
   button({ label, cls: 'btn-primary', onClick: run }));
 
-const moved = (M, dx, dy, dz) => {
+export const moved = (M, dx, dy, dz) => {
   const v = Float32Array.from(M.v);
   for (let i = 0; i < v.length; i += 3) { v[i] += dx; v[i + 1] += dy; v[i + 2] += dz; }
   return { ...M, v };
@@ -61,7 +62,7 @@ function oneShape(app, what) {
   return nodes[0];
 }
 
-async function work(app, fn) {
+export async function work(app, fn) {
   try { return await app.editor._busy(fn); } catch (err) { toast(err.message || String(err), 'warn', 6000); return null; }
 }
 
@@ -174,7 +175,7 @@ export function splitDialog(app) {
   const ed = app.editor, node = oneShape(app, 'split');
   if (!node) return null;
   const box = ed.worldBounds([node]);
-  const state = { axis: 'z', pos: 0, style: 'dowel', diameter: 4, length: 8, clearance: 0.2, count: 2, gap: 5 };
+  const state = { axis: 'z', pos: 0, style: 'dowel', diameter: 4, length: 8, clearance: fitGap(), count: 2, gap: 5 };
   const range = () => [box.min[state.axis], box.max[state.axis]];
   const centre = () => { const [lo, hi] = range(); state.pos = fmt((lo + hi) / 2); };
   centre();

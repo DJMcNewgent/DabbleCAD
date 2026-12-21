@@ -22,6 +22,7 @@ On a Mac, use `Cmd` wherever this page says `Ctrl`.
   - [Sketch, Scribble and Picture relief](#sketch-scribble-and-picture-relief)
   - [Generators](#generators)
   - [More tools](#more-tools)
+  - [Getting ready to print](#getting-ready-to-print)
   - [Mesh tools](#mesh-tools)
   - [Looking around](#looking-around)
   - [Import and Export](#import-and-export)
@@ -222,7 +223,48 @@ Open **More tools** on the toolbar.
 | **Sweep along an outline** | Runs a round, square or flat bar, or a tube, along the outline of a Sketch or Scribble. |
 | **Exploded view** | A slider spreads the parts apart so you can see how they fit. Only the picture changes. |
 | **Turntable animation (GIF)** | Saves a looping picture of the view turning once. |
+| **Fit test, sockets, print check, slicing, colours, textures, values** | See [Getting ready to print](#getting-ready-to-print). |
 | **Lessons** | Three short walk-throughs: a first shape, a hole, and getting ready to print. |
+
+### Getting ready to print
+
+These tools are in **More tools**, and in the search (`Ctrl+K`).
+
+**My printer** (also in **Settings > 3D printing**) keeps what the app knows about your
+printer: the size of the bed, the nozzle, the layer height, the plastic, the number of
+walls, the infill, and the **gap for a sliding fit**. The print check, the split tools,
+the weight estimate and the slicer all read it.
+
+**Fit test** finds that gap. Add the test piece (a plate with a row of holes, each a
+little bigger than the last, and a pin), print it once, and tell the app which hole the
+pin slid into. From then on new lids, hinges, knobs, nuts, screw holes, split pegs and
+sockets start with that gap. Shapes you have already made keep the clearance they have.
+
+| Tool | What it does |
+| --- | --- |
+| **Fit one part into another** | Select two shapes: the part that goes in, and the shape it goes into. Put the part where it should sit, set the room on every side (it starts at your printer's gap) and, if you like, the side it goes in from. The bigger shape gets a socket that the part fits. |
+| **Cut out a test piece** | Click a joint, a thread or a detail. The part of the design inside a box round that point is copied and set down beside the design, so you can print the small piece first. The design itself is not changed. |
+| **Print check** | Looks for shapes that are not closed, parts floating above the plate, thin walls, steep overhangs, round holes lying on their side, parts that nearly touch, and designs too big for the bed. **Show** lights the place up in the view. Where there is a fix, a button does it: drop the part onto the plate, split it to fit the bed, give sideways holes a pointed top that prints without support (holes made in the app with a cylinder set to Hole), or arrange the parts. It also says about how much plastic the print takes, in grams and metres. |
+| **Slice for printing** | Cuts the design into layers inside the app. Drag the slider to look through the layers, read the print time and the plastic used, and **Save G-code**. See the limits below. |
+| **Colours by height** | Cuts one shape into bands of colour, from the bottom up. On a printer with one nozzle, that is a filament change at each height: the app's slicer adds the stops. |
+| **Filament painting** | Turns a photo or drawing into a flat picture made of a few layers of filament, where the thickness of the plastic at each point sets the shade. Choose the filaments from the plate up, darkest first. The app tells you at which heights to change filament. |
+| **Texture** | Puts a pattern on the faces of a shape as real geometry, so it prints as it looks: knurling, ribs, rings, bumps, honeycomb, leather, weave, or a pattern from a picture. Set the size of one repeat and the depth, and whether it is raised or cut in. On a round shape it can go round without a seam. The shape becomes a mesh. |
+| **Values** | Give a number a name, such as `wall = 2`, and type the name into any size box in the Shape panel: `wall`, or a sum such as `wall*2 + 1`. Change the value (there is a slider for each) and every size that uses it follows. The values are saved with the design. |
+
+**Limits to know about**
+
+- The slicer in the app is a basic one: walls, infill, solid tops and bottoms, and a skirt
+  or brim. It makes **no supports**, and its G-code is plain Marlin style, as most hobby
+  printers read. It is not for Bambu Lab printers. Its G-code has been checked by tests
+  but **has not yet been run on a real printer**: look through the layers, and watch the
+  first print. For anything demanding, use **Open in slicer** or export a file.
+- A design in several colours whose colours share layers needs a multi-colour printer.
+  Export it as 3MF with **A part for each colour** ticked and give each part its filament
+  in your slicer.
+- The "hides in" figure of each filament in **Filament painting** is a rough starting
+  value. It differs from one maker's plastic to the next, so expect to adjust it.
+- The weight in the print check is an estimate from the walls and infill of **My
+  printer**; the slicer's figure is closer.
 
 ### Mesh tools
 
@@ -269,8 +311,12 @@ pictures, and `.dabble` designs. A STEP file keeps its parts, their names and th
 
 **Export** (`Ctrl+E`) saves STL, 3MF, OBJ, GLB, SVG outlines, PNG pictures and `.dabble`.
 
-- **Print check** looks for problems before you print: shapes that are not closed, parts
-  floating above the plate, thin walls, steep overhangs, and designs too big for your printer.
+- **Print check** looks for problems before you print, shows where they are and fixes
+  some of them. See [Getting ready to print](#getting-ready-to-print).
+- **A part for each colour, for a multi-colour printer (3MF)** saves a 3MF file in which
+  each colour of the design is a part of its own, so that a slicer can give each part a
+  filament.
+- **Slice…** cuts the design into layers inside the app and saves G-code.
 - **Open in slicer** sends the design straight to your slicing program (desktop only).
 - **A separate file for each part** saves every shape as its own file, together in one `.zip`.
 - **Drawing .PDF / .SVG** makes a sheet with top, front and side views and the overall sizes.
@@ -430,7 +476,8 @@ Open **Settings** with the cog.
   it in so that everyone gets it.
 - Also here: **Appearance** (the dark or light look), **Graphics** (quality, shadows and
   edges), **Navigation**, **Files** (auto-save, version history, and the folder that
-  exported files go to) and, on a computer, **3D printing** (your slicer) and **Updates**.
+  exported files go to), **3D printing** (**My printer** and, on a computer, your slicer)
+  and, on a computer, **Updates**.
 
 ## Touch screens and pens
 

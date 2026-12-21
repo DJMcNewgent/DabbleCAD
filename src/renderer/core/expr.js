@@ -10,14 +10,24 @@ const FUNCS = {
 // length units, in millimetres
 const UNITS = { mm: 1, cm: 10, m: 1000, in: 25.4, inch: 25.4, inches: 25.4, '"': 25.4, ft: 304.8, "'": 304.8, mil: 0.0254, thou: 0.0254 };
 
+/** Words the calculator already knows, which a named value cannot take. */
+export const RESERVED_NAMES = new Set(['pi', ...Object.keys(FUNCS), ...Object.keys(UNITS).filter((u) => /^[a-z]+$/.test(u))]);
+
+// the named values of the design that is open ("wall", "gap"...): every number box can use them
+let scope = {};
+/** Give the calculator the named values of the design: { name: number }, names in lower case. */
+export function setScope(vars) { scope = vars || {}; }
+
 /**
- * Work out a typed number. Returns { value, unit } where `unit` is true when a length unit
- * was written (the value is then in millimetres), or null when the text is not a sum.
+ * Work out a typed number. Returns { value, unit, names } where `unit` is true when a length unit
+ * was written (the value is then in millimetres) and `names` lists the named values the sum
+ * used, or null when the text is not a sum.
  */
-export function evaluate(text) {
+export function evaluate(text, vars = scope) {
   const src = String(text == null ? '' : text).trim().replace(/,/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
   if (!src) return null;
   let i = 0, usedUnit = false;
+  const names = [];
   const ws = () => { while (i < src.length && /\s/.test(src[i])) i += 1; };
   const fail = () => { throw new Error('bad expression'); };
 
@@ -47,13 +57,18 @@ export function evaluate(text) {
       return unit(v);
     }
     if (/[a-z]/i.test(ch || '')) {
-      const m = /^[a-z]+/i.exec(src.slice(i));
+      const m = /^[a-z_][a-z0-9_]*/i.exec(src.slice(i));
       const name = m[0].toLowerCase();
       i += name.length;
       if (name === 'pi') return unit(Math.PI);
       const fn = FUNCS[name];
       ws();
-      if (!fn || src[i] !== '(') fail();
+      if (!fn || src[i] !== '(') {
+        // a named value of the design
+        if (fn || !vars || !(name in vars) || !isFinite(vars[name])) fail();
+        if (!names.includes(name)) names.push(name);
+        return +vars[name];
+      }
       i += 1;
       const args = [sum()];
       ws();
@@ -98,14 +113,14 @@ export function evaluate(text) {
   // "1/4in" means a quarter of an inch: a single unit at the very end covers the whole sum
   const tail = /^(.*[\d.)\s])\s*(inches|inch|thou|mil|mm|cm|in|ft|m|"|')$/i.exec(src);
   if (tail) {
-    const inner = evaluate(tail[1]);
-    if (inner && !inner.unit) return { value: inner.value * UNITS[tail[2].toLowerCase()], unit: true };
+    const inner = evaluate(tail[1], vars);
+    if (inner && !inner.unit) return { value: inner.value * UNITS[tail[2].toLowerCase()], unit: true, names: inner.names };
   }
   try {
     const value = sum();
     ws();
     if (i < src.length || !isFinite(value)) return null;
-    return { value, unit: usedUnit };
+    return { value, unit: usedUnit, names };
   } catch {
     return null;
   }
@@ -127,9 +142,11 @@ export function calcInput(input) {
   input.inputMode = 'decimal';
   input.autocomplete = 'off';
   input.spellcheck = false;
-  if (!input.title) input.title = 'You can type a sum, such as 25.4*2 or 10+2.5';
+  if (!input.title) input.title = 'You can type a sum, such as 25.4*2 or 10+2.5, or the name of a value';
   input.addEventListener('change', () => {
     const r = evaluate(input.value);
+    // a sum that used a named value is kept, so the box can follow the value later
+    if (r && r.names.length) input.dataset.formula = input.value.trim(); else delete input.dataset.formula;
     if (r) input.value = String(Math.round(r.value * 1e6) / 1e6);
   }, true);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
