@@ -14,7 +14,8 @@ const mode = process.argv[2] || 'selftest';
 const out = path.resolve(process.argv[3] || path.join(root, 'release', 'ipad-check'));
 const app = path.join(root, 'iOS', 'App', 'build', 'Build', 'Products', 'Debug-iphonesimulator', 'App.app');
 const id = require('../capacitor.config.json').appId;
-const LIMIT_MS = 8 * 60 * 1000;
+// (a simulator of a new iPadOS on a shared runner can take seven minutes; the old limit was eight)
+const LIMIT_MS = 15 * 60 * 1000;
 
 const sim = (args, { quiet = false, allowFail = false } = {}) => {
   const res = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });

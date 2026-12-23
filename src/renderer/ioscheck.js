@@ -16,7 +16,8 @@ export async function run(app, mode) {
   const out = { mode, fails: [], info: {} };
   const check = (name, ok, info) => { if (!ok) out.fails.push(name + (info !== undefined ? ' -> ' + JSON.stringify(info) : '')); };
   const step = async (name, fn) => {
-    try { await fn(); } catch (err) { out.fails.push(name + ' threw: ' + (err && err.stack ? err.stack : err)); }
+    // (Safari's stack does not hold the message, so both are written)
+    try { await fn(); } catch (err) { out.fails.push(name + ' threw: ' + (err && err.message ? err.message + '\n' : '') + (err && err.stack ? err.stack : err)); }
   };
   // start from a clean screen: the welcome guide is open on a first start
   for (let i = 0; i < 4 && document.querySelector('.modal-backdrop'); i++) {
@@ -205,7 +206,8 @@ async function shot(name) {
   for (let i = 0; i < 3; i++) await frame();
   await wait(700);
   await plugin('writeText', { path: 'check/shot.json', text: JSON.stringify({ name }) });
-  for (let i = 0; i < 200; i++) {
+  // (taking a picture of the simulator can take more than half a minute on a shared runner)
+  for (let i = 0; i < 800; i++) {
     await wait(150);
     if ((await plugin('readText', { path: 'check/shot.json' })).text === null) return;
   }
