@@ -19,6 +19,11 @@
    "code": "ru",
    "name": "Русский",
    "done": 100
+  },
+  {
+   "code": "tr",
+   "name": "Türkçe",
+   "done": 100
   }
  ]
 }
