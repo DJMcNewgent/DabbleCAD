@@ -209,7 +209,10 @@ async function shot(name) {
   // (taking a picture of the simulator can take more than half a minute on a shared runner)
   for (let i = 0; i < 800; i++) {
     await wait(150);
-    if ((await plugin('readText', { path: 'check/shot.json' })).text === null) return;
+    // (a read at the moment the build removes the file fails: "couldn't be opened". Ask again.)
+    let text;
+    try { text = (await plugin('readText', { path: 'check/shot.json' })).text; } catch { continue; }
+    if (text === null) return;
   }
   throw new Error('No picture was taken of ' + name);
 }
