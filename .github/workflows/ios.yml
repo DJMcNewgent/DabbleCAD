@@ -25,7 +25,9 @@ permissions:
 jobs:
   ipad:
     name: iPad
-    runs-on: macos-15
+    # Apple takes uploads built with the iOS 27 SDK only from April 2027, so this runs on
+    # GitHub's image that carries Xcode 27.
+    runs-on: xcode-27
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -33,11 +35,18 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: Use the newest Xcode on the runner
+      # A beta or release candidate also has links with plain names (Xcode_27.3.app), so each
+      # name is followed to the app it really is before the unfinished ones are left out. The
+      # version is read from the app itself: the first release of a year is named Xcode_27.app.
+      - name: Use the newest finished Xcode on the runner
         run: |
           set -euo pipefail
-          ls -d /Applications/Xcode*.app
-          newest="$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|candidate' | sort -V | tail -n 1)"
+          ls -ld /Applications/Xcode*.app
+          newest="$(for app in /Applications/Xcode_*.app; do
+            real="$(cd "$app" && pwd -P)"
+            echo "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$real/Contents/version.plist") $real"
+          done | sort -u | grep -viE 'beta|candidate' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -d' ' -f2-)"
+          echo "Chosen: $newest"
           sudo xcode-select -s "$newest"
           xcodebuild -version
           xcrun simctl list runtimes
