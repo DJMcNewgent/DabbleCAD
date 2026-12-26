@@ -18,10 +18,11 @@ import { traceMask, imageToMask, polysBounds } from './trace.js';
 import { readStep } from './step.js';
 
 export const IMPORT_FILTERS = [
-  { name: 'All supported files', extensions: ['stl', 'step', 'stp', 'obj', 'glb', 'gltf', '3mf', 'ply', 'svg', 'png', 'jpg', 'jpeg', 'dabble'] },
+  { name: 'All supported files', extensions: ['stl', 'step', 'stp', 'obj', 'glb', 'gltf', '3mf', 'ply', 'svg', 'png', 'jpg', 'jpeg', 'dabble', 'gcode', 'gc', 'nc', 'ngc', 'cnc', 'tap'] },
   { name: '3D models', extensions: ['stl', 'step', 'stp', 'obj', 'glb', 'gltf', '3mf', 'ply'] },
   { name: 'Vector and images', extensions: ['svg', 'png', 'jpg', 'jpeg'] },
   { name: 'DabbleCAD designs', extensions: ['dabble'] },
+  { name: 'G-code, for the Laser or CNC workspace', extensions: ['gcode', 'gc', 'nc', 'ngc', 'cnc', 'tap'] },
 ];
 
 const text = (buf) => new TextDecoder().decode(buf);

@@ -8,7 +8,7 @@ import { exportModel } from '../core/io.js';
 import { traceMask } from '../core/trace.js';
 import {
   LAYER_COLORS, flatten, boundsOf, mul, translate, rotation, about, cloneShape, layerOf, defaultLayer,
-  makeRect, makeText, makeImage, makeGroup, pathFromPolys,
+  makeRect, makeText, makeImage, makeGroup, makePath, pathFromPolys,
 } from './model.js';
 import { booleanOp, offsetPolys, maskFromImage, IMAGE_MODES } from './ops.js';
 import { importSVG, importDXF, importLBRN, exportSVG, exportDXF } from './io.js';
@@ -43,6 +43,26 @@ function placeNew(ws, shapes) {
   const fit = mul(translate(m.bedW / 2 - b.cx * k, m.bedH / 2 - b.cy * k), [k, 0, 0, k, 0, 0]);
   for (const s of shapes) s.m = mul(fit, s.m);
   if (k !== 1) toast(`Scaled to ${Math.round(k * 100)}% to fit the work area`, 'warn', 4000);
+}
+
+/**
+ * Put the lines of a G-code file (see gcodeLines in cnc/gcode.js) into the drawing. They land
+ * where the file has them, measured from the machine's zero; a file that does not lie on the work
+ * area that way is set in the middle of it.
+ */
+export function addGcodeLines(ws, name, res) {
+  if (!res.lines.length) { toast(`There are no cutting moves in ${name}`, 'warn', 5000); return null; }
+  if (res.tooMany) { toast('This file has too many lines to add to the drawing. It can still be run as it is.', 'warn', 7000); return null; }
+  const layer = ws.doc.currentLayer || 0;
+  const sub = (l) => ({ closed: l.closed, nodes: l.pts.map((p) => { const [x, y] = ws.fromGcodePoint(p[0], p[1]); return { x, y }; }) });
+  // a shape for each line while that stays easy to work with, one shape for a file with very many
+  const shapes = res.lines.length <= 400 ? res.lines.map((l) => makePath(layer, [sub(l)])) : [makePath(layer, res.lines.map(sub))];
+  const out = shapes.length > 1 ? [makeGroup(shapes)] : shapes;
+  const b = boundsOf(out), m = ws.machine;
+  if (b && (b.x0 < -0.01 || b.y0 < -0.01 || b.x1 > m.bedW + 0.01 || b.y1 > m.bedH + 0.01)) placeNew(ws, out);
+  ws.add(out); ws.setTool('select');
+  toast(`Added the lines of ${name} to the drawing`);
+  return out;
 }
 
 export async function importFiles(ws, files) {

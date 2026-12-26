@@ -1,3 +1,24 @@
+Version 2.12.0 imports G-code files made in other programs.
+
+- **Import G-code (laser and CNC).** **Import** now takes G-code files: `.gcode`, `.nc`, `.ngc`, `.cnc`, `.tap` and `.gc`. Dropping the file on the window does the same. The app shows the path the file follows, its size and about how long it runs, and asks what to do with it.
+- **Run it as it is.** In the CNC workspace the file opens in the **Machine** tab, where you can look at it in 3D and run it. In the Laser workspace it is sent to the laser.
+- **Or add its lines to the drawing.** The lines the file cuts are drawn where the file has them, measured from the machine's zero; if they do not lie on the work area that way, they are set in the middle of it. You can then move them, change them, and cut or burn them with your own bit, power and speeds. A cut that is made in several passes comes in as one line.
+- In the 3D workspace, **Import** asks whether a G-code file is for the Laser or the CNC workspace and opens it there.
+
+**Good to know**
+
+- The lines are where the middle of the bit or the beam moves, not the outline of the part. For a part that was cut out with a 6 mm bit, the line lies 3 mm outside the part. In the CNC workspace, give the lines an **Engrave** toolpath, or **Cut out** *on the line*, to cut the same path again.
+- Which moves count as cutting is read from the file: for a laser, the moves with the beam on; for a router, the moves below Z0. A file whose Z0 is on the machine bed instead of on top of the material has no moves below Z0, so all its feed moves are drawn, including any that are made in the air.
+- Depths, speeds and power are not brought into the drawing, only the lines. Running the file as it is keeps all of them.
+- A file with very many lines, such as an engraving, can only be run, not added to the drawing.
+- The CNC Machine tab's **Open G-code file** already took these files; what is new is that **Import** takes them, in every workspace, and that their lines can be drawn. The laser's **Run G-code file** now also lists `.ngc`, `.cnc` and `.tap` files.
+- The import was checked by automated tests with small files written for the tests. It **has not yet been tried with files from other CAM programs**, and nothing was run on a real machine. Look at the path before you run a file, and stay by the machine.
+- The 21 texts that are new in this version were translated into German, Spanish, French, Russian and Turkish without a native speaker reading them.
+- The Android and iPad apps use the same code for this. It was not tried by hand on a tablet.
+
+Download `DabbleCAD-2.12.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.11.1 makes the Mac downloads open without a warning, adds Turkish, and lets a laser or CNC machine go to its home position when a job is done.
 
 - **Mac: signed and notarized.** The Mac downloads are now signed with an Apple Developer ID and notarized by Apple. macOS no longer says it "could not verify" DabbleCAD, and there is no need to go to **System Settings > Privacy & Security** to allow it. This holds for both the Apple Silicon and the Intel download.

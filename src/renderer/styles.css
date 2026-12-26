@@ -693,6 +693,9 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .cm-lamp.on { border-color: #40c057; }
 .cm-lamp.on i { background: #40c057; box-shadow: 0 0 6px #40c057; }
 .cm-checklist { margin: 0 0 10px; padding-left: 20px; line-height: 1.7; }
+.gcode-preview { display: block; width: 100%; height: auto; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+.gcode-choices { color: var(--muted); line-height: 1.5; }
+.gcode-choices li + li { margin-top: 4px; }
 
 /* ---------- small screens: tablets and phones ---------- */
 .topbar, .toolbar, .workspace-bar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }

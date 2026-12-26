@@ -3,7 +3,7 @@ import { h, clear, button, icon, toast, popupMenu, promptDialog, modal } from '.
 import { platform } from '../platform.js';
 import { SerialTransport, WebSocketTransport, TcpTransport } from './device.js';
 import { GrblSim } from './grblsim.js';
-import { parseGcode, cleanLines, resumeLines, formatTime } from './gcode.js';
+import { parseGcode, cleanLines, resumeLines, formatTime, GCODE_EXTENSIONS } from './gcode.js';
 import { STATE_HELP } from './grblcodes.js';
 import { PathView3D } from './view3d.js';
 import * as wizards from './wizards.js';
@@ -412,7 +412,7 @@ export class MachinePanel {
   }
 
   async openFile() {
-    const files = await platform.openDialog({ title: 'Open G-code', filters: [{ name: 'G-code', extensions: ['gcode', 'nc', 'gc', 'tap', 'ngc', 'cnc', 'txt'] }] });
+    const files = await platform.openDialog({ title: 'Open G-code', filters: [{ name: 'G-code', extensions: [...GCODE_EXTENSIONS, 'txt'] }] });
     if (!files.length) return;
     this.loadProgram({ name: files[0].name, text: new TextDecoder().decode(files[0].data) });
     toast('Loaded ' + files[0].name);

@@ -40,6 +40,7 @@ import { STEP_EXTENSIONS, isStepName } from './core/step.js';
 import { exportDrawing } from './core/drawing.js';
 import { LaserWorkspace } from './laser/workspace.js';
 import { CncWorkspace } from './cnc/workspace.js';
+import { isGcodeName } from './cnc/gcode.js';
 import { VisualCncWorkspace } from './cnc/visual.js';
 
 const SNAPS = [0, 0.1, 0.25, 0.5, 1, 2, 5];
@@ -825,12 +826,29 @@ export class App {
   }
 
   // ---------------------------------------------------------------- import / export
+  /** A G-code file in the 3D workspace: ask which machine it is for, and hand it to that workspace. */
+  openGcodeFile(file) {
+    const m = modal({ title: 'G-code file', width: 480 });
+    const go = (mode, ws) => { m.close(); this.setViewMode(mode); ws.importData([file]); };
+    m.body.append(
+      h('p', { class: 'modal-text' }, `${file.name} is G-code: the moves a machine makes. It opens in the workspace of that machine, where you can look at its path, run it, or add its lines to a drawing.`),
+      h('div', { class: 'modal-actions' },
+        button({ label: 'Cancel', cls: 'btn-outline', onClick: () => m.close() }),
+        button({ label: 'Open in the Laser workspace', icon: 'laser', cls: 'btn-outline', onClick: () => go('laser', this.laser) }),
+        button({ label: 'Open in the CNC workspace', icon: 'cncMachine', cls: 'btn-primary', onClick: () => go('cnc', this.cnc) })),
+    );
+    return m;
+  }
+
   async importDialog() {
     const files = await platform.openDialog({ title: 'Import', filters: IMPORT_FILTERS, multi: true });
     if (files.length) await this.importData(files);
   }
 
   async importData(files) {
+    // G-code is for a machine, not a 3D shape: it opens in the workspace of that machine
+    const gcode = files.find((f) => isGcodeName(f.name));
+    if (gcode) { this.openGcodeFile(gcode); files = files.filter((f) => !isGcodeName(f.name)); if (!files.length) return; }
     const ed = this.editor;
     if (this.meshMode.active) await this.exitMeshMode(true);
     const res = await ed._busy(() => importFiles(files, { fitTo: Math.max(ed.doc.workplane.width, ed.doc.workplane.length) }));

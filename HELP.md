@@ -308,6 +308,8 @@ out, and perspective.
 
 **Import** takes STL, STEP, OBJ, GLB/glTF, 3MF and PLY models, SVG drawings, PNG and JPG
 pictures, and `.dabble` designs. A STEP file keeps its parts, their names and their colours.
+A G-code file is for a machine, not a 3D shape: the app asks whether to open it in the Laser
+or the CNC workspace.
 
 **Export** (`Ctrl+E`) saves STL, 3MF, OBJ, GLB, SVG outlines, PNG pictures and `.dabble`.
 
@@ -343,6 +345,11 @@ each colour (layer) its settings, and save G-code or run the laser.
 **Top bar:**
 
 - **Import** (`Ctrl+I`): SVG, DXF and pictures. It also opens LightBurn projects.
+  A **G-code file** (`.gcode`, `.nc`, `.ngc`, `.cnc`, `.tap` or `.gc`) can be imported too,
+  or dropped on the window. The app shows the path of the file and asks what to do with it:
+  **Run it on the laser** sends the file as it is, and **Add its lines to the drawing** draws
+  the lines the beam follows, so you can change them and burn them with your own settings.
+  A file with very many lines, such as an engraving, can only be run.
 - **Export:** Save G-code, save G-code as tiles (for a design bigger than the bed), SVG, DXF.
 - **Cube button:** brings in the outline of your 3D design where it meets the workplane.
 - **Arrange:** align, distribute, move to the centre or a corner, flip, rotate, bring to
@@ -408,6 +415,13 @@ and **Machine**, where you run the router.
 - **3D preview** (`Alt+P`) carves the material on screen. Play it or drag the slider.
 - **Save G-code** writes a file for your controller. **Send to machine** loads the job on
   the Machine half.
+- **Import** (`Ctrl+I`) also takes a **G-code file** made in another program (`.gcode`,
+  `.nc`, `.ngc`, `.cnc`, `.tap` or `.gc`); so does dropping the file on the window. The
+  app shows the path of the file and asks what to do with it: **Open it in the Machine
+  tab** to look at it in 3D and run it as it is, or **Add its lines to the drawing**. The
+  lines are where the middle of the bit moves, not the outline of the part: give them an
+  Engrave or a Cut out *on the line* toolpath to cut the same path with your own bit, depth
+  and speeds. With the Machine half open, the file goes straight there.
 
 **Machine**
 

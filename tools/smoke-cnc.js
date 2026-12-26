@@ -314,9 +314,62 @@ check('reloaded', ws.doc.toolpaths.length === 5 && ws.doc.shapes.length === 6 &&
 app._markDirty(); await app.flushSave(true);
 const text2 = await window.dabbleNative.loadDesign(app.designId);
 check('in-design-file', JSON.parse(text2).cnc && JSON.parse(text2).cnc.toolpaths.length === 5);
+// ---- a G-code file through Import: its lines can go into the drawing, or it opens in the Machine tab
+const router = 'G21 G90\nM3 S12000\nG0 Z5\nG0 X10 Y10\nG1 Z-1 F200\nG1 X50 F900\nG1 Y40\nG1 X10\nG1 Y10\nG1 Z-2 F200\nG1 X50 F900\nG1 Y40\nG1 X10\nG1 Y10\nG0 Z5\nG0 X70 Y20\nG1 Z-1\nG2 X70 Y20 I10 J0\nG0 Z5\nM5\nM30\n';
+{
+  const enc = (t) => new TextEncoder().encode(t).buffer;
+  const dialog = () => { const all = document.querySelectorAll('.modal-backdrop'); return all[all.length - 1] || null; };
+  const press = (label) => { const b = dialog() && [...dialog().querySelectorAll('button')].find((x) => x.textContent.trim() === label); if (b) b.click(); return !!b; };
+  const G = C.gcode;
+  // two passes of a square are one closed line; the circle is the other
+  const res = G.gcodeLines(G.parseGcode(router));
+  check('gcode-lines-router', res.mode === 'depth' && res.lines.length === 2 && res.lines.every((l) => l.closed) && res.lines[0].pts.length === 4 && near(res.bounds.x0, 10) && near(res.bounds.x1, 90, 0.05) && near(res.bounds.h, 30) && !res.tooMany, [res.mode, res.lines.map((l) => [l.closed, l.pts.length]), res.bounds]);
+  const inch = G.gcodeLines(G.parseGcode('G20 G90\nG1 X1 Y0 F10\nG1 X1 Y1\n'));
+  check('gcode-lines-inch', inch.mode === 'feed' && inch.lines.length === 1 && near(inch.lines[0].pts[2][1], 25.4), inch.lines);
+  // a feed move before the spindle starts does not make a router file a laser file
+  const late = G.gcodeLines(G.parseGcode('G21 G90\nG1 X5 Y5 F1000\nM3 S10000\nG1 Z-1 F200\nG1 X30 F900\nG0 Z5\nM5\n'));
+  check('gcode-lines-late-spindle', late.mode === 'depth' && late.lines.length === 1 && near(late.lines[0].pts[1][0], 30), [late.mode, late.lines]);
+  check('gcode-lines-limit', G.gcodeLines(G.parseGcode(router), { maxPoints: 10 }).tooMany === true);
+  check('gcode-names', ['a.NC', 'b.tap', 'c.ngc', 'd.cnc', 'e.gcode', 'f.gc'].every((n) => G.isGcodeName(n)) && !G.isGcodeName('g.svg') && !G.isGcodeName('h.txt'));
+  ws.setMode('design'); await wait(200);
+  const before = ws.doc.shapes.length, programBefore = panel.program;
+  ws.importData([{ name: 'plate.tap', data: enc(router) }]); await wait(250);
+  check('gcode-asks-in-design', !!dialog() && /plate\.tap/.test(dialog().textContent) && !!dialog().querySelector('canvas.gcode-preview') && panel.program === programBefore);
+  await shot('cnc-gcode-import');
+  check('gcode-add-button', press('Add its lines to the drawing')); await wait(250);
+  const added = ws.doc.shapes.slice(before), b = added.length ? L.model.boundsOf(added) : null;
+  // the lines lie where the file has them, measured from the job's X0 Y0
+  const p0 = ws.fromJob([10, 10]), p1 = ws.fromJob([90, 40]);
+  check('gcode-drawn', !dialog() && added.length === 1 && added[0].type === 'group' && added[0].children.length === 2 && b && near(b.x0, Math.min(p0[0], p1[0]), 0.05) && near(b.x1, Math.max(p0[0], p1[0]), 0.05) && near(b.y0, Math.min(p0[1], p1[1]), 0.05) && near(b.y1, Math.max(p0[1], p1[1]), 0.05), [added.length, b, p0, p1]);
+  ws.importData([{ name: 'plate.tap', data: enc(router) }]); await wait(250);
+  check('gcode-open-button', press('Open it in the Machine tab')); await wait(300);
+  check('gcode-to-machine', !dialog() && ws.mode === 'machine' && panel.program && panel.program.name === 'plate.tap' && panel.program.parsed.moves.length > 10, [ws.mode, panel.program && panel.program.name]);
+  // with the Machine tab open there is nothing to ask
+  ws.importData([{ name: 'second.ngc', data: enc(router) }]); await wait(250);
+  check('gcode-straight-to-machine', !dialog() && panel.program.name === 'second.ngc', panel.program.name);
+  // a file with no cutting moves can only be opened
+  ws.setMode('design'); await wait(200);
+  ws.importData([{ name: 'travel.nc', data: enc('G21 G90\nG0 X10 Y10\nG0 X20 Y5\n') }]); await wait(250);
+  const addBtn = dialog() && [...dialog().querySelectorAll('button')].find((x) => x.textContent.trim() === 'Add its lines to the drawing');
+  check('gcode-no-lines', !!addBtn && addBtn.disabled && /no cutting moves/.test(dialog().textContent));
+  press('Cancel'); await wait(150);
+  ws.doc.shapes = ws.doc.shapes.slice(0, before); ws.sel = []; ws.commit();
+}
 // the other workspaces are untouched
 document.querySelector('.btn[data-mode="laser"]').click(); await wait(300);
 check('laser-still-works', app.laser.active && !ws.active && getComputedStyle(app.cncRoot).display === 'none' && app.laser.doc.shapes.length === 0);
 document.querySelector('.btn[data-mode="workspace-3d"]').click(); await wait(300);
 check('3d-still-works', app.viewMode === 'design' && !document.getElementById('app').classList.contains('cnc-mode'));
+// G-code imported in the 3D workspace is handed to the workspace of the machine
+{
+  const enc = (t) => new TextEncoder().encode(t).buffer;
+  const dialog = () => { const all = document.querySelectorAll('.modal-backdrop'); return all[all.length - 1] || null; };
+  const press = (label) => { const b = dialog() && [...dialog().querySelectorAll('button')].find((x) => x.textContent.trim() === label); if (b) b.click(); return !!b; };
+  app.importData([{ name: 'part.cnc', data: enc(router) }]); await wait(250);
+  check('gcode-from-3d-asks', !!dialog() && /part\.cnc/.test(dialog().textContent) && app.viewMode === 'design');
+  check('gcode-from-3d-button', press('Open in the CNC workspace')); await wait(500);
+  check('gcode-from-3d', app.viewMode === 'cnc' && !!dialog() && /part\.cnc/.test(dialog().textContent) && !!dialog().querySelector('canvas.gcode-preview'), app.viewMode);
+  press('Cancel'); await wait(150);
+  check('gcode-dialogs-closed', !dialog());
+}
 return { fails, out };

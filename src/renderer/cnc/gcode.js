@@ -287,16 +287,18 @@ const WORD = /([A-Z])([+-]?\d*\.?\d+)/g;
 /**
  * Follow a G-code program and return the moves it makes (in mm).
  * Understands G0 G1 G2 G3 (XY arcs), G20 G21, G90 G91 and G53 is treated like any other move.
+ * Each move also carries `s`: the spindle speed or laser power that was switched on while it ran
+ * (M3, M4 or M106 with S), and 0 while it was off.
  */
 export function parseGcode(text) {
   const moves = [];
   const pos = [0, 0, 0];
-  let unit = 1, abs = true, motion = 0, feed = 0, seen = false;
+  let unit = 1, abs = true, motion = 0, feed = 0, seen = false, spin = false, power = 0;
   const stats = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity], cut: 0, rapid: 0, time: 0, lines: 0 };
   const add = (x, y, z, rapid, n) => {
     const len = Math.hypot(x - pos[0], y - pos[1], z - pos[2]);
     if (len < 1e-9) return;
-    moves.push({ x, y, z, rapid, feed, n });
+    moves.push({ x, y, z, rapid, feed, n, s: spin ? power : 0 });
     if (rapid) { stats.rapid += len; stats.time += (len / 3000) * 60; } else { stats.cut += len; stats.time += feed > 0 ? (len / feed) * 60 : 0; }
     pos[0] = x; pos[1] = y; pos[2] = z;
     if (!rapid) for (let k = 0; k < 3; k++) { if (pos[k] < stats.min[k]) stats.min[k] = pos[k]; if (pos[k] > stats.max[k]) stats.max[k] = pos[k]; }
@@ -312,7 +314,10 @@ export function parseGcode(text) {
       const v = parseFloat(m[2]);
       if (m[1] === 'G') g.push(v); else w[m[1]] = v;
       if ('XYZ'.includes(m[1])) hasAxis = true;
+      // spindle or laser on and off; a fan output (M106) is how some Marlin lasers are switched
+      if (m[1] === 'M') { if (v === 3 || v === 4) spin = true; else if (v === 5 || v === 107) spin = false; else if (v === 106) { spin = true; if (!/S/.test(line)) power = 255; } }
     }
+    if (w.S != null) power = w.S;
     let skip = false;
     for (const code of g) {
       if (code === 0 || code === 1 || code === 2 || code === 3) motion = code;
@@ -344,6 +349,73 @@ export function parseGcode(text) {
   }
   stats.time *= 1.12;
   return { moves, stats };
+}
+
+/** The endings a G-code file goes by. */
+export const GCODE_EXTENSIONS = ['gcode', 'gc', 'nc', 'ngc', 'cnc', 'tap'];
+export const isGcodeName = (name) => /\.(gcode|gc|nc|ngc|cnc|tap)$/i.test(String(name || ''));
+
+/**
+ * The lines a G-code program draws on the material, seen from above, for bringing a file into a
+ * drawing: `parsed` is what parseGcode returned. Which moves leave a mark is read from the file:
+ * where the power is switched within the feed moves (a laser), the moves with power; where the
+ * tool goes below Z0 (a router), the moves below it; otherwise every feed move. A line that is
+ * gone over again, as for a cut in several passes, is kept once. Points are in the file's own
+ * coordinates, in mm, with Y up.
+ */
+export function gcodeLines(parsed, { maxPoints = 150000 } = {}) {
+  const moves = parsed.moves, EPS = 1e-6;
+  let below = false, lit = 0, dark = 0;
+  let px = 0, py = 0, pz = 0;
+  for (const m of moves) {
+    if (!m.rapid && Math.hypot(m.x - px, m.y - py) > EPS) {
+      if (Math.min(m.z, pz) < -EPS) below = true;
+      if (m.s > 0) lit++; else dark++;
+    }
+    px = m.x; py = m.y; pz = m.z;
+  }
+  // a router file may make a move or two before its spindle starts: that is not a laser switching its beam
+  const mode = lit && dark && (dark > 2 || !below) ? 'power' : below ? 'depth' : 'feed';
+  const raw = [];
+  let cur = null;
+  px = 0; py = 0; pz = 0;
+  for (const m of moves) {
+    if (Math.hypot(m.x - px, m.y - py) > EPS) {
+      const marks = !m.rapid && (mode === 'power' ? m.s > 0 : mode === 'depth' ? Math.min(m.z, pz) < -EPS : true);
+      if (!marks) cur = null;
+      else { if (!cur) { cur = [[px, py]]; raw.push(cur); } cur.push([m.x, m.y]); }
+    } else cur = null; // a plunge or a lift: what follows is a new line, so that a second pass is seen as one
+    px = m.x; py = m.y; pz = m.z;
+  }
+  const lines = [], seen = new Set();
+  const bounds = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  let points = 0;
+  const key = (pts) => pts.map((p) => Math.round(p[0] * 100) + ',' + Math.round(p[1] * 100)).join(';');
+  for (const line of raw) {
+    // leave out points that lie on the straight line between their neighbours
+    const pts = [line[0]];
+    for (let i = 1; i < line.length; i++) {
+      const a = pts[pts.length - 1], b = line[i], c = line[i + 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-4) continue;
+      if (c) {
+        const dx = c[0] - a[0], dy = c[1] - a[1], len = Math.hypot(dx, dy);
+        const along = len > 1e-9 ? ((b[0] - a[0]) * dx + (b[1] - a[1]) * dy) / (len * len) : -1;
+        if (along > 0 && along < 1 && Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / len < 0.002) continue;
+      }
+      pts.push(b);
+    }
+    if (pts.length < 2) continue;
+    const k = key(pts);
+    if (seen.has(k)) continue;
+    seen.add(k); seen.add(key([...pts].reverse()));
+    const first = pts[0], last = pts[pts.length - 1];
+    const closed = pts.length > 3 && Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.002;
+    if (closed) pts.pop();
+    for (const [x, y] of pts) { if (x < bounds.x0) bounds.x0 = x; if (y < bounds.y0) bounds.y0 = y; if (x > bounds.x1) bounds.x1 = x; if (y > bounds.y1) bounds.y1 = y; }
+    points += pts.length;
+    lines.push({ closed, pts });
+  }
+  return { lines, points, mode, tooMany: points > maxPoints, bounds: lines.length ? { ...bounds, w: bounds.x1 - bounds.x0, h: bounds.y1 - bounds.y0 } : null };
 }
 
 /**

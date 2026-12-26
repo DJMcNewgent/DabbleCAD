@@ -9,7 +9,7 @@ import { depthMapStudio } from '../laser/depthmap.js';
 import { MODEL_EXTENSIONS, isModelName } from '../core/step.js';
 import { boxMakerDialog } from '../laser/boxmaker.js';
 import { computeToolpath, TOOLPATH_TYPES } from './cam.js';
-import { buildGcode, expandMoves, measure, toolLabel, toolKey, formatTime, POSTS } from './gcode.js';
+import { buildGcode, expandMoves, measure, toolLabel, toolKey, formatTime, POSTS, GCODE_EXTENSIONS, isGcodeName } from './gcode.js';
 import { DEFAULT_TOOLS, MATERIALS, recommend, setCustomMaterials } from './tooldb.js';
 import { CncDevice } from './device.js';
 import { Simulator } from './sim.js';
@@ -171,7 +171,7 @@ export class CncWorkspace extends LaserWorkspace {
     }
     this.toolbar = h('div', { class: 'toolbar laser-toolbar cnc-toolbar', role: 'toolbar', 'aria-label': 'CNC tools' },
       this.modeSeg, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF, pictures or an STL or STEP model (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures, an STL or STEP model, or a G-code file (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', shortcut: 'Ctrl+Shift+S', onClick: () => this.saveGcode() },
         { label: 'Save G-code as tiles (piece bigger than the machine)…', onClick: () => tileDialog(this, 'cnc') },
@@ -735,18 +735,28 @@ export class CncWorkspace extends LaserWorkspace {
   }
 
   async importDialog() {
-    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Drawings, pictures and 3D models', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', ...MODEL_EXTENSIONS] }] });
+    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Drawings, pictures, 3D models and G-code', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', ...MODEL_EXTENSIONS, ...GCODE_EXTENSIONS] }] });
     if (files.length) this.importData(files);
   }
 
-  /** Files dropped on the window: G-code goes to the Machine tab, a 3D model to the Depth Map Studio, everything else into the drawing. */
+  /**
+   * Files from Import, or dropped on the window. G-code goes straight to the Machine tab when that
+   * is open; in the Design tab the app asks whether to open it there or to put its lines into the
+   * drawing. A 3D model goes to the Depth Map Studio, everything else into the drawing.
+   */
   importData(files) {
-    const isGcode = (f) => /\.(gcode|nc|gc|tap|ngc|cnc)$/i.test(f.name);
+    const isGcode = (f) => isGcodeName(f.name);
     const g = files.find(isGcode);
-    if (g) { this.machinePanel.loadProgram({ name: g.name, text: new TextDecoder().decode(g.data) }); this.setMode('machine'); }
+    if (g && this.mode === 'machine') this._openProgram({ name: g.name, text: new TextDecoder().decode(g.data) });
+    else if (g) this.openGcodeFile(g);
     const rest = this._importModel(files.filter((f) => !isGcode(f)));
     return rest.length ? tools.importFiles(this, rest) : undefined;
   }
+  _openProgram(program) { this.machinePanel.loadProgram(program); this.setMode('machine'); }
+  _gcodeRun(program) {
+    return { label: 'Open it in the Machine tab', note: 'Open it in the Machine tab to look at the path and run the file as it is.', action: () => this._openProgram(program) };
+  }
+  fromGcodePoint(x, y) { return this.fromJob([x, y]); }
 
   /**
    * A 3D model cannot be drawn on flat material as it is: it is opened in the Depth Map Studio, which

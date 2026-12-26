@@ -9,6 +9,14 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 26 December 2026 (version 2.12.0)
+
+- **Import G-code files:** **Import** in the Laser and CNC workspaces now takes G-code made in
+  other programs (`.gcode`, `.nc`, `.ngc`, `.cnc`, `.tap`, `.gc`), as does dropping the file
+  on the window. The app shows the path of the file and asks what to do with it: run it as it
+  is (on the laser, or from the CNC **Machine** tab), or **add its lines to the drawing**, to
+  change them and cut them with your own settings. Asked for by a user.
+
 ## Update: 26 December 2026 (version 2.11.1)
 
 - **Mac downloads open without a warning:** from this version on, the Mac builds are signed
@@ -629,6 +637,8 @@ same design as your 3D work.
 - Preview, estimated job time, G-code export, and USB serial controls for
   GRBL-compatible machines.
 - SVG, DXF, and image import; SVG, DXF, and G-code export.
+- **G-code import:** a G-code file from another program can be run as it is, or its lines can
+  be added to the drawing to change them and burn them with your own settings.
 
 Set the work area, origin, and controller under **Device**. Software tests do not
 certify compatibility with every controller or machine. Inspect generated paths
@@ -682,8 +692,10 @@ is saved with the same design as your 3D and laser work.
   lets you try everything with nothing plugged in.
 - Large position read-out, zero buttons for each axis, jogging by step or by holding
   (buttons or arrow keys), homing, unlock, and reset.
-- Run the current design or **open any G-code file**; a 3D view shows the path, the
-  bit, and how far the job has got. Pause, resume, stop, **start from a line**, check
+- Run the current design or **open any G-code file** (`.gcode`, `.nc`, `.ngc`, `.cnc`,
+  `.tap`, `.gc`), from the Machine tab or through **Import**; a 3D view shows the path, the
+  bit, and how far the job has got. **Import** can also add the lines of a G-code file to
+  the drawing, to cut the same path with your own bit and settings. Pause, resume, stop, **start from a line**, check
   mode, and trace the outline of the job.
 - A short **pre-flight checklist** before the spindle starts.
 - When a job is finished the machine can stay where it is, go back to X0 Y0, or **home

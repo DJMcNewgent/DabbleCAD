@@ -364,4 +364,23 @@ await settle();
   check('back-to-one-bit', ws.jobBits().length === 1 && !ws.cutPanel.querySelector('select[data-key="vc-bit"]'));
 }
 
+// ---- a G-code file through Import: its lines go into the drawing, or it opens on the Machine screen of the CNC tab
+{
+  const enc = (t) => new TextEncoder().encode(t).buffer;
+  const dialog = () => { const all = document.querySelectorAll('.modal-backdrop'); return all[all.length - 1] || null; };
+  const press = (label) => { const b = dialog() && [...dialog().querySelectorAll('button')].find((x) => x.textContent.trim() === label); if (b) b.click(); return !!b; };
+  const router = 'G21 G90\nG0 Z5\nG0 X10 Y10\nG1 Z-1 F200\nG1 X50 F900\nG1 Y40\nG1 X10\nG1 Y10\nG0 Z5\nM30\n';
+  const before = ws.doc.shapes.length;
+  ws.importData([{ name: 'plate.ngc', data: enc(router) }]); await wait(250);
+  check('gcode-dialog', !!dialog() && /plate\.ngc/.test(dialog().textContent) && !!dialog().querySelector('canvas.gcode-preview'));
+  check('gcode-add-button', press('Add its lines to the drawing')); await wait(250);
+  const added = ws.doc.shapes.slice(before), b = added.length ? L.model.boundsOf(added) : null;
+  check('gcode-drawn', !dialog() && added.length === 1 && added[0].type === 'path' && b && Math.abs(b.w - 40) < 0.05 && Math.abs(b.h - 30) < 0.05, [added.length, b]);
+  ws.doc.shapes = ws.doc.shapes.slice(0, before); ws.sel = []; ws.commit();
+  ws.importData([{ name: 'plate.ngc', data: enc(router) }]); await wait(250);
+  check('gcode-open-button', press('Open it in the CNC tab')); await wait(600);
+  const panel = app.cnc.machinePanel;
+  check('gcode-to-cnc', !dialog() && app.viewMode === 'cnc' && app.cnc.mode === 'machine' && panel.program && panel.program.name === 'plate.ngc', [app.viewMode, app.cnc.mode, panel.program && panel.program.name]);
+}
+
 return { out, fails };

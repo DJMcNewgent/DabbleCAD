@@ -7,6 +7,8 @@ import {
   makeRect, makeEllipse, makePolygon, makePath, makeGroup, cloneShape, deep, walkShapes, flatten, boundsOf, hitShape, toPath, typeLabel, lid,
 } from './model.js';
 import { DEFAULT_MACHINE, machineOf, planJob, toGcode, frameGcode, toMachine, usedLayers, formatTime, sValue } from './gcode.js';
+import { parseGcode, GCODE_EXTENSIONS, isGcodeName } from '../cnc/gcode.js';
+import { gcodeFileDialog } from '../ui/gcodedialog.js';
 import { tileGrid, tileLaserPlan } from '../core/tiling.js';
 import { tileDialog } from '../ui/tiledialog.js';
 import { nestDialog } from './nest.js';
@@ -148,7 +150,7 @@ export class LaserWorkspace {
     const tb = (ic, title, onClick, label) => button({ icon: ic, title, onClick, label });
     const menuBtn = (label, ic, items) => { const b = button({ icon: ic, label, title: label, onClick: () => popupMenu(items(), b) }); return b; };
     this.toolbar = h('div', { class: 'toolbar laser-toolbar', role: 'toolbar', 'aria-label': 'Laser tools' },
-      tb('import', 'Import SVG, DXF or images (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, images or a G-code file (Ctrl+I)', () => this.importDialog(), 'Import'),
       menuBtn('Export', 'export', () => [
         { label: 'Save G-code…', icon: 'export', onClick: () => this.saveGcode() },
         { label: 'Save G-code as tiles (design bigger than the bed)…', onClick: () => tileDialog(this, 'laser') },
@@ -1602,23 +1604,44 @@ export class LaserWorkspace {
 
   async runGcodeFile() {
     if (!this._needDevice()) return;
-    const files = await platform.openDialog({ title: 'Run G-code', filters: [{ name: 'G-code', extensions: ['gcode', 'nc', 'gc', 'txt'] }] });
-    if (!files.length || !this._needDevice()) return;
+    const files = await platform.openDialog({ title: 'Run G-code', filters: [{ name: 'G-code', extensions: [...GCODE_EXTENSIONS, 'txt'] }] });
+    if (files.length) await this.runGcodeText(files[0].name, new TextDecoder().decode(files[0].data));
+  }
+
+  /** Send a G-code file to the laser as it is. */
+  async runGcodeText(name, text) {
+    if (!this._needDevice()) return;
     const bar = this.progress.firstChild;
-    this.log('Running ' + files[0].name, 'info');
-    const res = await this.device.run(new TextDecoder().decode(files[0].data), (job) => { bar.style.width = `${(job.sent / job.total) * 100}%`; });
+    this.log('Running ' + name, 'info');
+    const res = await this.device.run(text, (job) => { bar.style.width = `${(job.sent / job.total) * 100}%`; });
     this.log(res.done ? 'File finished' : 'File stopped: ' + res.reason, res.done ? 'info' : 'error');
     bar.style.width = '0%';
     if (res.done && !res.errors) await this._homeAfterJob();
   }
 
   async importDialog() {
-    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Vector and image files', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'] }] });
-    if (files.length) tools.importFiles(this, files);
+    const files = await platform.openDialog({ title: 'Import', multi: true, filters: [{ name: 'Vector, image and G-code files', extensions: ['svg', 'dxf', 'lbrn2', 'lbrn', 'png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', ...GCODE_EXTENSIONS] }] });
+    if (files.length) this.importData(files);
   }
 
-  /** Files dropped on the window while the laser workspace is open. */
-  importData(files) { return tools.importFiles(this, files); }
+  /** Files from Import, or dropped on the window while the laser workspace is open. */
+  importData(files) {
+    const g = files.find((f) => isGcodeName(f.name));
+    if (g) this.openGcodeFile(g);
+    const rest = files.filter((f) => !isGcodeName(f.name));
+    return rest.length ? tools.importFiles(this, rest) : undefined;
+  }
+
+  /** A G-code file: show it, and ask whether to run it as it is or to put its lines into the drawing. */
+  openGcodeFile(file) {
+    const text = new TextDecoder().decode(file.data), parsed = parseGcode(text);
+    return gcodeFileDialog({ name: file.name, parsed, run: this._gcodeRun({ name: file.name, text }), onDraw: (res) => tools.addGcodeLines(this, file.name, res) });
+  }
+  _gcodeRun(program) {
+    return { label: 'Run it on the laser', note: 'Run it on the laser to send the file as it is. The laser has to be connected.', action: () => this.runGcodeText(program.name, program.text) };
+  }
+  /** A point of a G-code file, measured from the machine's zero, as a point of the drawing. */
+  fromGcodePoint(x, y) { return toMachine(this.machine, x, y); }
 
   _renderStatus() {
     const n = this.doc.shapes.length;

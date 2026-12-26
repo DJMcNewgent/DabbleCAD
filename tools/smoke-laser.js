@@ -559,5 +559,35 @@ if (window.dabbleNative && dir) {
   check('downloads-folder-missing', bad.chosen === '' && !!bad.folder, bad);
   await N.setSettings({ downloadDir: before.chosen || '', askWhereToSave: true });
 }
+// ---- a G-code file through Import: the laser workspace shows it and asks; its lines can go into the drawing
+{
+  const enc = (t) => new TextEncoder().encode(t).buffer;
+  const dialog = () => { const all = document.querySelectorAll('.modal-backdrop'); return all[all.length - 1] || null; };
+  const press = (label) => { const b = dialog() && [...dialog().querySelectorAll('button')].find((x) => x.textContent.trim() === label); if (b) b.click(); return !!b; };
+  const G = window.dabbleLib.cnc.gcode;
+  document.querySelector('.btn[data-mode="laser"]').click(); await wait(300);
+  const file = 'G21 G90\nM4 S0\nG0 X10 Y10\nG1 X60 S500 F1200\nG1 Y40\nG1 X10\nG1 Y10\nG1 X5 S0\nG0 X80 Y20\nG1 X100 S800\nM5\nM2\n';
+  // only the moves with the beam on are lines: the square, and the stroke after the travel
+  const res = G.gcodeLines(G.parseGcode(file));
+  check('gcode-lines-laser', res.mode === 'power' && res.lines.length === 2 && res.lines[0].closed && res.lines[0].pts.length === 4 && !res.lines[1].closed && near(res.bounds.w, 90) && near(res.bounds.h, 30), [res.mode, res.lines.map((l) => [l.closed, l.pts.length]), res.bounds]);
+  const before = ws.doc.shapes.length;
+  ws.importData([{ name: 'square.nc', data: enc(file) }]); await wait(250);
+  check('gcode-dialog', !!dialog() && /square\.nc/.test(dialog().textContent) && !!dialog().querySelector('canvas.gcode-preview') && ws.doc.shapes.length === before);
+  await shot('laser-gcode-import');
+  check('gcode-add-button', press('Add its lines to the drawing')); await wait(250);
+  const added = ws.doc.shapes.slice(before), b = added.length ? L.model.boundsOf(added) : null;
+  const p0 = L.gcode.toMachine(ws.machine, 10, 10), p1 = L.gcode.toMachine(ws.machine, 100, 40);
+  const fits = ws.machine.bedW >= 100 && ws.machine.bedH >= 40;
+  check('gcode-drawn', !dialog() && added.length === 1 && added[0].type === 'group' && added[0].children.length === 2 && b && near(b.w, 90) && near(b.h, 30) && (!fits || (near(b.x0, Math.min(p0[0], p1[0])) && near(b.y0, Math.min(p0[1], p1[1])))), [added.length, b, p0, p1]);
+  // the other choice sends the file as it is
+  let ran = null;
+  const keep = ws.runGcodeText;
+  ws.runGcodeText = (name, text) => { ran = [name, text]; };
+  ws.importData([{ name: 'square.nc', data: enc(file) }]); await wait(250);
+  check('gcode-run-button', press('Run it on the laser')); await wait(150);
+  check('gcode-run', !dialog() && ran && ran[0] === 'square.nc' && ran[1] === file, ran && ran[0]);
+  ws.runGcodeText = keep;
+  ws.doc.shapes = ws.doc.shapes.slice(0, before); ws.sel = []; ws.commit();
+}
 out.fails = fails;
 return out;

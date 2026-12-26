@@ -15,7 +15,7 @@ import { Simulator } from './sim.js';
 import * as two from './twoside.js';
 import { isModelName } from '../core/step.js';
 import { MATERIALS, MATERIAL_GROUPS, TOOL_TYPES, recommend } from './tooldb.js';
-import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure } from './gcode.js';
+import { toolLabel, toolKey, formatTime, POSTS, expandMoves, measure, isGcodeName } from './gcode.js';
 import { numRow, selectRow, checkRow } from './ui.js';
 import * as dialogs from './dialogs.js';
 import { tileDialog } from '../ui/tiledialog.js';
@@ -86,7 +86,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     this.modeSeg = h('div'); // the parent expects one; this tab has no Machine screen of its own
     this.toolbar = h('div', { class: 'toolbar laser-toolbar vc-toolbar', role: 'toolbar', 'aria-label': 'Visual CNC tools' },
       this.matBtn, this.bitBtn, this.cutBtn, h('span', { class: 'sep' }),
-      tb('import', 'Import SVG, DXF, pictures or an STL or STEP model (Ctrl+I)', () => this.importDialog(), 'Import'),
+      tb('import', 'Import SVG, DXF, pictures, an STL or STEP model, or a G-code file (Ctrl+I)', () => this.importDialog(), 'Import'),
       tb('cncTexture', 'Carve a 3D model: as a relief from one side, or as a whole part from both sides', () => two.modelChoiceDialog(this), '3D model'),
       tb('cube', 'Bring the outline of the 3D design into the drawing', () => tools.from3D(this), 'From 3D'),
       menuBtn('Shapes', 'star', () => dialogs.SHAPES.map(([id, label]) => ({ label, onClick: () => dialogs.insertShape(this, id) }))),
@@ -774,8 +774,15 @@ export class VisualCncWorkspace extends CncWorkspace {
   themeChanged() { if (this.preview) this.preview.view.setTheme(); this.redraw(); }
 
   importData(files) {
-    const rest = this._importModel(files);
+    const g = files.find((f) => isGcodeName(f.name));
+    if (g) this.openGcodeFile(g);
+    const rest = this._importModel(files.filter((f) => !isGcodeName(f.name)));
     return rest.length ? tools.importFiles(this, rest) : undefined;
+  }
+  /** A G-code file is run from the Machine screen of the CNC tab. */
+  _openProgram(program) { this._toMachine(program); }
+  _gcodeRun(program) {
+    return { label: 'Open it in the CNC tab', note: 'Open it in the CNC tab to look at the path on its Machine screen and run the file as it is.', action: () => this._openProgram(program) };
   }
 
   /** A height map from the Depth Map Studio arrives ready to carve, in the middle of the material. */
