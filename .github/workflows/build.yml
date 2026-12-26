@@ -119,6 +119,15 @@ jobs:
           verdict="$(spctl --assess --type execute --verbose=4 "$app" 2>&1)"
           echo "$verdict"
           echo "$verdict" | grep -q 'source=Notarized Developer ID'
+          # the same question about the app inside the disk image, which is what people download
+          dmg="$(ls release/${{ steps.version.outputs.version }}/DabbleCAD-*.dmg)"
+          mount="$(mktemp -d)"
+          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" > /dev/null
+          trap 'hdiutil detach "$mount" > /dev/null || true' EXIT
+          xcrun stapler validate "$mount/DabbleCAD.app"
+          inside="$(spctl --assess --type execute --verbose=4 "$mount/DabbleCAD.app" 2>&1)"
+          echo "$inside"
+          echo "$inside" | grep -q 'source=Notarized Developer ID'
       # Windows release tags are signed with Azure Artifact Signing once the repository
       # variables and secrets in RELEASING.md exist; without them the build stays unsigned.
       - name: Package and sign the Windows app (Azure Artifact Signing)
