@@ -183,6 +183,34 @@ check('stopped', stopped && !stopped.done && /Stopped/.test(panel.jobInfo.textCo
 if (dev.status.state === 'Alarm') { await panel.unlock(); await wait(400); }
 machine.speed = 1e9;
 
+// Setup > When finished > Go to the home position: the machine homes itself once the job is done
+ws.saveCfg({ park: 'home' });
+check('park-home-gcode', /M5\nM30\n$/.test(ws.gcode().text), ws.gcode().text.slice(-40));
+await panel.cmd('$22=1'); await wait(300);
+check('park-home-preflight', panel._homesAfterJob() === true, dev.settings[22]);
+panel.loadProgram({ name: 'home.gcode', text: 'G21 G90\nG1 X20 Y10 F900\nM30\n' });
+machine.homed = false;
+const homed = await panel.start({ confirm: false }); await wait(500);
+check('home-after-job', homed && homed.done && machine.homed === true && dev.status.state === 'Idle' && dev.status.mpos.every((v) => near(v, -1)), [dev.status.state, dev.status.mpos, machine.homed]);
+// a job that was stopped leaves the machine where it is
+machine.speed = 1; machine.homed = false;
+panel.loadProgram({ name: 'slow.gcode', text: 'G21 G90\nG1 X150 F900\nG1 X0\n' });
+const cutJob = panel.start({ confirm: false });
+await wait(700); await panel.stop();
+const cutRes = await cutJob; await wait(700);
+check('no-home-after-stop', cutRes && !cutRes.done && machine.homed === false && !machine.queue.some((q) => q.type === 'home'), [cutRes, machine.homed]);
+if (dev.status.state === 'Alarm') { await panel.unlock(); await wait(400); }
+machine.speed = 1e9;
+// with homing switched off in the controller the machine stays, and the console says why
+await panel.cmd('$22=0'); await wait(300);
+panel.loadProgram({ name: 'home.gcode', text: 'G21 G90\nG1 X20 Y10 F900\nM30\n' });
+const stayed = await panel.start({ confirm: false }); await wait(500);
+check('home-after-job-off', stayed && stayed.done && machine.homed === false && panel._homesAfterJob() === false && near(dev.status.wpos[0], 20) && [...panel.consoleLog.children].some((r) => /homing is switched off/.test(r.textContent)), [dev.status.wpos, machine.homed]);
+ws.saveCfg({ park: 'none' });
+panel.loadProgram({ name: 'home.gcode', text: 'G21 G90\nG1 X30 Y10 F900\nM30\n' });
+const plain = await panel.start({ confirm: false }); await wait(300);
+check('no-home-by-default', plain && plain.done && machine.homed === false && near(dev.status.wpos[0], 30), dev.status.wpos);
+
 // wizards and panes
 panel.showTab('tools');
 panel.tabBody.querySelector('.cm-card .btn-primary').click();

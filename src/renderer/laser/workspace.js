@@ -1537,13 +1537,28 @@ export class LaserWorkspace {
     bar.style.width = res.done ? '100%' : bar.style.width;
     this.log(res.done ? `Job finished${res.errors ? ` with ${res.errors} controller errors` : ''}` : `Job stopped: ${res.reason}`, res.done && !res.errors ? 'info' : 'error');
     setTimeout(() => { bar.style.width = '0%'; }, 2500);
+    if (res.done && !res.errors) await this._homeAfterJob();
+  }
+
+  /** Device settings > When a job finishes > Go to the home position: once the job is done, the same as pressing Home. */
+  async _homeAfterJob() {
+    const m = this.machine, d = this.device;
+    // a Marlin job homes from its own G-code
+    if (m.returnTo !== 'home' || m.flavor === 'marlin' || !d.connected) return;
+    if (m.rotary && m.rotary.enabled) { this.log('The machine stayed where the job ended: it is not sent home while the rotary is in use.', 'info'); return; }
+    // a file from elsewhere may still be moving after its last line; and a Stop in the meantime means stay put
+    const stops = this._stops || 0;
+    if (!(await d.idle()) || (this._stops || 0) !== stops) return;
+    this.log('Going to the home position', 'info');
+    const r = await d.send('$H').catch(() => null);
+    if (r && r !== 'ok' && r !== 'aborted') this.log('The machine could not go to its home position. It needs limit switches, and homing switched on in the controller ($22).', 'error');
   }
 
   pauseResume() {
     if (!this._needDevice(true)) return;
     if (/^Hold/i.test(this.device.status.state)) this.device.resume(); else this.device.pause();
   }
-  stop() { if (this.device.connected) { this.device.stop(); this.log('Stop sent', 'error'); } }
+  stop() { this._stops = (this._stops || 0) + 1; if (this.device.connected) { this.device.stop(); this.log('Stop sent', 'error'); } }
 
   async frame(rubber) {
     if (!this._needDevice()) return;
@@ -1594,6 +1609,7 @@ export class LaserWorkspace {
     const res = await this.device.run(new TextDecoder().decode(files[0].data), (job) => { bar.style.width = `${(job.sent / job.total) * 100}%`; });
     this.log(res.done ? 'File finished' : 'File stopped: ' + res.reason, res.done ? 'info' : 'error');
     bar.style.width = '0%';
+    if (res.done && !res.errors) await this._homeAfterJob();
   }
 
   async importDialog() {

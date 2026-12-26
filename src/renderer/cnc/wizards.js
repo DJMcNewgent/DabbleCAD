@@ -246,6 +246,7 @@ export function pinsPane(panel) {
   const lamp = (label, on, tip) => h('div', { class: 'cm-lamp' + (on ? ' on' : ''), title: tip }, h('i'), label);
   const pin = (c) => st.pins.includes(c);
   return h('div', { class: 'cm-pane' },
+    h('div', { class: 'insp-note' }, 'These lights show what the controller senses on its inputs right now, so you can check that the limit switches, the probe and the buttons are wired and working. Nothing on this tab moves or changes the machine.'),
     h('div', { class: 'insp-note' }, d.connected ? 'Press a limit switch or touch the probe to the plate: its light should come on. If a light is on when nothing is touching, the pin needs inverting in the controller settings.' : 'Connect to the machine to see its switches and probe.'),
     h('div', { class: 'cm-lamps' },
       lamp('X limit', pin('X'), 'X limit switch'), lamp('Y limit', pin('Y'), 'Y limit switch'), lamp('Z limit', pin('Z'), 'Z limit switch'), lamp('Probe', pin('P'), 'Touch plate / probe'),

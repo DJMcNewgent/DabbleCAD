@@ -447,6 +447,7 @@ export class MachinePanel {
         `Z0 is ${j.zZero === 'bed' ? 'on the machine bed' : 'on top of the material'}.`,
         'The material is clamped down and the clamps are clear of the cuts.',
       ] : ['The right bit is in the spindle.', 'X, Y and Z zero are set where this file expects them.', 'The material is clamped down and the clamps are clear of the cuts.'];
+      if (this._homesAfterJob()) items.push('When the job is finished, the machine homes itself: it rises and moves to its limit switches.');
       m.body.append(h('ul', { class: 'cm-checklist' }, items.map((t) => h('li', {}, t))),
         h('p', { class: 'modal-text' }, 'Keep a hand near Stop for the first moves. If the bit is heading the wrong way, stop and check your zero.'),
         h('div', { class: 'modal-actions' }, button({ label: 'Not yet', cls: 'btn-outline', onClick: () => m.close() }), button({ label: 'Start cutting', icon: 'play', cls: 'btn-primary', onClick: () => { ok = true; m.close(); } })));
@@ -470,11 +471,25 @@ export class MachinePanel {
       this.jobInfo.textContent = `Finished in ${formatTime(res.seconds)}${res.errors.length ? ` with ${res.errors.length} line${res.errors.length === 1 ? '' : 's'} the controller did not accept` : ''}`;
       this.log(this.jobInfo.textContent, res.errors.length ? 'error' : 'info');
       if (this.active) toast(res.errors.length ? 'The job finished, but some lines were not accepted. See the console.' : 'Job finished', res.errors.length ? 'warn' : 'info', 4000);
+      if (!res.errors.length) await this._homeAfterJob();
     } else {
       this.jobInfo.textContent = `Stopped at line ${res.sent.toLocaleString()} of ${res.total.toLocaleString()}: ${res.reason}`;
       this.log(this.jobInfo.textContent, 'error');
     }
     return res;
+  }
+
+  /** Setup > When finished > Go to the home position: once the job is done, the same as pressing Home. */
+  _homesAfterJob() { return this.cfg.park === 'home' && this.dev.settings[22] !== '0' && this.dev.status.state !== 'Check'; }
+  async _homeAfterJob() {
+    const d = this.dev;
+    if (this.cfg.park !== 'home' || !d.connected || d.status.state !== 'Idle') return;
+    const fail = (text) => { this.log(text, 'error'); if (this.active) toast(text, 'warn', 8000); };
+    if (d.settings[22] === '0') return fail('The machine stayed where the job ended: homing is switched off on this controller ($22).');
+    this.log('Going to the home position', 'info');
+    const r = await this.cmd('$H');
+    if (r === 'ok') await this._restoreModes();
+    else if (r && r !== 'aborted') fail('The machine could not go to its home position. It needs limit switches, and homing switched on in the controller ($22).');
   }
 
   async startFromLine() {

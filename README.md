@@ -663,6 +663,8 @@ is saved with the same design as your 3D and laser work.
   bit, and how far the job has got. Pause, resume, stop, **start from a line**, check
   mode, and trace the outline of the job.
 - A short **pre-flight checklist** before the spindle starts.
+- When a job is finished the machine can stay where it is, go back to X0 Y0, or **home
+  itself** (machines with limit switches). The laser workspace has the same choice.
 - Feed, rapid, and spindle **overrides**; spindle and coolant switches.
 - **Bit changes:** the job pauses with the spindle off, you can jog and set Z again,
   then carry on.

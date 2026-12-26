@@ -539,8 +539,12 @@ export function deviceDialog(ws) {
   units.value = mc.speedUnits;
   const snap = numInput(mc.gridSnap, 0.5, 0), framePower = numInput(mc.framePower || 0, 0.5, 0, 10);
   const grid = h('input', { type: 'checkbox', checked: mc.showGrid !== false });
-  const ret = h('select', { class: 'select' }, h('option', { value: 'origin' }, 'Return to origin'), h('option', { value: 'stay' }, 'Stay where the job ends'));
+  const ret = h('select', { class: 'select' }, h('option', { value: 'origin' }, 'Return to origin'), h('option', { value: 'stay' }, 'Stay where the job ends'), h('option', { value: 'home' }, 'Go to the home position (needs limit switches)'));
   ret.value = mc.returnTo;
+  const retNote = h('div', { class: 'insp-note' }, 'The machine homes itself after a job that is started from the Laser panel. A saved G-code file does not contain this, except for Marlin.');
+  const showRet = () => { retNote.style.display = ret.value === 'home' ? '' : 'none'; };
+  ret.addEventListener('change', showRet);
+  showRet();
   const full = machineOf(mc), pz = full.plasma, ro = full.rotary;
   const zOn = h('input', { type: 'checkbox', checked: !!mc.zEnabled });
   const touch = h('input', { type: 'checkbox', checked: !!pz.touchOff });
@@ -564,6 +568,7 @@ export function deviceDialog(ws) {
     h('div', { class: 'row' }, field('Origin corner', origin), field('S-value max (GRBL $30)', smax)),
     h('div', { class: 'row' }, field('Rapid speed (mm/min)', rapid), field('Baud rate', baud)),
     h('div', { class: 'row' }, field('Speed units', units), field('When a job finishes', ret)),
+    retNote,
     h('div', { class: 'row' }, field('Snap to grid (mm, 0 = off)', snap), field('Frame laser power (%)', framePower)),
     h('label', { class: 'check' }, grid, 'Show grid'),
     h('details', { class: 'dev-group' }, h('summary', {}, 'Z axis and plasma torch height'),

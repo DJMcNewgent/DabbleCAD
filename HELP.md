@@ -357,7 +357,10 @@ each colour (layer) its settings, and save G-code or run the laser.
 - **Depth Map Studio** and **Preview** (`Alt+P`), which shows the path and the time the
   job will take.
 - **Device:** the work area, the origin and the kind of controller. Choose *Plasma
-  cutter* here for torch G-code.
+  cutter* here for torch G-code. **When a job finishes** sets where the head goes
+  afterwards: back to the origin, nowhere, or to the home position. For the home
+  position the machine homes itself once a job started from the Laser panel is done, so
+  it needs limit switches; a stopped job leaves the head where it is.
 
 **Panels on the right:**
 
@@ -418,6 +421,17 @@ and **Machine**, where you run the router.
 - **Probe:** a Z touch plate, a corner plate, or the centre of a hole.
 - Wizards for flattening the bed and calibrating an axis, controller settings in plain
   words, macros and a console.
+- **Diagnostics:** a light for each limit switch, the probe, the safety door and the
+  hold, reset and start buttons. A light is on while the controller senses that input.
+  Use it to check the wiring: press a switch by hand and its light should come on. If a
+  light is on when nothing is touching, that input needs inverting under **Controller
+  settings**. Nothing on this tab moves or changes the machine.
+- **When finished** (in **Setup**) chooses what the machine does after a job: stay above
+  the last cut, go back to X0 Y0, or go to the home position. For the home position the
+  machine homes itself, as if you had pressed **Home**, so it needs limit switches and
+  homing switched on in the controller. This happens for jobs run from the Machine half;
+  a saved G-code file does not contain it. A job that is stopped, or that had lines the
+  controller did not accept, leaves the machine where it is.
 
 Check the preview and the first moves of every job, and keep the stop button in reach.
 

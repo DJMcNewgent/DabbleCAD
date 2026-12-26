@@ -591,6 +591,8 @@ export function toGcode(plan, doc, machine) {
   if (zUsed) out.push('G0 Z0');
   if (useG92) out.push('G0 X0 Y0', 'G92.1');
   else if (machine.returnTo === 'origin' && doc.startFrom === 'absolute' && !registrationMap(doc, machine) && !(machine.rotary && machine.rotary.enabled)) out.push('G0 X0 Y0');
+  // "Go to the home position": the app homes a GRBL machine itself once the job is done; Marlin homes from the file
+  if (machine.returnTo === 'home' && fl === 'marlin' && !(machine.rotary && machine.rotary.enabled)) out.push('G28 X Y');
   if (probed && !useG92) out.push('G92.1 ; clear the touch-off offset');
   out.push('M2', '');
   return out.join('\n');

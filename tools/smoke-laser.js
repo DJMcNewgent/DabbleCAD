@@ -496,6 +496,54 @@ document.querySelector('.btn[data-mode="laser"]').click(); await wait(200);
   ws.doc.shapes = []; ws.doc.layerOrder = []; ws.sel = []; ws.commit();
 }
 
+// Device settings > When a job finishes > Go to the home position
+{
+  const dev = ws.device, sent = [], keep = { returnTo: ws.machine.returnTo, rotary: ws.machine.rotary };
+  ws.add([L.model.makeRect(0, 10, 10, 20, 20)]);
+  const p = ws.plan(), tail = (machine) => L.gcode.toGcode(p, ws.doc, machine).trim().split('\n').slice(-3);
+  check('return-origin-gcode', tail({ ...ws.machine, returnTo: 'origin' }).slice(-2).join('|') === 'G0 X0 Y0|M2', tail({ ...ws.machine, returnTo: 'origin' }));
+  check('return-home-gcode', /^M\d+\|M2$/.test(tail({ ...ws.machine, returnTo: 'home' }).slice(-2).join('|')), tail({ ...ws.machine, returnTo: 'home' }));
+  check('return-home-gcode-marlin', tail({ ...ws.machine, returnTo: 'home', flavor: 'marlin' }).slice(-2).join('|') === 'G28 X Y|M2', tail({ ...ws.machine, returnTo: 'home', flavor: 'marlin' }));
+  // a stand-in controller: it answers every line with "ok" and reports the state it is told to
+  let state = 'Idle';
+  dev.encoder = new TextEncoder();
+  dev.writer = { releaseLock() {}, write: async (bytes) => {
+    const t = new TextDecoder().decode(bytes);
+    if (t === '?') { dev._parseStatus(`<${state}|MPos:5.000,5.000,0.000>`); return; }
+    for (const line of t.split('\n').map((l) => l.trim()).filter((l) => l && l !== '!' && l !== '\x18')) { sent.push(line); queueMicrotask(() => dev._onLine('ok')); }
+  } };
+  dev.connected = true;
+  const poll = setInterval(() => dev._raw('?'), 40);
+  check('home-test-no-warnings', p.warnings.length === 0, p.warnings);
+  if (!p.warnings.length) {
+    ws.machine.returnTo = 'home';
+    await ws.start();
+    check('home-after-job', sent[sent.length - 2] === 'M2' && sent[sent.length - 1] === '$H', sent.slice(-3));
+    // the default: back to the origin from the G-code, and no homing
+    ws.machine.returnTo = 'origin'; sent.length = 0;
+    await ws.start();
+    check('no-home-by-default', sent[sent.length - 1] === 'M2' && !sent.includes('$H'), sent.slice(-3));
+    // not while the rotary is in use
+    ws.machine.returnTo = 'home'; ws.machine.rotary = { ...ws.machine.rotary, enabled: true }; sent.length = 0;
+    await ws.start();
+    check('no-home-with-rotary', sent[sent.length - 1] === 'M2' && !sent.includes('$H'), sent.slice(-3));
+    ws.machine.rotary = keep.rotary;
+    // Stop pressed while the machine is still finishing its moves: it stays where it is
+    state = 'Run'; sent.length = 0;
+    const going = ws.start();
+    await wait(400);
+    check('home-waits-for-idle', sent[sent.length - 1] === 'M2', sent.slice(-2));
+    ws.stop(); state = 'Idle';
+    await going; await wait(1100);
+    check('no-home-after-stop', !sent.includes('$H'), sent.slice(-3));
+  }
+  clearInterval(poll);
+  dev.connected = false; dev.writer = null; dev.queue = []; dev.pending = null;
+  dev.status = { state: 'Disconnected', mpos: null, wpos: null }; dev.emit('status', dev.status);
+  ws.machine.returnTo = keep.returnTo; ws.machine.rotary = keep.rotary;
+  ws.doc.shapes = []; ws.doc.layerOrder = []; ws.sel = []; ws.commit();
+}
+
 // downloads folder: exports can go straight to a chosen folder, never overwriting
 if (window.dabbleNative && dir) {
   const N = window.dabbleNative;

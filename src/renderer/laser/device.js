@@ -152,6 +152,23 @@ export class LaserDevice {
     return { done: !job.aborted, sent: job.sent, total: job.total, reason: job.aborted, errors: job.errors || 0 };
   }
 
+  /** Wait until the machine has stopped moving. Resolves false if it does not (alarm, disconnect, a new job, timeout). */
+  async idle(timeout = 120000) {
+    const t0 = Date.now();
+    let seen = 0;
+    // two fresh reports in a row, so a move that has only just been queued is not missed
+    const tick = (st) => { seen = st.state === 'Idle' ? seen + 1 : 0; };
+    this.on('status', tick);
+    try {
+      for (;;) {
+        if (!this.connected || this.job) return false;
+        if (seen >= 2 && !this.pending && !this.queue.length) return true;
+        if (/^Alarm/.test(this.status.state) || Date.now() - t0 > timeout) return false;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    } finally { this.listeners.status = this.listeners.status.filter((f) => f !== tick); }
+  }
+
   _abortJob(reason) {
     if (this.job) this.job.aborted = reason;
     const waiting = [this.pending, ...this.queue].filter(Boolean);
