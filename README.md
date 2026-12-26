@@ -9,6 +9,19 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 26 December 2026 (version 2.11.1)
+
+- **Mac downloads open without a warning:** from this version on, the Mac builds are signed
+  with an Apple Developer ID and notarized by Apple. macOS no longer says it could not verify
+  DabbleCAD. It still asks once whether to open an app downloaded from the internet.
+- **Turkish:** DabbleCAD can be shown in Turkish (Türkçe), contributed by legendaryexor-crypto.
+  Choose it under **Settings > Language**.
+- **Home when a job is done:** the laser and CNC workspaces have a new choice for what the
+  machine does after a job: **Go to the home position**. The machine then homes itself once a
+  job run from the app has finished, so it needs limit switches. A stopped job leaves it where
+  it is. This has been tested against a stand-in controller, not yet on a real machine.
+- **iPad:** the iPad app is in the [App Store](https://apps.apple.com/app/id6846874118).
+
 ## Update: 21 December 2026 (version 2.11.0)
 
 New in version 2.11.0, for 3D printing:
@@ -283,7 +296,8 @@ without exporting and re-importing between apps. DabbleCAD runs locally, your de
 stay on your computer, and it needs no account and no internet connection.
 
 **[Download the latest release](https://github.com/DJMcNewgent/DabbleCAD/releases/latest)**
-for Windows, Mac, Linux or Android. It is free, and there is nothing to sign up for.
+for Windows, Mac, Linux or Android, or get it for the iPad in the
+[App Store](https://apps.apple.com/app/id6846874118). It is free, and there is nothing to sign up for.
 See [first launch](#first-launch) for the one-time security prompt.
 
 [All releases](https://github.com/DJMcNewgent/DabbleCAD/releases) ·
@@ -384,22 +398,26 @@ Each release provides:
   on desktop Linux distributions; reports are welcome.
 - **Checksums:** `SHA256SUMS.txt` for verifying the downloads.
 
+The **iPad** app is not among these files: it comes from the
+[App Store](https://apps.apple.com/app/id6846874118); see [iPad](#ipad).
+
 **Windows** installers and apps from version 1.5.2 on are signed by
 CoreDrift, LLC. (check the file's Properties > Digital Signatures tab). SmartScreen
 may still warn about a newly signed app until it has built up a reputation.
 Earlier Windows builds are unsigned.
 
-**Mac** builds do **not** have Apple notarization: they use an ad-hoc signature,
-not a verified Developer ID, so Gatekeeper may warn or block launch. Only use
-downloads from this repository and compare their checksums. Do not disable your
-computer's security protections globally; see
-[release guidance](RELEASING.md#windows-signing-azure-artifact-signing).
+**Mac** builds from version 2.11.1 on are signed with an Apple Developer ID and
+notarized by Apple, so Gatekeeper opens them without the "could not verify"
+warning. Earlier Mac builds use an ad-hoc signature and are not notarized, so
+Gatekeeper may warn or block launch. Only use downloads from this repository and
+compare their checksums. Do not disable your computer's security protections
+globally; see [release guidance](RELEASING.md#mac-signing-and-notarization-developer-id).
 
 ### First launch
 
-Some builds are not signed by a trusted publisher (all Mac builds, and Windows
-builds before 1.5.2), so your computer asks once before running DabbleCAD. Check
-the download against `SHA256SUMS.txt` first, then approve only this app:
+Some builds are not signed by a trusted publisher (Mac builds before 2.11.1, and
+Windows builds before 1.5.2), so your computer asks once before running DabbleCAD.
+Check the download against `SHA256SUMS.txt` first, then approve only this app:
 
 **Windows**
 
@@ -409,6 +427,11 @@ the download against `SHA256SUMS.txt` first, then approve only this app:
    then select **Run anyway**.
 
 **Mac**
+
+Version 2.11.1 or later: open DabbleCAD from Applications. macOS asks once whether
+to open an app downloaded from the internet; select **Open**. Nothing more is needed.
+
+Earlier versions:
 
 1. Open DabbleCAD from Applications. macOS says it could not verify the app;
    select **Done**.
@@ -806,11 +829,15 @@ to **Off** in the iPad's Settings, the app leaves them alone.
 
 ### iPad
 
-The iPad app is new. It is the same editor in a small native shell, like the Android app: designs
-are kept inside the app, **Import** and **Export** use the Files screen, and it needs iPadOS 17 or
-newer. It is built and tested in an iPad simulator on every change, but it is **not in the App
-Store yet** and has not been tried on a real iPad; [RELEASING.md](RELEASING.md#ipad-app-store)
-describes how it is built and submitted. Not available on the iPad: USB connections to lasers and
+The iPad app is **in the App Store**:
+[DabbleCAD for iPad](https://apps.apple.com/app/id6846874118). It is free and needs iPadOS 17 or
+newer. It is the same editor in a small native shell, like the Android app: designs are kept
+inside the app, and **Import** and **Export** use the Files screen. It is built and tested in an
+iPad simulator on every change. On a real iPad it has had only a short run-through so far (placing
+and resizing shapes, the workspaces, exporting), so reports are welcome. Each update goes through
+Apple's review first, so the version in the App Store can be a little behind the newest release
+here; [RELEASING.md](RELEASING.md#ipad-app-store) describes how it is built and submitted. Not
+available on the iPad: USB connections to lasers and
 CNC machines (network controllers with a WebSocket port work), opening a slicer, fonts installed on
 the device, the optional depth model, and in-app updates. See [PRIVACY.md](PRIVACY.md) for what
 the app does with your files, the camera and the network: it collects nothing.
@@ -846,7 +873,8 @@ checksums, code signing, and the public-release checklist.
 DabbleCAD is an early project, not a claim of production certification.
 
 - The Spanish, Russian, German and French translations are first drafts made by machine. They
-  have not yet been checked by people who speak those languages; read safety notes for a laser
+  have not yet been checked by people who speak those languages. The Turkish translation was
+  contributed by a user and has not yet been read through by a second Turkish speaker; read safety notes for a laser
   or a CNC machine in English if a translation is unclear. The system's own file windows, the
   words inside exported files (G-code comments, drawings) and the names the app gives new
   shapes stay as they are. Some long words may not fit their buttons.

@@ -1,3 +1,24 @@
+Version 2.11.1 makes the Mac downloads open without a warning, adds Turkish, and lets a laser or CNC machine go to its home position when a job is done.
+
+- **Mac: signed and notarized.** The Mac downloads are now signed with an Apple Developer ID and notarized by Apple. macOS no longer says it "could not verify" DabbleCAD, and there is no need to go to **System Settings > Privacy & Security** to allow it. This holds for both the Apple Silicon and the Intel download.
+- **Turkish.** DabbleCAD can now be shown in Turkish (Türkçe): choose it under **Settings > Language**. The translation was contributed by legendaryexor-crypto. Thank you!
+- **Home when a job is done (laser and CNC).** There is a new choice for what the machine does after a job: **Go to the home position (needs limit switches)**. For a laser it is under **Device > When a job finishes**; for a CNC machine under **Setup > When finished**. Once a job that was run from the app has finished, the machine homes itself, as if you had pressed **Home**. The CNC checklist before a job tells you when it will do this.
+- **CNC Diagnostics.** The **Diagnostics** tab now says what its lights are for: they show what the controller senses on its limit switches, probe, door and buttons, so you can check the wiring. Nothing on that tab moves the machine.
+
+**Good to know**
+
+- macOS still asks once, the first time, whether you want to open an app that was downloaded from the internet. That is its ordinary question for every download; choose **Open**.
+- Mac downloads of version 2.11.0 and earlier are not signed this way and still need the steps under [First launch](README.md#first-launch).
+- On a Mac, the app now runs with Apple's hardened runtime. The first time you choose **Use camera** (Laser > Create > Camera overlay), macOS asks whether DabbleCAD may use the camera, and says what for.
+- The signed Mac builds were checked on the build machines: Apple's notary service accepted them, Gatekeeper answered "Notarized Developer ID" for the app and for the app inside the disk image, and the app's own tests passed on the signed Apple Silicon build. They have not yet been opened by hand on a Mac.
+- **Going home after a job** happens only for a job run from the app. A saved G-code file does not contain it (a Marlin laser file does: it ends with `G28 X Y`). The machine stays where it is if the job was stopped, if the controller did not accept some lines, if homing is switched off in the controller (`$22`), or, on a laser, while the rotary is in use. This was tested against a stand-in controller in the automated tests; it **has not yet been run on a real machine**. Stay by the machine the first time, with Stop in reach.
+- The Turkish translation is complete (all 3,506 texts). It has been checked by automated tests for form, not yet read through by a second Turkish speaker; read safety notes for a laser or a CNC machine in English if a translation is unclear. The seven texts that are new in this version were translated into all five languages without a native speaker reading them.
+- Nothing else in the app has changed since 2.11.0.
+- The iPad app in the [App Store](https://apps.apple.com/app/id6846874118) is version 2.11.0. An update goes through Apple's review first, so it follows later.
+
+Download `DabbleCAD-2.11.1-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.11.0 is about 3D printing: parts that fit on your own printer, a print check that shows each problem and fixes some of them, colours for printing, a basic slicer inside the app, sizes that follow named values, and textures on faces. Everything is under **More tools**, and in the search (`Ctrl+K`).
 
 - **A fit that is measured, not guessed.** How tightly two printed parts fit depends on the printer and the plastic. **More tools > Fit test…** adds a small test piece: a plate with a row of holes, each a little bigger than the last, and a pin. Print it once, try the pin in each hole, and tell the app the smallest hole it slides into. The app keeps that gap under **My printer**, and new lids, hinges, knobs, nuts, screw holes and split pegs start with it.

@@ -481,9 +481,9 @@ map**: a grey picture where bright is high and dark is deep.
 
 Open **Settings** with the cog.
 
-- **Language:** choose English, Español, Русский, Deutsch or Français. The change is made
-  at once. The translations are first drafts made by machine; a text with no translation
-  is shown in English.
+- **Language:** choose English, Español, Русский, Deutsch, Français or Türkçe. The change
+  is made at once. Most translations are first drafts made by machine (Turkish was
+  contributed by a user); a text with no translation is shown in English.
 - **Translate DabbleCAD:** **Save the file to translate** gives you the list of the app's
   texts. Fill in your language in any text editor, then **Add a language file…** to try
   it at once. [CONTRIBUTING.md](CONTRIBUTING.md#translate-dabblecad) says how to send
