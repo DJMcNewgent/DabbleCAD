@@ -282,11 +282,57 @@ signed release by hand with `Get-AuthenticodeSignature` or the file's Properties
 > Digital Signatures tab. SmartScreen reputation for a new publisher can still
 take a while to build.
 
-The Mac builds and branch builds remain unsigned, as described next.
+Branch builds remain unsigned, as described under Unsigned builds.
+
+## Mac signing and notarization (Developer ID)
+
+Release tags sign both Mac builds with an Apple **Developer ID Application** certificate, turn
+on the hardened runtime and have Apple notarize the app, when these are set under Settings >
+Secrets and variables > Actions. A Mac then opens the download without the "could not verify"
+warning.
+
+| Kind | Name | Value |
+| --- | --- | --- |
+| Variable | `MAC_SIGNING` | `true` |
+| Secret | `MAC_CERT_P12` | The certificate and its private key as a `.p12` file, in base64 |
+| Secret | `MAC_CERT_PASSWORD` | The password of that `.p12` file |
+| Secret | `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID`, `APPSTORE_KEY_P8` | The App Store Connect API key the iPad workflow already uses; Apple's notary service accepts it |
+
+Getting the certificate, once (it needs the Apple Developer Program, and only the account
+holder can make this kind):
+
+1. Make a private key and a request on any computer with OpenSSL:
+   `openssl genrsa -out developer-id.key 2048`, then
+   `openssl req -new -key developer-id.key -out developer-id.csr -subj "/CN=DabbleCAD Developer ID/C=US"`.
+2. At <https://developer.apple.com/account/resources/certificates/add> choose **Developer ID
+   Application**, upload the `.csr` and download `developerID_application.cer`.
+3. Put key and certificate into one `.p12` file with a password. macOS reads only the older
+   encryption, so name it:
+   `openssl x509 -inform DER -in developerID_application.cer -out developer-id.pem`, then
+   `openssl pkcs12 -export -inkey developer-id.key -in developer-id.pem -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out developer-id.p12`.
+4. Give GitHub the base64 text of the `.p12` as `MAC_CERT_P12`, its password as
+   `MAC_CERT_PASSWORD`, and set `MAC_SIGNING` to `true`. Keep the `.p12` and its password
+   somewhere private and backed up, and delete the loose `.key`. Never commit any of them.
+
+How it works: `tools/mac-signed-config.js` writes a copy of `electron-builder.json` without
+the ad-hoc identity and with the hardened runtime, the entitlements in
+`build/entitlements.mac.developer-id.plist` (what Electron needs, and the camera for the
+laser's camera overlay) and notarization on. electron-builder finds the certificate through
+`CSC_LINK`, signs, sends the app to Apple and attaches Apple's ticket to it. The next step
+checks the result the way a user's Mac does (`codesign --verify`, `stapler validate`,
+`spctl --assess`) and fails the build unless Gatekeeper answers "Notarized Developer ID", so a
+missing or wrong certificate cannot quietly ship an unsigned app.
+
+Nothing is signed until `MAC_SIGNING` is `true`, and only `v*` tags sign. To try it without a
+release, start **Build and release** by hand with **Sign and notarize the Mac builds** ticked:
+it signs, notarizes, checks and tests the Mac builds and publishes nothing. The certificate
+runs out (the date is on the certificates page); apps signed before then keep working, but a
+new certificate is needed for later releases. The signature shows the name of
+the Apple Developer account, not the name of the project.
 
 ## Unsigned builds
 
-Until signing is set up (and always for macOS), builds are not signed by a trusted publisher:
+Until signing is set up, builds are not signed by a trusted publisher:
 
 - **Windows:** SmartScreen may warn about an unknown publisher.
 - **macOS:** `identity: "-"` supplies an ad-hoc signature. It is not an Apple
@@ -308,10 +354,7 @@ globally. See [Apple's guidance on safely opening apps](https://support.apple.co
 Managed computers may prohibit unsigned software; source builds are not a promise
 that organizational restrictions can be bypassed.
 
-Trusted signing/notarization can be added later using CI secrets. That requires
-revisiting the Mac identity, hardened-runtime, entitlements, and notarization settings
-and testing them; simply adding a secret does not turn these builds into notarized
-ones. Never commit signing credentials.
+Never commit signing credentials.
 
 ## winget
 

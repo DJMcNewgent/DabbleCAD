@@ -45,7 +45,10 @@
     "target": ["dmg", "zip"],
     "identity": "-",
     "hardenedRuntime": false,
-    "notarize": false
+    "notarize": false,
+    "extendInfo": {
+      "NSCameraUsageDescription": "DabbleCAD uses the camera only when you choose Use camera in the Laser workspace, to place a design on a photo of the machine's bed."
+    }
   },
   "linux": {
     "icon": "build/icon.png",

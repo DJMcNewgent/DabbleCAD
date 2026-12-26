@@ -6,6 +6,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sign_mac:
+        description: Sign and notarize the Mac builds, as a release does (a test; nothing is published)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +19,8 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    # (Apple's notarization usually answers within minutes, but can take much longer)
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +48,9 @@ jobs:
             test_prefix: xvfb-run -a
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Release tags sign the Mac builds with a Developer ID and have Apple notarize them, once
+      # the variable and secrets in RELEASING.md exist. A run started by hand can try it too.
+      MAC_SIGN: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.sign_mac) && vars.MAC_SIGNING == 'true' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -71,8 +80,45 @@ jobs:
         if: ${{ matrix.skip_tests }}
         run: npm run build
       - name: Package apps without publishing
-        if: github.event_name != 'pull_request' && !(matrix.artifact == 'windows-x64' && startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGN_ACCOUNT != '')
+        if: github.event_name != 'pull_request' && !(matrix.artifact == 'windows-x64' && startsWith(github.ref, 'refs/tags/v') && vars.AZURE_SIGN_ACCOUNT != '') && !(runner.os == 'macOS' && env.MAC_SIGN == 'true')
         run: npx --no-install electron-builder ${{ matrix.args }} --publish never
+      # The certificate and its password are the only secrets of their own here; notarization
+      # uses the App Store Connect API key that the iPad workflow already has.
+      - name: Package, sign and notarize the Mac app (Developer ID)
+        if: github.event_name != 'pull_request' && runner.os == 'macOS' && env.MAC_SIGN == 'true'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
+          CSC_LINK: ${{ secrets.MAC_CERT_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPSTORE_KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
+        run: |
+          set -euo pipefail
+          if [ -z "$CSC_LINK" ] || [ -z "$CSC_KEY_PASSWORD" ] || [ -z "$APPLE_API_KEY_ID" ] || [ -z "$APPLE_API_ISSUER" ] || [ -z "$APPSTORE_KEY_P8" ]; then
+            echo "::error::MAC_SIGNING is on, but one of the secrets MAC_CERT_P12, MAC_CERT_PASSWORD, APPSTORE_KEY_ID, APPSTORE_ISSUER_ID or APPSTORE_KEY_P8 is missing (see RELEASING.md)."
+            exit 1
+          fi
+          printf '%s\n' "$APPSTORE_KEY_P8" > "$APPLE_API_KEY"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          npx --no-install electron-builder ${{ matrix.args }} --publish never --config "$(node tools/mac-signed-config.js)"
+      # Without this a missing or wrong certificate would quietly ship an unsigned app.
+      - name: Check the Mac signature and notarization
+        if: github.event_name != 'pull_request' && runner.os == 'macOS' && env.MAC_SIGN == 'true'
+        run: |
+          set -euo pipefail
+          app="$(ls -d release/${{ steps.version.outputs.version }}/mac*/DabbleCAD.app)"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          about="$(codesign --display --verbose=2 "$app" 2>&1)"
+          echo "$about" | grep -E '^(Authority|TeamIdentifier|Timestamp|CodeDirectory)='
+          echo "$about" | grep -q '^Authority=Developer ID Application: '
+          echo "$about" | grep -q 'flags=.*runtime'
+          xcrun stapler validate "$app"
+          # what Gatekeeper itself says about the app, as on a user's Mac
+          verdict="$(spctl --assess --type execute --verbose=4 "$app" 2>&1)"
+          echo "$verdict"
+          echo "$verdict" | grep -q 'source=Notarized Developer ID'
       # Windows release tags are signed with Azure Artifact Signing once the repository
       # variables and secrets in RELEASING.md exist; without them the build stays unsigned.
       - name: Package and sign the Windows app (Azure Artifact Signing)
