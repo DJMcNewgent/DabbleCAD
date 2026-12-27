@@ -4,7 +4,7 @@ import { pathFromPolys, flatten, boundsOf, translate, mul, deep } from '../laser
 import { offsetPolys } from '../laser/ops.js';
 import { nestDialog } from '../laser/nest.js';
 import { POSTS } from './gcode.js';
-import { DEFAULT_TOOLS, TOOL_TYPES } from './tooldb.js';
+import { DEFAULT_TOOLS, TOOL_TYPES, KNIFE_WIDTH } from './tooldb.js';
 import { numRow, selectRow, checkRow, quiet, unitsOf, trim } from './ui.js';
 
 const TAU = Math.PI * 2;
@@ -151,18 +151,22 @@ export function settingsDialog(ws, tab = 'machine') {
     const save = (next) => { ws.saveCfg({ tools: next }); show('bits'); };
     const rows = h('div', { class: 'cnc-bits' });
     rows.append(h('div', { class: 'cnc-bit-row head' }, h('span', {}, 'Name'), h('span', {}, 'Kind'), h('span', {}, `Diameter (${u.name})`), h('span', {}, 'V angle °'), h('span', {})));
+    const knifeTip = 'Blade offset: how far the tip of the blade trails behind the centre of the knife. The maker of the knife gives this figure.';
     list().forEach((b, i) => {
       const upd = (patch) => { const next = list(); next[i] = { ...next[i], ...patch }; save(next); };
       const name = h('input', { class: 'input', type: 'text', value: b.name });
       name.addEventListener('change', () => upd({ name: name.value.trim() || 'Bit' }));
       const kind = h('select', { class: 'select' }, TOOL_TYPES.map(([v, t]) => h('option', { value: v }, t)));
       kind.value = b.type;
-      kind.addEventListener('change', () => upd({ type: kind.value, angle: kind.value === 'vbit' ? b.angle || 60 : undefined }));
-      const dia = h('input', { class: 'input', type: 'number', min: 0.01, step: u.inch ? 0.001 : 0.1, value: trim(b.dia * u.k, u.dp) });
-      dia.addEventListener('change', () => { const v = parseFloat(dia.value); if (v > 0) upd({ dia: +(v / u.k).toFixed(4) }); });
+      kind.addEventListener('change', () => upd(kind.value === 'knife' ? { type: 'knife', angle: undefined, dia: KNIFE_WIDTH, offset: b.offset || 4 }
+        : { type: kind.value, angle: kind.value === 'vbit' ? b.angle || 60 : undefined, offset: undefined, dia: b.type === 'knife' ? 6 : b.dia }));
+      // a drag knife has no diameter: the same box holds its blade offset
+      const knife = b.type === 'knife';
+      const dia = h('input', { class: 'input', type: 'number', min: knife ? 0 : 0.01, step: u.inch ? 0.001 : 0.1, value: trim((knife ? b.offset || 0 : b.dia) * u.k, u.dp), title: knife ? knifeTip : '' });
+      dia.addEventListener('change', () => { const v = parseFloat(dia.value); if (knife ? v >= 0 : v > 0) upd(knife ? { offset: +(v / u.k).toFixed(4) } : { dia: +(v / u.k).toFixed(4) }); });
       const ang = h('input', { class: 'input', type: 'number', min: 5, max: 170, step: 5, value: b.type === 'vbit' ? b.angle || 60 : '', disabled: b.type !== 'vbit' });
       ang.addEventListener('change', () => { const v = parseFloat(ang.value); if (v >= 5 && v <= 170) upd({ angle: v }); });
-      rows.append(h('div', { class: 'cnc-bit-row' }, name, kind, dia, ang, button({ icon: 'trash', cls: 'btn-ghost', title: 'Remove this bit', onClick: () => { const next = list(); next.splice(i, 1); if (!next.length) return toast('Keep at least one bit', 'warn'); save(next); } })));
+      rows.append(h('div', { class: 'cnc-bit-row' }, name, kind, dia, knife ? h('span', { class: 'cnc-bit-note', title: knifeTip }, 'blade offset') : ang, button({ icon: 'trash', cls: 'btn-ghost', title: 'Remove this bit', onClick: () => { const next = list(); next.splice(i, 1); if (!next.length) return toast('Keep at least one bit', 'warn'); save(next); } })));
     });
     return h('div', {}, h('div', { class: 'insp-note' }, 'The bits you own. Toolpaths keep their own copy of the bit they were set up with, so changing a bit here does not alter jobs you have already made.'), rows,
       h('div', { class: 'lz-row' },

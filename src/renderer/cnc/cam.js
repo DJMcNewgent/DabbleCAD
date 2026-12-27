@@ -20,6 +20,7 @@ export const TOOLPATH_TYPES = [
   ['inlay', 'Inlay', 'A pocket and a matching plug that fit together'],
   ['texture', 'Texture', 'Fill the shape with a hand-carved looking pattern of scoops'],
   ['relief', '3D relief', 'Carve a height map picture: bright is high, dark is deep'],
+  ['knife', 'Drag knife', 'Cut thin material with a drag knife: a blade that trails behind the spindle and is turned at each corner'],
 ];
 
 // ---------------------------------------------------------------- regions (clipper)
@@ -769,6 +770,124 @@ function reliefOp(hm, tp, tool) {
   return paths;
 }
 
+// ---------------------------------------------------------------- drag knife
+// A drag knife is a blade in a holder that turns freely. The tip of the blade trails `offset` mm
+// behind the centre of the holder and points wherever it is dragged. For the tip to follow a line
+// the holder runs ahead of it by the offset, and at a corner the holder swings round the tip, which
+// stays where it is, until the blade faces the new way. At a sharp corner the blade is first lifted
+// to the swivel depth, where only its point is left in the material, so it turns without tearing.
+
+/**
+ * Where the holder has to go for the tip of the blade to follow a line.
+ * tip: the line the tip follows, [[x, y]]. z: the depth of each piece of it (z[i] is for tip[i] to tip[i + 1]).
+ * o: { offset, swivelZ, tol (radians), from: the way the blade points when it comes down, or null if it is already lined up }
+ * Returns { pts: [[x, y, z]], dir: the way the blade points at the end }.
+ */
+function knifeMoves(tip, z, o) {
+  const d = Math.max(0, o.offset || 0), out = [];
+  const push = (x, y, zz) => { const q = out[out.length - 1]; if (!q || Math.abs(q[0] - x) > 1e-9 || Math.abs(q[1] - y) > 1e-9 || Math.abs(q[2] - zz) > 1e-9) out.push([x, y, zz]); };
+  // the swing is cut into straight steps that stay within 0.01 mm of the true arc
+  const step = Math.min(15 * DEG, 2 * Math.acos(Math.max(-1, 1 - 0.01 / Math.max(d, 1e-9))));
+  let dir = o.from || null, zc = 0;
+  for (let i = 0; i + 1 < tip.length; i++) {
+    const a = tip[i], b = tip[i + 1], len = dist(a, b);
+    if (len < 1e-9) continue;
+    const t = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    if (!out.length) {
+      if (!dir) dir = t;
+      zc = dir === t ? z[i] : Math.max(z[i], o.swivelZ); // a blade that still has to turn comes down no deeper than the swivel depth
+      push(a[0] + d * dir[0], a[1] + d * dir[1], zc);
+    }
+    const turn = Math.atan2(dir[0] * t[1] - dir[1] * t[0], dir[0] * t[0] + dir[1] * t[1]);
+    if (Math.abs(turn) > 1e-9) {
+      const zp = Math.abs(turn) > o.tol ? Math.max(zc, o.swivelZ) : zc;
+      push(a[0] + d * dir[0], a[1] + d * dir[1], zp);
+      const a0 = Math.atan2(dir[1], dir[0]), n = Math.max(1, Math.ceil(Math.abs(turn) / step));
+      for (let k = 1; k < n; k++) { const an = a0 + (turn * k) / n; push(a[0] + d * Math.cos(an), a[1] + d * Math.sin(an), zp); }
+      push(a[0] + d * t[0], a[1] + d * t[1], zp);
+    }
+    push(a[0] + d * t[0], a[1] + d * t[1], z[i]);
+    push(b[0] + d * t[0], b[1] + d * t[1], z[i]);
+    dir = t; zc = z[i];
+  }
+  return { pts: out, dir };
+}
+
+/** The stretch of a line between two distances along it (0 is its first point), as points. A closed ring runs on to its first point again. */
+function ringPiece(ring, from, to, closed = true) {
+  const n = closed ? ring.length : ring.length - 1, out = [];
+  const add = (p) => { const q = out[out.length - 1]; if (!q || dist(p, q) > 1e-7) out.push(p); };
+  let acc = 0;
+  for (let i = 0; i < n && acc < to; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], len = dist(a, b), end = acc + len;
+    const at = (s) => { const f = len > 1e-12 ? (s - acc) / len : 0; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; };
+    if (end > from) {
+      if (!out.length) add(at(Math.max(from, acc)));
+      add(end <= to ? b : at(to));
+    }
+    acc = end;
+  }
+  return out;
+}
+
+function knifeOp(groups, tp, tool, warn) {
+  const d = Math.max(0, tool.offset || 0);
+  if (!(d > 0)) warn('The blade offset of this knife is 0. Enter the value for your own knife (the cog beside Bit), or corners will not come out right.');
+  const levels = depthLevels(0, tp.depth, tp.passDepth);
+  if (!levels.length) return [];
+  const swivelZ = -Math.max(0, Math.min(tp.swivelDepth ?? 0.5, tp.depth));
+  const o = { offset: d, swivelZ, tol: Math.max(1, Math.min(179, tp.swivelAngle ?? 25)) * DEG };
+  const lead = Math.max(0, tp.lead ?? 5 * d), over = Math.max(0, tp.overcut ?? 0.5);
+  const zLead = Math.max(swivelZ, levels[0]);
+  // every line is cut as it is drawn: a knife has no width, so shapes are not merged into one outline
+  const lines = [];
+  for (const g of groups) for (const p of g) {
+    const pts = p.pts.filter((q, i, arr) => !i || dist(q, arr[i - 1]) > 1e-6);
+    if (p.closed && pts.length > 1 && dist(pts[0], pts[pts.length - 1]) <= 1e-6) pts.pop();
+    if (pts.length > 1) lines.push({ pts, closed: !!p.closed && pts.length > 2 });
+  }
+  // shapes inside other shapes first, so a part is not cut loose before what is inside it is done
+  const closed = lines.filter((l) => l.closed);
+  for (const l of lines) l.nest = closed.reduce((c, r) => c + (r !== l && pointInRegion(l.pts[0], [r]) ? 1 : 0), 0);
+  const paths = [];
+  let blade = [1, 0], cur = null; // the blade is taken to point along +X before the first cut
+  const cut = (tip, z) => { const m = knifeMoves(tip, z, { ...o, from: blade }); if (m.pts.length > 1) { paths.push({ pts: m.pts }); blade = m.dir; cur = m.pts[m.pts.length - 1]; } };
+  for (const nest of [...new Set(lines.map((l) => l.nest))].sort((a, b) => b - a)) {
+    const left = lines.filter((l) => l.nest === nest);
+    while (left.length) {
+      // the nearest line next; an open line may be cut from either end
+      let bi = 0, bd = Infinity, flip = false;
+      if (cur) left.forEach((l, i) => {
+        const far = l.pts[l.pts.length - 1];
+        const ds = l.closed ? nearestOnRing(l.pts, cur).d : dist(l.pts[0], cur), de = l.closed ? Infinity : dist(far, cur);
+        if (Math.min(ds, de) < bd) { bd = Math.min(ds, de); bi = i; flip = de < ds; }
+      });
+      const l = left.splice(bi, 1)[0];
+      if (l.closed) {
+        const ring = startNear(l.pts, cur).filter((q, i, arr) => dist(q, arr[(i + 1) % arr.length]) > 1e-6);
+        const n = ring.length, P = ringLength(ring, true);
+        if (n < 3 || P < 1e-6) continue;
+        // run in along the end of the ring itself, where the cut will pass anyway
+        const tip = lead > 1e-6 ? ringPiece(ring, P - Math.min(lead, P), P) : [ring[0]];
+        tip[tip.length - 1] = ring[0];
+        const z = new Array(tip.length - 1).fill(zLead);
+        for (const L of levels) for (let k = 1; k <= n; k++) { tip.push(ring[k % n]); z.push(L); }
+        // and a little way past the start again, so the cut is sure to meet itself
+        if (over > 1e-6) for (const q of ringPiece(ring, 0, Math.min(over, P)).slice(1)) { tip.push(q); z.push(levels[levels.length - 1]); }
+        cut(tip, z);
+      } else {
+        const pts = flip ? [...l.pts].reverse() : l.pts;
+        // an open line has nothing before its start: the blade runs in backwards along the line itself,
+        // towards the start, and is turned right round there. Every mark it makes is on the line.
+        const runIn = lead > 1e-6 ? ringPiece(pts, 0, Math.min(lead, ringLength(pts, false)), false).reverse().slice(0, -1) : [];
+        for (const L of levels) cut([...runIn, ...pts], [...runIn.map(() => zLead), ...new Array(pts.length - 1).fill(L)]);
+      }
+    }
+  }
+  if (!paths.length) warn('Pick one or more shapes for this toolpath.');
+  return paths;
+}
+
 // ---------------------------------------------------------------- entry point
 /**
  * tp: the toolpath settings. geom: { groups: [[{ pts, closed }]] (one list per shape), heightmap? }.
@@ -781,12 +900,12 @@ export function computeToolpath(tp, geom) {
   const out = { sections: [], warnings };
   if (!tool || !(tool.dia > 0)) { warn('Choose a bit for this toolpath.'); return out; }
   const groups = geom.groups || [];
-  const region = tp.type === 'drill' || tp.type === 'relief' ? [] : regionFrom(groups);
+  const region = ['drill', 'relief', 'knife'].includes(tp.type) ? [] : regionFrom(groups);
   const opens = [];
   for (const g of groups) for (const p of g) if (!p.closed && p.pts.length > 1) opens.push(p);
   const needsClosed = ['pocket', 'vcarve', 'chamfer', 'inlay', 'texture'].includes(tp.type) || (tp.type === 'profile' && tp.side !== 'on');
   if (needsClosed && !region.length) { warn(opens.length ? 'These lines are open. Close them (Modify → Close path or Auto-join) or use Engrave.' : 'Pick one or more shapes for this toolpath.'); return out; }
-  if (['profile', 'engrave', 'pocket', 'drill', 'inlay'].includes(tp.type) && !(tp.depth > (tp.startDepth || 0))) { warn('The depth has to be more than the start depth.'); return out; }
+  if (['profile', 'engrave', 'pocket', 'drill', 'inlay', 'knife'].includes(tp.type) && !(tp.depth > (tp.type === 'knife' ? 0 : tp.startDepth || 0))) { warn('The depth has to be more than the start depth.'); return out; }
   let paths = [];
   switch (tp.type) {
     case 'profile': paths = profileOp(region, opens, tp, tool, warn); break;
@@ -796,6 +915,10 @@ export function computeToolpath(tp, geom) {
     case 'chamfer': paths = chamferOp(region, tp, tool, warn); break;
     case 'inlay': paths = inlayOp(region, tp, tool, warn); break;
     case 'texture': paths = textureOp(region, tp, tool); break;
+    case 'knife':
+      if (tool.type !== 'knife') { warn('A drag knife toolpath needs a drag knife as its bit.'); return out; }
+      paths = knifeOp(groups, tp, tool, warn);
+      break;
     case 'relief':
       if (!geom.heightmap) { warn('Pick a picture (height map) for this toolpath. Create → Depth map makes one from a 3D model.'); return out; }
       paths = reliefOp(geom.heightmap, tp, tool);
@@ -811,4 +934,4 @@ export function computeToolpath(tp, geom) {
   return out;
 }
 
-export const _test = { ringsOf, contourPasses, hatch, signedArea, vcarveRings, clampPasses, addDogbones, startNear };
+export const _test = { ringsOf, contourPasses, hatch, signedArea, vcarveRings, clampPasses, addDogbones, startNear, knifeMoves, ringPiece };

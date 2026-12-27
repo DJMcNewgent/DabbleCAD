@@ -39,11 +39,11 @@ export class Simulator {
     this.reset();
   }
 
-  reset() { this.H.fill(0); this.inS.fill(NaN); this.outS.fill(NaN); this.pos = null; this.done = 0; this.dirty = true; }
+  reset() { this.H.fill(0); this.inS.fill(NaN); this.outS.fill(NaN); this.pos = null; this.done = 0; this.dirty = true; this.blade = [1, 0]; }
 
   /** What the simulation needs to know about a bit. */
   _kernel(tool) {
-    const key = [tool.type, tool.dia, tool.angle || 0, tool.tip || 0].join('|');
+    const key = [tool.type, tool.dia, tool.angle || 0, tool.tip || 0, tool.offset || 0].join('|');
     let k = this.kernels.get(key);
     if (k) return k;
     const cell = this.cell, r = tool.dia / 2;
@@ -180,12 +180,30 @@ export class Simulator {
       if (e.t !== 'move') continue;
       const p = [e.x ?? (this.pos ? this.pos[0] : NaN), e.y ?? (this.pos ? this.pos[1] : NaN), e.z];
       if (!e.rapid && this.pos && isFinite(this.pos[0]) && (p[2] < 0 || this.pos[2] < 0)) {
-        this._line(this._kernel(sections[e.s].tool), this.pos, p);
+        this._cut(this._kernel(sections[e.s].tool), this.pos, p);
         this.dirty = true;
       }
       this.pos = p;
     }
     return this.done;
+  }
+
+  /** A cutting move from a to p. A bit cuts where it is; a drag knife cuts where the tip of its blade is dragged to. */
+  _cut(k, a, p) {
+    if (k.tool.type !== 'knife') return this._line(k, a, p);
+    // The blade (this.blade is the way it points, from its tip to the centre of the holder) turns only
+    // while its tip is in the material, and then towards wherever the holder pulls it.
+    const d = k.tool.offset || 0, u = this.blade;
+    const len = Math.hypot(p[0] - a[0], p[1] - a[1]);
+    const n = Math.max(1, Math.ceil(len / Math.max(d / 8, this.cell / 2, 0.02)));
+    let tx = a[0] - d * u[0], ty = a[1] - d * u[1], tz = a[2];
+    for (let s = 1; s <= n; s++) {
+      const f = s / n, cx = a[0] + (p[0] - a[0]) * f, cy = a[1] + (p[1] - a[1]) * f, cz = a[2] + (p[2] - a[2]) * f;
+      if (cz < 0 || tz < 0) { const vx = cx - tx, vy = cy - ty, l = Math.hypot(vx, vy); if (l > 1e-9) { u[0] = vx / l; u[1] = vy / l; } }
+      const nx = cx - d * u[0], ny = cy - d * u[1];
+      if (cz < 0 || tz < 0) this._sweep(k, tx, ty, tz, nx, ny, cz);
+      tx = nx; ty = ny; tz = cz;
+    }
   }
 
   /** Cut along a straight move from a to p, in short pieces so each looks at few grid points. */
@@ -209,7 +227,13 @@ export class Simulator {
     const b = [e.x ?? a[0], e.y ?? a[1], e.z];
     if (!isFinite(a[0]) || !isFinite(b[0])) return null;
     const q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    if (!e.rapid && (q[2] < 0 || a[2] < 0)) { this._line(this._kernel(sections[e.s].tool), a, q); this.dirty = true; }
+    if (!e.rapid && (q[2] < 0 || a[2] < 0)) {
+      // the move is not finished: the blade is put back where it was, and only shown turned (bladeShown)
+      const blade = [...this.blade];
+      this._cut(this._kernel(sections[e.s].tool), a, q);
+      this.bladeShown = this.blade; this.blade = blade;
+      this.dirty = true;
+    } else this.bladeShown = this.blade;
     return q;
   }
 }

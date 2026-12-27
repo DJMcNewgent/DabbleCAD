@@ -613,6 +613,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .cnc-bits { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .cnc-bit-row { display: grid; grid-template-columns: 1fr 140px 110px 80px 34px; gap: 6px; align-items: center; }
 .cnc-bit-row.head { color: var(--muted); font-size: 11.5px; }
+.cnc-bit-note { color: var(--muted); font-size: 11.5px; line-height: 1.15; }
 .cnc-bit-row .input, .cnc-bit-row .select { height: 28px; width: 100%; min-width: 0; padding: 0 6px; }
 
 /* machine tab */

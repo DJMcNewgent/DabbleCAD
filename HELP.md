@@ -409,6 +409,36 @@ and **Machine**, where you run the router.
 | **Inlay** | Makes a pocket and a matching plug. |
 | **Texture** | Covers an area with a pattern of cuts. |
 | **3D relief** | Carves a height map picture: a rough pass, then a fine pass. |
+| **Drag knife** | Cuts thin material (card, vinyl, leather, foam board, veneer) with a drag knife. |
+
+**Drag knife.** A drag knife is a blade in a holder that turns freely. It goes in the
+machine in place of a bit, and the spindle stays **off**. The tip of the blade trails a
+little way behind the centre of the knife: that distance is the **blade offset**, and the
+maker of the knife gives it. Because of it, the knife has to run past every corner and
+swing round before it carries on. This toolpath works that out, so the tip of the blade
+follows the lines you drew.
+
+- **Knife:** pick your knife. Its blade offset is set in the bit library (the cog beside
+  **Knife**): a drag knife has a blade offset there in place of a diameter. The standard
+  set has a 4 mm and a 0.25 mm knife as examples. Enter the figure for your own knife.
+- **Depth**, or **Cut all the way through**. Turn **Automatic** off to cut in several
+  passes with **Depth per pass**.
+- **Swivel depth:** at a sharp corner the blade is lifted until it is only this deep,
+  turned, and pushed back down. Set it to the depth or more to turn without lifting, as a
+  vinyl cutter does.
+- **Corner angle:** a change of direction sharper than this counts as a corner. Gentler
+  bends, and curves, are cut without lifting.
+- **More options:** **Run-in** is how far the blade is dragged along the line, at the
+  swivel depth, before each cut, so that it points the right way when the cut starts.
+  **Overcut** is how far a closed shape is cut past its starting point.
+- Every line is cut where it is drawn, closed shapes and open lines alike. Shapes inside
+  other shapes are cut first.
+- Before you start, turn the blade by hand so that its tip is on the left of the knife
+  (it points along +X). The run-in lines it up if you do not, but it can then leave a
+  light mark beside the first shape.
+- Set Z zero with the tip of the blade touching the top of the material.
+- In the drawing, the path is where the centre of the knife goes, with a small swing at
+  each corner. The **3D preview** shows where the blade cuts.
 
 - Feeds and speeds are suggested from the material and the bit; switch that off on a
   toolpath to set your own. The bit library can be changed and added to.

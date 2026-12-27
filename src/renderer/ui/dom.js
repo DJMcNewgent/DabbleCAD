@@ -125,6 +125,7 @@ const P = {
   cncVcarve: 'M3 6h5l4 12 4-12h5',
   cncDrill: 'M12 3v11M9 5.500h6M9 9h6M9.500 14h5L12 20z',
   cncChamfer: 'M4 20V11l7-7h9M4 11h7V4',
+  cncKnife: 'M12 3v6M9 9h6v4l-6 8z',
   cncTexture: 'M3 8c3-3.500 6 3.500 9 0s6 3.500 9 0M3 15c3-3.500 6 3.500 9 0s6 3.500 9 0',
   mesh: 'M12 3l8 5v8l-8 5-8-5V8zM4 8l8 5 8-5M12 13v8M4 16l8-8 8 8M12 3v5',
   section: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 12l8 4 8-4M12 16v4',

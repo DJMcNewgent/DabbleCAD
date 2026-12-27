@@ -9,6 +9,16 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 27 December 2026 (version 2.13.0)
+
+- **Drag knife toolpath (CNC):** a new toolpath cuts thin material such as card, vinyl,
+  leather and foam board with a drag knife in place of a bit. You give the knife's **blade
+  offset**; the app makes the knife run past each corner and swing round, lifting the blade
+  to a **swivel depth** at sharp corners, so the tip of the blade follows the lines you
+  drew. The spindle is never started for it. The 3D preview shows where the blade cuts.
+  Asked for by a user. It has been checked by automated tests and a simulated blade, not
+  yet with a real knife.
+
 ## Update: 26 December 2026 (version 2.12.0)
 
 - **Import G-code files:** **Import** in the Laser and CNC workspaces now takes G-code made in
@@ -669,6 +679,9 @@ is saved with the same design as your 3D and laser work.
     optional second bit that clears the flat areas first.
   - **Engrave** (also on open lines, with fade in and out), **Drill** (with pecking),
     **Chamfer**, **Inlay** (pocket and matching plug), and **Texture**.
+  - **Drag knife:** cut card, vinyl, leather or foam board with a drag knife. Set the
+    blade offset, a swivel depth and a corner angle; the blade is turned at each corner,
+    and the spindle stays off.
   - **3D relief:** roughing and finishing passes from a height map picture. Depth Map
     Studio makes one from an STL or STEP model or the current 3D design.
 - **Automatic feeds and speeds** suggested from the material, the bit, and how sturdy

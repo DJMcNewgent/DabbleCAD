@@ -453,14 +453,26 @@ export class PathView3D {
   }
 
   /** Put the bit at a position (null hides it). */
-  setTool(p, tool) {
+  setTool(p, tool, blade) {
     if (!p) { if (this.toolGroup.visible) { this.toolGroup.visible = false; this.render(); } return; }
-    const key = tool ? [tool.type, tool.dia, tool.angle].join('|') : 'none';
+    const key = tool ? [tool.type, tool.dia, tool.angle, tool.offset].join('|') : 'none';
+    const knife = !!tool && tool.type === 'knife';
+    // a drag knife is drawn turned the way its blade points; everything else is round
+    this.toolGroup.rotation.z = knife && blade ? Math.atan2(blade[1], blade[0]) : 0;
     if (this.toolGroup.userData.key !== key) {
       this._empty(this.toolGroup);
-      const r = tool ? tool.dia / 2 : 3, mat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, metalness: 0.6, roughness: 0.35 });
+      let r = tool ? tool.dia / 2 : 3;
+      const mat = new THREE.MeshStandardMaterial({ color: 0xcfd8dc, metalness: 0.6, roughness: 0.35 });
       let tipH = 0;
-      if (tool && tool.type === 'vbit') {
+      if (knife) {
+        // the blade: its tip trails behind the centre of the holder by the blade offset
+        const d = tool.offset || 0, bh = Math.max(8, d * 2), bw = Math.max(3, d + 2);
+        const shape = new THREE.Shape([new THREE.Vector2(-d, 0), new THREE.Vector2(-d + bw, bh), new THREE.Vector2(-d, bh)]);
+        const edge = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.6, bevelEnabled: false }), mat);
+        edge.rotation.x = Math.PI / 2; edge.position.y = 0.3;
+        this.toolGroup.add(edge);
+        tipH = bh; r = Math.max(4, d + 1);
+      } else if (tool && tool.type === 'vbit') {
         tipH = r / Math.tan(((tool.angle || 60) / 2) * Math.PI / 180);
         const cone = new THREE.Mesh(new THREE.ConeGeometry(r, tipH, 24), mat);
         cone.rotation.x = -Math.PI / 2; cone.position.z = tipH / 2;

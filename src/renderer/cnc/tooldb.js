@@ -1,6 +1,10 @@
 // Bit library and starting feeds and speeds. All sizes in millimetres.
 
-export const TOOL_TYPES = [['end', 'End mill (flat)'], ['ball', 'Ball nose'], ['vbit', 'V-bit'], ['drill', 'Drill']];
+export const TOOL_TYPES = [['end', 'End mill (flat)'], ['ball', 'Ball nose'], ['vbit', 'V-bit'], ['drill', 'Drill'], ['knife', 'Drag knife']];
+// A drag knife is not a bit that spins: `offset` is how far the tip of its blade trails behind the centre of its
+// holder, and `dia` is only the width of the slit it is drawn with.
+export const KNIFE_WIDTH = 0.5;
+export const DEFAULT_KNIFE = { id: 'knife1', name: 'Drag knife', type: 'knife', dia: KNIFE_WIDTH, offset: 4, flutes: 0 };
 
 let seq = 1;
 const T = (name, type, dia, extra = {}) => ({ id: 'bit' + seq++, name, type, dia, flutes: 2, ...extra });
@@ -16,6 +20,7 @@ export const DEFAULT_TOOLS = [
   T('1/4" single-flute (plastics)', 'end', 6.35, { flutes: 1 }), T('1/8" single-flute (plastics)', 'end', 3.175, { flutes: 1 }), T('4 mm end mill', 'end', 4), T('8 mm end mill', 'end', 8),
   T('45° V-bit, 1/4"', 'vbit', 6.35, { angle: 45 }), T('120° V-bit, 1/2"', 'vbit', 12.7, { angle: 120 }), T('20° engraving bit, 1/8"', 'vbit', 3.175, { angle: 20, tip: 0.1 }),
   T('1/32" ball nose', 'ball', 0.79375), T('2 mm ball nose', 'ball', 2), T('1 mm drill', 'drill', 1), T('2 mm drill', 'drill', 2), T('6 mm drill', 'drill', 6),
+  { ...DEFAULT_KNIFE }, { id: 'knife2', name: 'Small drag knife (vinyl cutter blade)', type: 'knife', dia: KNIFE_WIDTH, offset: 0.25, flutes: 0 },
 ];
 
 // feed: mm/min for a 6 mm two-flute bit on an ordinary hobby machine; doc: depth per pass as a share of the bit's width
@@ -71,6 +76,8 @@ export function setCustomMaterials(custom) {
  */
 export function recommend(tool, materialKey = 'softwood', { strength = 1, maxFeed = 5000, maxRpm = 24000, minRpm = 0 } = {}) {
   const m = MATERIALS[materialKey] || MATERIALS.softwood;
+  // a knife does not spin, and how fast it can be dragged depends on the machine more than on the material
+  if (tool.type === 'knife') return { feed: Math.min(maxFeed, 1500), plunge: Math.min(maxFeed, 500), rpm: 0, passDepth: 1000, stepover: 0 };
   const d = Math.max(0.2, tool.dia);
   // small bits break easily, big bits take a lot of power: both run slower than a 6 mm bit
   const size = d <= 6 ? Math.max(0.25, d / 6) : Math.max(0.6, 1 - (d - 6) / 40);

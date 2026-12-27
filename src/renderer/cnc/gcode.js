@@ -11,10 +11,11 @@ export const POSTS = {
 
 export const DEFAULT_OUTPUT = { post: 'grbl', units: 'mm', safeZ: 5, clearZ: 1, rapidRate: 3000, spindle: 'auto', spinUp: 3, coolant: 'off', park: 'none', zOffset: 0, arcs: false };
 
-export const toolKey = (t) => [t.type, t.dia, t.angle || 0, t.tip || 0, t.name || ''].join('|');
+export const toolKey = (t) => [t.type, t.dia, t.angle || 0, t.tip || 0, t.name || ''].join('|') + (t.type === 'knife' ? '|' + (t.offset || 0) : '');
 export function toolLabel(t, units = 'mm') {
   if (!t) return 'No bit';
   if (t.name) return t.name;
+  if (t.type === 'knife') return 'Drag knife';
   const d = units === 'in' ? `${+(t.dia / 25.4).toFixed(4)} in` : `${+t.dia.toFixed(3)} mm`;
   return { end: `${d} end mill`, ball: `${d} ball nose`, vbit: `${t.angle || 60}° V-bit (${d})`, drill: `${d} drill` }[t.type] || `${d} bit`;
 }
@@ -216,7 +217,11 @@ export function buildGcode(program, opts = {}) {
         lastTool = key;
         lastF = null;
       }
-      if (o.spindle === 'auto') {
+      if (sec.tool.type === 'knife') {
+        // a drag knife is dragged, never spun: a spindle that is running is stopped and stays stopped
+        if (o.spindle === 'auto' && spindleOn) { emit('M5'); if (o.coolant !== 'off') emit('M9'); spindleOn = false; }
+        note('Drag knife: the spindle must stay off');
+      } else if (o.spindle === 'auto') {
         const rpm = Math.round(sec.rpm || 0);
         emit(rpm > 0 ? `M3 S${rpm}` : 'M3');
         if (!spindleOn) dwell(o.spinUp);

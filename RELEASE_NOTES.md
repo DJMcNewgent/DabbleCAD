@@ -1,3 +1,33 @@
+Version 2.13.0 adds a drag knife toolpath to the CNC workspace.
+
+- **Drag knife toolpath (CNC).** A drag knife is a blade in a holder that turns freely. It goes in the machine in place of a bit and cuts thin material: card, vinyl, leather, foam board, veneer. Select the shapes, then choose **Drag knife** under **Toolpaths**.
+- **The blade follows your lines.** The tip of the blade trails a little way behind the centre of the knife (the **blade offset**), so the knife has to run past each corner and swing round before it carries on. The app works that out from the blade offset. At a sharp corner the blade is lifted to the **Swivel depth**, where only its point is in the material, turned, and pushed back down. Curves and gentle bends are cut without lifting; **Corner angle** sets what counts as a corner.
+- **Your knife.** The bit library (the cog beside **Knife**) has a new kind, **Drag knife**, with a blade offset in place of a diameter. The standard set has two as examples: a 4 mm knife and a 0.25 mm knife of the kind vinyl cutters use. Enter the figure the maker of your knife gives.
+- **The spindle stays off.** The G-code never starts the spindle for a drag knife toolpath, and stops it first if an earlier toolpath in the same job had it running.
+- **Depth and passes.** On material up to 6 mm thick a new toolpath cuts all the way through; on thicker material it starts 1 mm deep. Turn **Automatic** off to cut in several passes with **Depth per pass**.
+- **A clean start.** Before each cut the blade is dragged a short way along the line itself, only as deep as the swivel depth, so it is pointing the right way when the cut starts (**Run-in**, under **More options**). A closed shape is cut a little past its starting point so the cut meets itself (**Overcut**).
+- **3D preview.** The preview cuts where the tip of the blade goes, not where the knife is, and shows the knife turned the way its blade points.
+
+**Good to know**
+
+- **This has not yet been tried with a real knife on a real machine.** It was checked by automated tests that drag a simulated blade behind the knife and measure how far its tip strays from the drawn lines (under 0.03 mm), and the spindle commands in the G-code were checked. Try it on scrap first, and stay by the machine.
+- Set the blade offset for your own knife. With the wrong figure, corners come out rounded or with small hooks.
+- Never run the spindle with a drag knife in it. If your router is switched by hand (**Setup > Spindle**), the app cannot switch it off for you: leave it off.
+- Before you start, turn the blade by hand so that its tip is on the left of the knife (the blade points along +X). The app takes it to be that way round before the first cut. If it is not, the run-in still lines it up, but it can leave a light mark, as deep as the swivel depth, beside the first shape. On an open line the run-in goes along the line itself, towards its start, and the blade is turned round there.
+- Set Z zero with the tip of the blade touching the top of the material.
+- In the drawing, the path shown is where the centre of the knife goes, with a small swing at each corner. That is as it should be.
+- Every line is cut where it is drawn: shapes that overlap are not merged into one outline. Shapes inside other shapes are cut first.
+- Curves tighter than the blade offset are cut at full depth without lifting. A stiff blade in thick material may not follow them well.
+- Starting speeds are 1500 mm/min for the cut and 500 mm/min for going down, whatever the material. Turn **Automatic** off to set your own.
+- If you have changed your list of bits, the two example knives are not added to it. A new drag knife toolpath then uses the standard 4 mm knife; add your own under **Add a bit**, kind **Drag knife**.
+- **Save G-code as tiles** does not suit a drag knife job: a cut that carries on in the next tile starts there without lining the blade up.
+- The drag knife is in the CNC workspace only, not in Visual CNC.
+- The 18 texts that are new in this version were translated into German, Spanish, French, Russian and Turkish without a native speaker reading them.
+- The Android and iPad apps use the same code for this. It was not tried by hand on a tablet.
+
+Download `DabbleCAD-2.13.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.12.0 imports G-code files made in other programs.
 
 - **Import G-code (laser and CNC).** **Import** now takes G-code files: `.gcode`, `.nc`, `.ngc`, `.cnc`, `.tap` and `.gc`. Dropping the file on the window does the same. The app shows the path the file follows, its size and about how long it runs, and asks what to do with it.

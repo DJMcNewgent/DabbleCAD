@@ -104,7 +104,8 @@ ws.job.material = 'softwood'; ws.commit();
 
 // ---- bit: every cut uses it; a bigger bit is faster, a V-bit carves
 ws.bitBtn.click(); await wait(200);
-check('bit-dialog', document.querySelectorAll('.vc-card').length === ws.bits().length && ws.bits().length >= 30, [document.querySelectorAll('.vc-card').length, ws.bits().length]);
+// (a drag knife is not offered here: it does not carve a model)
+  check('bit-dialog', document.querySelectorAll('.vc-card').length === ws.bits().filter((b) => b.type !== 'knife').length && ws.bits().length >= 30 && ![...document.querySelectorAll('.vc-card')].some((c) => /knife/i.test(c.textContent)), [document.querySelectorAll('.vc-card').length, ws.bits().length]);
 await shot('vc-bit');
 [...document.querySelectorAll('.vc-card')].find((c) => c.dataset.bit === '1/4" end mill').click(); await wait(100);
 closeDialogs();

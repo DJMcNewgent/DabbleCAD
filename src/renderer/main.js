@@ -25,6 +25,7 @@ import * as cncWizards from './cnc/wizards.js';
 import * as cncDialogs from './cnc/dialogs.js';
 import * as cncTools from './cnc/tooldb.js';
 import { GrblSim } from './cnc/grblsim.js';
+import { Simulator as CncSimulator } from './cnc/sim.js';
 import * as expr from './core/expr.js';
 import * as gizmo from './view/gizmo.js';
 import * as sketch from './ui/sketch.js';
@@ -65,7 +66,7 @@ installTouch();
 const app = new App();
 // Handy for debugging and automated checks from DevTools (F12).
 window.dabble = app;
-window.dabbleLib = { texture, textureui, values, valuesui, colorui, filamentpaint, zip: { unzipSync, strFromU8 }, slicer, sliceui, colorparts, printcheck, printer, fittools, printfix, fitui, printdialog, generators, i18n, depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim } };
+window.dabbleLib = { texture, textureui, values, valuesui, colorui, filamentpaint, zip: { unzipSync, strFromU8 }, slicer, sliceui, colorparts, printcheck, printer, fittools, printfix, fitui, printdialog, generators, i18n, depthai, THREE, printtools, printui, gif, lessons, shapes, doc, geometry, io, solid, dialogs, meshops, meshanalysis, expr, gizmo, sketch, relief, drawing, tiling, tiledialog, palette, versions, platform, touch: { installHoldMenus }, thumbs, PathView3D, laser: { model: laserModel, gcode: laserGcode, ops: laserOps, io: laserIo, tools: laserTools, depthmap: laserDepth, boxmaker: laserBox, extras: laserExtras, nest: laserNest }, cnc: { twoside: cncTwoside, cam: cncCam, gcode: cncGcode, wizards: cncWizards, dialogs: cncDialogs, tooldb: cncTools, GrblSim, Simulator: CncSimulator } };
 const started = app.init();
 window.dabbleStarted = started; // settles when the first design is open: the automated checks wait for it
 // the iPad build check (tools/ios-check.js): only a simulator build ever asks for it

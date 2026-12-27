@@ -10,7 +10,7 @@ import { MODEL_EXTENSIONS, isModelName } from '../core/step.js';
 import { boxMakerDialog } from '../laser/boxmaker.js';
 import { computeToolpath, TOOLPATH_TYPES } from './cam.js';
 import { buildGcode, expandMoves, measure, toolLabel, toolKey, formatTime, POSTS, GCODE_EXTENSIONS, isGcodeName } from './gcode.js';
-import { DEFAULT_TOOLS, MATERIALS, recommend, setCustomMaterials } from './tooldb.js';
+import { DEFAULT_TOOLS, DEFAULT_KNIFE, MATERIALS, recommend, setCustomMaterials } from './tooldb.js';
 import { CncDevice } from './device.js';
 import { Simulator } from './sim.js';
 import { PathView3D } from './view3d.js';
@@ -29,7 +29,7 @@ export const newJob = () => ({ w: 300, h: 300, t: 18, units: 'mm', material: 'so
 export const newCncDoc = () => ({ ...newLaserDoc(), job: newJob(), toolpaths: [] });
 
 const TP_COLORS = ['#4dabf7', '#ff922b', '#51cf66', '#f06595', '#fcc419', '#22b8cf', '#9775fa', '#ff6b6b'];
-const TYPE_ICON = { profile: 'cncProfile', pocket: 'cncPocket', vcarve: 'cncVcarve', engrave: 'pencil', drill: 'cncDrill', chamfer: 'cncChamfer', inlay: 'intersect', texture: 'cncTexture', relief: 'stats' };
+const TYPE_ICON = { profile: 'cncProfile', pocket: 'cncPocket', vcarve: 'cncVcarve', engrave: 'pencil', drill: 'cncDrill', chamfer: 'cncChamfer', inlay: 'intersect', texture: 'cncTexture', relief: 'stats', knife: 'cncKnife' };
 const typeName = (t) => (TOOLPATH_TYPES.find((x) => x[0] === t) || [t, t])[1];
 const ZERO_NAMES = { bl: 'Front left', br: 'Front right', tl: 'Back left', tr: 'Back right', c: 'Centre' };
 let tpSeq = 1;
@@ -333,7 +333,7 @@ export class CncWorkspace extends LaserWorkspace {
   // ---------------------------------------------------------------- toolpaths: data
   newToolpath(type, shapes) {
     const j = this.job, bits = this.bits();
-    const pick = (kind, near) => { const list = bits.filter((b) => b.type === kind); return deep(list.sort((a, b) => Math.abs(a.dia - near) - Math.abs(b.dia - near))[0] || bits[0]); };
+    const pick = (kind, near) => { const list = bits.filter((b) => b.type === kind); return deep(list.sort((a, b) => Math.abs(a.dia - near) - Math.abs(b.dia - near))[0] || bits.find((b) => b.type !== 'knife') || bits[0]); };
     const base = { id: 'tp' + Date.now().toString(36) + tpSeq++, type, name: '', shapes: [...shapes], enabled: true, auto: true, startDepth: 0, direction: 'climb' };
     switch (type) {
       case 'profile': return { ...base, tool: pick('end', 6.35), side: 'outside', through: true, depth: j.t, tabs: { count: 4, width: 6, height: 2 }, ramp: 0, dogbone: false, finishAllowance: 0 };
@@ -345,6 +345,8 @@ export class CncWorkspace extends LaserWorkspace {
       case 'inlay': return { ...base, tool: pick('end', 3.175), part: 'pocket', depth: 3, gap: 0.1, strategy: 'offset' };
       case 'texture': return { ...base, tool: pick('ball', 6.35), depth: 1.5, scoop: 20, angle: 0, variation: 40, seed: 7 };
       case 'relief': return { ...base, tool: pick('ball', 3.175), depth: 5, mode: 'finish', angle: 0, invert: false, allowance: 0.5 };
+      // a knife cuts thin sheet right through; in anything thicker it starts as a shallow cut the user can deepen
+      case 'knife': return { ...base, tool: deep(bits.find((b) => b.type === 'knife') || DEFAULT_KNIFE), through: j.t <= 6, depth: Math.min(j.t, 1), swivelDepth: 0.5, swivelAngle: 25, lead: null, overcut: 0.5 };
       default: return { ...base, tool: pick('end', 6.35), depth: 1 };
     }
   }
@@ -372,8 +374,13 @@ export class CncWorkspace extends LaserWorkspace {
     const j = this.job, lim = { strength: this.cfg.strength, maxFeed: this.cfg.maxFeed, maxRpm: this.cfg.maxRpm };
     const rec = recommend(tp.tool, j.material, lim);
     const out = { ...tp };
-    if (tp.through && (tp.type === 'profile' || tp.type === 'drill')) out.depth = j.t + 0.3;
+    if (tp.through && (tp.type === 'profile' || tp.type === 'drill' || tp.type === 'knife')) out.depth = j.t + 0.3;
     for (const k of ['feed', 'plunge', 'rpm', 'passDepth', 'stepover']) if (tp.auto || !(tp[k] > 0)) out[k] = rec[k];
+    if (tp.type === 'knife') {
+      out.rpm = 0; // never spun
+      if (tp.auto || !(tp.passDepth > 0)) out.passDepth = out.depth; // one pass unless the user asks for more
+      out.passDepth = Math.min(out.passDepth, out.depth);
+    }
     if (tp.type === 'relief' && tp.mode === 'rough' && (tp.auto || !(tp.stepover > 0))) out.stepover = +(tp.tool.dia * 0.4).toFixed(2);
     if (tp.type === 'texture' && (tp.auto || !(tp.stepover > 0))) out.stepover = +(tp.tool.dia * 0.8).toFixed(2);
     if (tp.clearTool) { const r2 = recommend(tp.clearTool, j.material, lim); out.clearTool = { ...tp.clearTool, passDepth: r2.passDepth }; out.clearFeeds = r2; }
@@ -598,7 +605,7 @@ export class CncWorkspace extends LaserWorkspace {
     const upd = (fn) => (v) => { fn(v); this.commit(); };
     const len = (label, key, o = {}) => numRow(label, o.value ?? tp[key] ?? 0, upd((v) => { tp[key] = v; }), { unit: u.name, k: u.k, dp: u.dp, step: u.inch ? 0.005 : 0.1, min: 0, max: 1000, key: tp.id + key, ...o });
     const bitSel = (label, cur, kinds, onPick, allowNone) => {
-      const list = this.bits().filter((b) => !kinds || kinds.includes(b.type));
+      const list = this.bits().filter((b) => (kinds ? kinds.includes(b.type) : b.type !== 'knife'));
       const known = cur && list.some((b) => toolKey(b) === toolKey(cur));
       const sel = h('select', { class: 'select' }, allowNone ? h('option', { value: '' }, 'The V-bit itself (slow)') : null,
         cur && !known ? h('option', { value: 'cur' }, toolLabel(cur, j.units)) : null, list.map((b, i) => h('option', { value: i }, toolLabel(b, j.units))));
@@ -607,10 +614,10 @@ export class CncWorkspace extends LaserWorkspace {
       sel.addEventListener('change', () => { if (sel.value !== 'cur') { onPick(sel.value === '' ? null : deep(list[+sel.value])); this.commit(); } });
       return h('label', { class: 'le-row' }, h('span', {}, label), sel, button({ icon: 'settings', cls: 'btn-ghost', title: 'Add or change bits', onClick: () => dialogs.settingsDialog(this, 'bits') }));
     };
-    const kinds = { vcarve: ['vbit'], chamfer: ['vbit'], drill: ['drill', 'end'], relief: ['ball', 'end', 'vbit'] }[tp.type] || null;
+    const kinds = { vcarve: ['vbit'], chamfer: ['vbit'], drill: ['drill', 'end'], relief: ['ball', 'end', 'vbit'], knife: ['knife'] }[tp.type] || null;
     ed.append(h('div', { class: 'le-title' }, icon(TYPE_ICON[tp.type] || 'cube', 18), typeName(tp.type) + ' settings'),
       textRow('Name', tp.name, upd((v) => { tp.name = v.trim().slice(0, 40); }), { placeholder: typeName(tp.type), key: tp.id + 'name' }),
-      bitSel('Bit', tp.tool, kinds, (b) => { tp.tool = b; }));
+      bitSel(tp.type === 'knife' ? 'Knife' : 'Bit', tp.tool, kinds, (b) => { tp.tool = b; }));
 
     const sideRow = (opts) => selectRow('Cut', tp.side, opts, upd((v) => { tp.side = v; }));
     const depthRow = () => {
@@ -664,6 +671,13 @@ export class CncWorkspace extends LaserWorkspace {
           selectRow('Direction', String(tp.angle || 0), [['0', 'Along X'], ['90', 'Along Y']], upd((v) => { tp.angle = +v; })), checkRow('Dark is high', tp.invert, upd((v) => { tp.invert = v; })));
         if (tp.mode === 'rough') ed.append(len('Leave for finishing', 'allowance'));
         break;
+      case 'knife':
+        ed.append(h('div', { class: 'le-row', title: 'How far the tip of the blade trails behind the centre of the knife. Set it for your own knife with the cog beside Knife.' }, h('span', {}, 'Blade offset'), h('em', {}, `${u.show(tp.tool.offset || 0)} ${u.name}`)),
+          depthRow(),
+          len('Swivel depth', 'swivelDepth', { title: 'At a sharp corner the blade is lifted until it is only this deep, turned to face the new way, and pushed back down. Deep enough for its point to stay in the material, shallow enough to turn without tearing. The same as the depth or more: the blade is turned without lifting.' }),
+          numRow('Corner angle', tp.swivelAngle ?? 25, upd((v) => { tp.swivelAngle = v; }), { unit: '°', min: 1, max: 179, step: 5, key: tp.id + 'swa', title: 'A change of direction sharper than this is a corner: the blade is lifted to the swivel depth to turn. Gentler bends, such as the short straight pieces a curve is made of, are cut without lifting.' }),
+          h('div', { class: 'insp-note' }, this.cfg.spindle === 'manual' ? 'Leave the router switched off for this toolpath. Never run it with a drag knife in it.' : 'The spindle stays off for this toolpath. Never run the spindle with a drag knife in it.'));
+        break;
       default: ed.append(len('Depth', 'depth'));
     }
 
@@ -673,8 +687,8 @@ export class CncWorkspace extends LaserWorkspace {
     ed.append(h('div', { class: 'le-sub' }, 'Speeds and depth per pass'),
       h('label', { class: 'check', title: 'Suggested from the material and the bit. A sensible place to start; turn it off to set your own.' }, auto, `Automatic for ${(MATERIALS[j.material] || MATERIALS.softwood).name}`));
     const feed = (label, key) => numRow(label, res[key], upd((v) => { tp[key] = v; }), { unit: u.feedName, k: u.k, dp: u.inch ? 1 : 0, min: 1, max: 100000, step: u.inch ? 1 : 50, disabled: !!tp.auto, key: tp.id + key });
-    ed.append(feed('Feed rate', 'feed'), feed('Plunge rate', 'plunge'),
-      numRow('Spindle speed', res.rpm, upd((v) => { tp.rpm = v; }), { unit: 'RPM', min: 0, max: 100000, step: 500, dp: 0, disabled: !!tp.auto, key: tp.id + 'rpm' }));
+    ed.append(feed('Feed rate', 'feed'), feed('Plunge rate', 'plunge'));
+    if (tp.type !== 'knife') ed.append(numRow('Spindle speed', res.rpm, upd((v) => { tp.rpm = v; }), { unit: 'RPM', min: 0, max: 100000, step: 500, dp: 0, disabled: !!tp.auto, key: tp.id + 'rpm' }));
     if (!['chamfer', 'drill'].includes(tp.type)) ed.append(numRow('Depth per pass', res.passDepth, upd((v) => { tp.passDepth = v; }), { unit: u.name, k: u.k, dp: u.dp, min: 0.02, max: 200, step: u.inch ? 0.005 : 0.1, disabled: !!tp.auto, key: tp.id + 'pd' }));
     if (['pocket', 'inlay', 'texture', 'relief'].includes(tp.type)) ed.append(numRow(tp.type === 'texture' ? 'Line spacing' : 'Stepover', res.stepover, upd((v) => { tp.stepover = v; }), { unit: u.name, k: u.k, dp: u.dp, min: 0.02, max: 200, step: u.inch ? 0.005 : 0.1, disabled: !!tp.auto, key: tp.id + 'so' }));
 
@@ -684,6 +698,9 @@ export class CncWorkspace extends LaserWorkspace {
     if (['profile', 'pocket', 'inlay'].includes(tp.type)) more.append(len('Ramp in over', 'ramp', { title: 'Slide down into the cut over this distance instead of plunging straight down. Easier on the bit. 0 to plunge.' }),
       len('Finish pass', 'finishAllowance', { step: u.inch ? 0.001 : 0.05, title: 'Leave this much on the walls, then take it off in one clean final pass. 0 for none.' }));
     if (['profile', 'pocket', 'engrave', 'drill', 'inlay'].includes(tp.type)) more.append(len('Start depth', 'startDepth', { title: 'Start cutting from this far below the surface (for example the floor of an earlier pocket)' }));
+    if (tp.type === 'knife') more.append(
+      len('Run-in', 'lead', { value: tp.lead ?? 5 * (tp.tool.offset || 0), title: 'Before each cut the blade is dragged this far along the line, only as deep as the swivel depth, so it is pointing the right way when the cut starts. 0 for none.' }),
+      len('Overcut', 'overcut', { value: tp.overcut ?? 0.5, title: 'How far a closed shape is cut past its starting point, so the cut is sure to meet itself. 0 for none.' }));
     if (more.children.length) { const det = h('details', { class: 'cnc-more', open: !!this._moreOpen }, h('summary', {}, 'More options'), more); det.addEventListener('toggle', () => { this._moreOpen = det.open; }); ed.append(det); }
 
     ed.append(h('div', { class: 'lz-row' },
@@ -891,7 +908,7 @@ export class CncWorkspace extends LaserWorkspace {
       let last = null;
       for (let i = pv.sim.done - 1; i >= 0 && !last; i--) { const e = pv.events[i]; if (e.t === 'move' && e.x != null) last = e; }
       const sec = last ? pv.sections[last.s] : null;
-      pv.view.setTool(pv.sim.done < pv.events.length && last ? [last.x, last.y, last.z] : null, sec && sec.tool);
+      pv.view.setTool(pv.sim.done < pv.events.length && last ? [last.x, last.y, last.z] : null, sec && sec.tool, pv.sim.blade);
       this._previewShown(pv);
       if (pv.sim.done < target && pv.open) pv.raf = requestAnimationFrame(step);
     };
@@ -936,7 +953,7 @@ export class CncWorkspace extends LaserWorkspace {
       pv.view.setSurface(pv.sim);
       pv.slider.value = Math.round((at / n) * 1000);
       const sec = tip && ev[at] ? pv.sections[ev[at].s] : null;
-      pv.view.setTool(tip, sec && sec.tool);
+      pv.view.setTool(tip, sec && sec.tool, pv.sim.bladeShown || pv.sim.blade);
       this._previewShown(pv);
       if (f < 1 && pv.open) pv.raf = requestAnimationFrame(step); else pv.playing = false;
     };

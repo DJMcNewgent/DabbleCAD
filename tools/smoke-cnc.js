@@ -355,6 +355,141 @@ const router = 'G21 G90\nM3 S12000\nG0 Z5\nG0 X10 Y10\nG1 Z-1 F200\nG1 X50 F900\
   press('Cancel'); await wait(150);
   ws.doc.shapes = ws.doc.shapes.slice(0, before); ws.sel = []; ws.commit();
 }
+// ---- drag knife: a blade that trails behind the holder and is turned at each corner
+{
+  const cam = C.cam, G = C.gcode, d = 4;
+  const knife = { type: 'knife', dia: 0.5, offset: d, name: 'Drag knife' };
+  // follow the holder along its path and drag the blade behind it, as the material would
+  const drag = (paths, u0 = [1, 0]) => {
+    let u = [...u0]; const cuts = [], marks = [];
+    for (const path of paths) {
+      let prev = null, T = null;
+      for (const p of path.pts) {
+        if (prev) {
+          const n = Math.max(1, Math.ceil(Math.hypot(p[0] - prev[0], p[1] - prev[1]) / 0.02));
+          if (!T) T = [prev[0] - d * u[0], prev[1] - d * u[1]];
+          for (let k = 1; k <= n; k++) {
+            const f = k / n, c = [prev[0] + (p[0] - prev[0]) * f, prev[1] + (p[1] - prev[1]) * f], z = prev[2] + (p[2] - prev[2]) * f;
+            if (z < 0) { const vx = c[0] - T[0], vy = c[1] - T[1], l = Math.hypot(vx, vy); if (l > 1e-12) u = [vx / l, vy / l]; }
+            T = [c[0] - d * u[0], c[1] - d * u[1]];
+            if (z < 0) (z < -0.6 ? cuts : marks).push([T[0], T[1], z]);
+          }
+        }
+        prev = p;
+      }
+    }
+    return { cuts, marks };
+  };
+  const off = (p, s) => { let best = Infinity; const n = s.pts.length; for (let i = 0; i < (s.closed ? n : n - 1); i++) { const a = s.pts[i], b = s.pts[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy; let t = len ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len : 0; t = Math.max(0, Math.min(1, t)); best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)); } return best; };
+  const run = (shapes, tp = {}, u0) => {
+    const res = cam.computeToolpath({ type: 'knife', tool: knife, depth: 2, passDepth: 2, swivelDepth: 0.5, swivelAngle: 25, ...tp }, { groups: shapes.map((s) => [s]) });
+    const paths = res.sections[0] ? res.sections[0].paths : [], r = drag(paths, u0);
+    const worst = (list) => list.reduce((m, c) => Math.max(m, Math.min(...shapes.map((s) => off(c, s)))), 0);
+    // how far the worst place on the drawn lines is from a full-depth cut
+    let uncut = 0;
+    for (const s of shapes) { const n = s.pts.length; for (let i = 0; i < (s.closed ? n : n - 1); i++) for (let k = 0; k <= 10; k++) { const a = s.pts[i], b = s.pts[(i + 1) % n], q = [a[0] + (b[0] - a[0]) * k / 10, a[1] + (b[1] - a[1]) * k / 10]; let m = Infinity; for (const c of r.cuts) if (c[2] < -1.99) m = Math.min(m, Math.hypot(c[0] - q[0], c[1] - q[1])); uncut = Math.max(uncut, m); } }
+    let lifts = 0, low = 0; for (const p of paths) for (let i = 1; i < p.pts.length; i++) { if (p.pts[i][2] > p.pts[i - 1][2] + 1e-9) lifts++; low = Math.min(low, p.pts[i][2]); }
+    return { paths, cut: worst(r.cuts), mark: worst(r.marks), uncut, lifts, low, warnings: res.warnings };
+  };
+  const sq = { closed: true, pts: [[10, 10], [60, 10], [60, 40], [10, 40]] };
+  const ring = { closed: true, pts: Array.from({ length: 72 }, (_, i) => [100 + 20 * Math.cos(i * Math.PI / 36), 50 + 20 * Math.sin(i * Math.PI / 36)]) };
+  const line = { closed: false, pts: [[0, 60], [30, 60], [30, 80], [50, 100]] };
+  const inner = { closed: true, pts: [[20, 15], [40, 15], [40, 30], [20, 30]] };
+  const a = run([sq]);
+  // the blade's tip stays on the drawn line, all of the line is cut to the full depth, and the blade is lifted once at each corner
+  check('knife-square', a.paths.length === 1 && a.cut < 0.03 && a.mark < 0.03 && a.uncut < 0.03 && a.lifts === 4 && near(a.low, -2), a);
+  // the holder runs ahead of the tip by the blade offset: it swings past each corner
+  const ex = extent([{ paths: a.paths }]);
+  check('knife-holder-ahead', near(ex.x1, 64, 0.01) && near(ex.y1, 44, 0.01) && near(ex.x0, 6, 0.01), ex);
+  const b = run([ring]);
+  check('knife-circle-no-lift', b.cut < 0.03 && b.uncut < 0.03 && b.lifts === 0, b);
+  const c = run([line]);
+  check('knife-open-line', c.paths.length === 1 && c.cut < 0.03 && c.mark < 0.03 && c.uncut < 0.03, c);
+  const c2 = run([line], { passDepth: 1 });
+  check('knife-open-two-passes', c2.paths.length === 2 && c2.cut < 0.03 && c2.uncut < 0.03, c2);
+  const s2 = run([sq], { passDepth: 1 });
+  check('knife-two-passes', s2.paths.length === 1 && s2.cut < 0.03 && s2.uncut < 0.03 && s2.lifts === 8 && s2.paths[0].pts.some((p) => near(p[2], -1)), s2);
+  // a blade that starts out pointing the wrong way is pulled straight by the run-in, before the cut is at depth
+  const w = run([sq], {}, [0, 1]);
+  check('knife-run-in-lines-up', w.cut < 0.15 && w.uncut < 0.15 && w.mark > 1, w);
+  // the same swivel depth as the cut: corners are turned without lifting
+  const flat = run([sq], { swivelDepth: 2 });
+  check('knife-no-lift', flat.lifts === 0 && flat.cut < 0.03 && flat.uncut < 0.03, flat);
+  // the shape inside is cut before the one around it, and each is cut as drawn
+  const nest = run([sq, inner]);
+  const firstX = nest.paths[0].pts.map((p) => p[0]);
+  check('knife-inside-first', nest.paths.length === 2 && Math.max(...firstX) < 46 && nest.cut < 0.03 && nest.uncut < 0.03, [nest.paths.length, Math.max(...firstX), nest.cut, nest.uncut]);
+  const all = run([sq, ring, line]);
+  check('knife-several', all.paths.length === 3 && all.cut < 0.03 && all.mark < 0.03 && all.uncut < 0.03, all);
+  check('knife-needs-knife', cam.computeToolpath({ type: 'knife', tool: { type: 'end', dia: 3 }, depth: 1, passDepth: 1 }, { groups: [[sq]] }).warnings.some((x) => /needs a drag knife/.test(x)));
+  check('knife-no-offset-warns', cam.computeToolpath({ type: 'knife', tool: { ...knife, offset: 0 }, depth: 1, passDepth: 1 }, { groups: [[sq]] }).warnings.some((x) => /blade offset/.test(x)));
+
+  // G-code: the spindle is never started for a knife, and is stopped before one
+  const mill = { name: 'Mill', tool: { type: 'end', dia: 3, name: '3 mm end mill' }, feed: 600, plunge: 200, rpm: 12000, paths: [{ pts: [[0, 0, -1], [10, 0, -1]] }] };
+  const kn = { name: 'Knife', tool: knife, feed: 1500, plunge: 500, rpm: 0, paths: a.paths };
+  const only = G.buildGcode({ sections: [kn] }, { post: 'grbl', spindle: 'auto' }).text.split('\n');
+  check('knife-gcode-no-spindle', !only.some((l) => /^M0?3\b/.test(l)) && only.some((l) => /spindle must stay off/.test(l)) && only.some((l) => /^G1 .*Z-2/.test(l)), only.slice(0, 12));
+  const mixed = G.buildGcode({ sections: [mill, kn, mill] }, { post: 'grbl', spindle: 'auto' }).text.split('\n');
+  const iNote = mixed.findIndex((l) => /spindle must stay off/.test(l)), m3 = mixed.map((l, i) => (/^M3\b/.test(l) ? i : -1)).filter((i) => i >= 0), m5 = mixed.map((l, i) => (l === 'M5' ? i : -1)).filter((i) => i >= 0);
+  check('knife-gcode-stops-spindle', m3.length === 2 && m3[0] < iNote && m3[1] > iNote && m5.some((i) => i > m3[0] && i < iNote) && !mixed.slice(iNote, m3[1]).some((l) => /^M3\b/.test(l)), [m3, m5, iNote]);
+  check('knife-own-tool', G.toolKey(knife) !== G.toolKey({ ...knife, offset: 2 }) && G.toolLabel({ type: 'knife', dia: 0.5, offset: 4 }) === 'Drag knife');
+
+  // the simulation cuts where the blade's tip is, not where the holder is
+  const sim = new C.Simulator({ x0: 0, y0: 0, w: 120, h: 120, t: 3 }, 480);
+  const ev = G.expandMoves({ sections: [kn] }, { safeZ: 5, clearZ: 1 });
+  sim.run(ev, [kn]);
+  const at = (x, y) => sim.H[Math.round(y / sim.cell) * sim.nx + Math.round(x / sim.cell)];
+  check('knife-sim-cuts-the-line', near(at(35, 10), -2, 0.01) && near(at(60, 25), -2, 0.01) && near(at(10, 25), -2, 0.01), [at(35, 10), at(60, 25), at(10, 25)]);
+  check('knife-sim-not-the-holder', near(at(63, 10), 0, 1e-6) && near(at(60, 43), 0, 1e-6) && near(at(35, 25), 0, 1e-6), [at(63, 10), at(60, 43), at(35, 25)]);
+
+  // in the workspace: a toolpath with a knife, its settings, and the preview
+  ws.setMode('design'); await wait(200);
+  const before = ws.doc.shapes.length, others = ws.doc.toolpaths.map((t) => [t, t.enabled]);
+  const card = L.model.makeRect(0, 200, 150, 60, 40);
+  ws.add([card]); ws.select([card.id]);
+  check('knife-button', !!document.querySelector('.cnc-add-btn[data-tp="knife"]'));
+  document.querySelector('.cnc-add-btn[data-tp="knife"]').click(); await wait(300);
+  const tp = ws.doc.toolpaths[ws.doc.toolpaths.length - 1];
+  ws._compute();
+  const comp = ws.computed.get(tp.id), res = ws.resolve(tp);
+  check('knife-toolpath', tp.type === 'knife' && tp.tool.type === 'knife' && tp.tool.offset > 0 && tp.through === false && near(tp.depth, 1) && res.rpm === 0 && near(res.passDepth, 1) && comp && comp.sections.length === 1 && !comp.warnings.length, [tp, comp && comp.warnings]);
+  const thick = ws.job.t; ws.job.t = 3;
+  const thin = ws.newToolpath('knife', [card.id]);
+  check('knife-thin-sheet-through', thin.through === true && near(ws.resolve(thin).depth, 3.3) && near(ws.resolve(thin).passDepth, 3.3), [thin.through, ws.resolve(thin).depth]);
+  ws.job.t = thick;
+  // other toolpaths are not offered the knife, and the knife toolpath is offered only knives
+  const sideText = ws.side.textContent;
+  check('knife-settings', /Swivel depth/.test(sideText) && /Corner angle/.test(sideText) && /Blade offset/.test(sideText) && /spindle stays off/i.test(sideText) && !/Spindle speed/.test(sideText) && /Run-in/.test(sideText) && /Overcut/.test(sideText), sideText.slice(-600));
+  const knifeSel = [...ws.side.querySelectorAll('.cnc-tp-editor select')].find((s) => [...s.options].some((o) => /knife/i.test(o.textContent)));
+  check('knife-picks-knives', !!knifeSel && [...knifeSel.options].every((o) => /knife/i.test(o.textContent)) && knifeSel.options.length >= 2, knifeSel && [...knifeSel.options].map((o) => o.textContent));
+  await shot('cnc-knife-settings');
+  ws.tpSel = others[0][0].id; ws.refresh(); await wait(250);
+  const millSel = ws.side.querySelector('.cnc-tp-editor select');
+  check('knife-not-for-milling', !!millSel && ![...millSel.options].some((o) => /knife/i.test(o.textContent)), millSel && millSel.options.length);
+  // on its own in the 3D preview
+  for (const [t] of others) t.enabled = false;
+  ws.tpSel = tp.id; ws.commit(); await wait(250);
+  const g = ws.gcode();
+  check('knife-job-gcode', !!g && !/^M0?3( |$)/m.test(g.text) && /spindle must stay off/.test(g.text) && g.tools.length === 1, g && g.text.split('\n').slice(0, 14));
+  ws.openPreview();
+  for (let i = 0; i < 40 && ws.preview.sim.done < ws.preview.events.length; i++) await wait(250);
+  let cutCells = 0; for (const v of ws.preview.sim.H) if (v < -0.5) cutCells++;
+  check('knife-preview', ws.preview.sim.done === ws.preview.events.length && cutCells > 50, [ws.preview.sim.done, cutCells]);
+  ws.preview.slider.value = 450; ws.preview.slider.dispatchEvent(new Event('input')); await wait(400);
+  check('knife-preview-shows-knife', ws.preview.view.toolGroup.visible && ws.preview.view.toolGroup.children.length === 2);
+  await shot('cnc-knife-preview');
+  ws.closePreview();
+  // the bit library shows a knife's blade offset in place of a diameter
+  C.dialogs.settingsDialog(ws, 'bits'); await wait(150);
+  const knifeRow = [...document.querySelectorAll('.cnc-bit-row:not(.head)')].find((r) => r.querySelector('select').value === 'knife');
+  check('knife-in-bits', !!knifeRow && /blade offset/.test(knifeRow.textContent) && knifeRow.querySelectorAll('input[type=number]').length === 1, knifeRow && knifeRow.textContent);
+  await shot('cnc-knife-bits');
+  document.querySelector('.modal-actions .btn-primary').click(); await wait(100);
+  // put everything back
+  for (const [t, on] of others) t.enabled = on;
+  ws.doc.toolpaths = ws.doc.toolpaths.filter((t) => t !== tp); ws.tpSel = null;
+  ws.doc.shapes = ws.doc.shapes.slice(0, before); ws.sel = []; ws.commit(); await wait(200);
+}
 // the other workspaces are untouched
 document.querySelector('.btn[data-mode="laser"]').click(); await wait(300);
 check('laser-still-works', app.laser.active && !ws.active && getComputedStyle(app.cncRoot).display === 'none' && app.laser.doc.shapes.length === 0);

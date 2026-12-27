@@ -221,7 +221,7 @@ export class VisualCncWorkspace extends CncWorkspace {
     const b = this.job.bit;
     if (b && b.dia > 0) return b;
     const ends = this.bits().filter((x) => x.type === 'end');
-    return [...(ends.length ? ends : this.bits())].sort((p, q) => Math.abs(p.dia - 3.175) - Math.abs(q.dia - 3.175))[0];
+    return [...(ends.length ? ends : this.bits().filter((x) => x.type !== 'knife'))].sort((p, q) => Math.abs(p.dia - 3.175) - Math.abs(q.dia - 3.175))[0];
   }
 
   _closed(s) { return flatten(s).some((p) => p.closed && p.shape.type !== 'image'); }
@@ -990,9 +990,9 @@ export function bitDialog(ws) {
       slots.append(b);
     }
     const seg = h('div', { class: 'segmented' });
-    for (const [id, label] of [['all', 'All'], ...TOOL_TYPES]) { const b = button({ label: label.replace(/ \(.*/, ''), cls: kind === id ? 'active' : '', onClick: () => { kind = id; render(); } }); seg.append(b); }
+    for (const [id, label] of [['all', 'All'], ...TOOL_TYPES.filter((t) => t[0] !== 'knife')]) { const b = button({ label: label.replace(/ \(.*/, ''), cls: kind === id ? 'active' : '', onClick: () => { kind = id; render(); } }); seg.append(b); }
     const grid = h('div', { class: 'vc-cards' });
-    for (const bit of ws.bits().filter((b) => kind === 'all' || b.type === kind)) {
+    for (const bit of ws.bits().filter((b) => b.type !== 'knife' && (kind === 'all' || b.type === kind))) {
       const does = { end: `Flat bottoms and square walls. Inside corners come out rounded to ${u.show(bit.dia / 2)} ${u.name}.`, ball: 'Rounded grooves and smooth 3D surfaces.', vbit: 'Sharp V grooves: lettering, signs and chamfers. The deeper it goes, the wider the cut.', drill: 'Round holes straight down. Not for sideways cuts.' }[bit.type] || '';
       const card = h('button', { class: 'vc-card' + (cur && toolKey(bit) === toolKey(cur) ? ' on' : ''), type: 'button', title: does },
         bitPicture(bit),
