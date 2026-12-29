@@ -300,4 +300,43 @@ check('expr-length', near(lib.gizmo.parseLength('1+1', 'in'), 50.8) && near(lib.
   reset();
 }
 
+// ---------------------------------------------------------------- more sides on round shapes
+{
+  // a user asked for 128 sides, up from 96: shapes that are round one way go to 256, ball shapes to 128
+  const { MAX_SIDES, MAX_STEPS } = lib.shapes;
+  const tris = (n) => { const g = lib.geometry.getGeometry(n); return (g.index ? g.index.count : g.attributes.position.count) / 3; };
+  const limit = (kind, key) => KINDS[kind].params.find((d) => d.key === key).max;
+  check('sides-limits', MAX_SIDES === 256 && MAX_STEPS === 128, [MAX_SIDES, MAX_STEPS]);
+  for (const kind of ['cylinder', 'teardrop', 'cone', 'torus', 'tube', 'ring', 'cup', 'extrusion']) check('sides-max-' + kind, limit(kind, 'sides') === 256, limit(kind, 'sides'));
+  for (const kind of ['sphere', 'halfsphere', 'paraboloid', 'capsule', 'egg', 'bowl']) check('steps-max-' + kind, limit(kind, 'steps') === 128, limit(kind, 'steps'));
+  check('sides-max-pipe', limit('bentpipe', 'sides') === 128 && limit('roundroof', 'sides') === 128, [limit('bentpipe', 'sides'), limit('roundroof', 'sides')]);
+  reset();
+  // typed into the Sides box: 128 is taken as it is, and a number past the limit stops at 256
+  const cyl = add('cylinder'); ed.select([cyl.id]); app.inspector.render();
+  const box = () => [...app.inspector.host.querySelectorAll('.param')].find((p) => p.querySelector('label') && p.querySelector('label').textContent.trim() === 'Sides').querySelector('input.input');
+  const type = (v) => { const el = box(); el.value = String(v); el.dispatchEvent(new Event('change', { bubbles: true })); };
+  type(128); check('sides-typed-128', cyl.params.sides === 128 && tris(cyl) === 4 * 128 && solidInfo(cyl).closed, [cyl.params.sides, tris(cyl)]);
+  type(400); check('sides-typed-past', cyl.params.sides === 256 && tris(cyl) === 4 * 256 && solidInfo(cyl).closed, [cyl.params.sides, tris(cyl)]);
+  out.sidesSlider = +box().parentElement.querySelector('input[type=range]').max;
+  check('sides-slider', out.sidesSlider === 256, out.sidesSlider);
+  // a tube used to stop at 96 sides whatever its setting said
+  const tb = add('tube', 40, 0); ed.select([tb.id]); ed.setParam('sides', 96); const t96 = tris(tb);
+  ed.setParam('sides', 256); check('tube-256', near(tris(tb) / t96, 256 / 96, 1e-6) && solidInfo(tb).closed, [t96, tris(tb)]);
+  for (const [id, key, n] of [['cone', 'sides', 256], ['ring', 'sides', 256], ['torus', 'sides', 256], ['cup', 'sides', 256], ['sphere', 'steps', 128], ['capsule', 'steps', 128], ['bowl', 'steps', 128]]) {
+    const s = add(id, 80, 0); ed.select([s.id]); ed.setParam(key, 96); const before = tris(s);
+    ed.setParam(key, n); check('more-' + id, tris(s) > before && solidInfo(s).closed, [before, tris(s)]);
+    ed.deleteSelection();
+  }
+  reset();
+  // an 80 mm round hole through a plate: at 256 sides the hole is within 0.02% of a true circle
+  const plate = add('box'); ed.select([plate.id]); ed.setSize('x', 100); ed.setSize('y', 100); ed.setSize('z', 10); ed.setPosition('x', 0); ed.setPosition('y', 0); ed.setPosition('z', 0);
+  const hole = add('cylinder-hole'); ed.select([hole.id]); ed.setParam('sides', 256);
+  ed.setSize('x', 80); ed.setSize('y', 80); ed.setSize('z', 14); ed.setPosition('x', 10); ed.setPosition('y', 10); ed.setPosition('z', -2);
+  ed.select([plate.id, hole.id]); await ed.group('union');
+  const cut = 100000 - ed.measureNodes(ed.selectedNodes()).volume, gon = (n) => (n / 2) * 1600 * Math.sin((2 * Math.PI) / n) * 10, round = Math.PI * 16000;
+  out.hole256 = +cut.toFixed(1);
+  check('hole-256', near(cut, gon(256), 2) && round - cut < round * 0.0002 && round - gon(96) > 4 * (round - cut), [cut, gon(256), round]);
+  reset();
+}
+
 return { out, fails };

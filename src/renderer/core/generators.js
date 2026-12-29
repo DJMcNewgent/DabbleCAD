@@ -401,7 +401,7 @@ function bentPipe(p) {
   // the inside of the bend cannot be tighter than the pipe itself
   const Rb = Math.max(num(p.radius, 25), ro + 0.05);
   const ang = (Math.min(180, Math.max(0, num(p.angle, 90))) * Math.PI) / 180;
-  const sides = Math.round(Math.min(96, Math.max(8, num(p.sides, 48))));
+  const sides = Math.round(Math.min(128, Math.max(8, num(p.sides, 48))));
   let start = Math.max(0, num(p.start, 20)), end = Math.max(0, num(p.end, 20));
   if (ang < 1e-6 && start + end < 0.01) end = 2 * ro; // nothing but a point: a short straight piece instead
   // stations along the middle line: [x, y, outward x, outward y], outward pointing away from the bend's centre
@@ -441,7 +441,7 @@ const EXTRA_KINDS = {
   bentpipe: {
     name: 'Bent Pipe',
     params: [R('diameter', 'Outside diameter (mm)', 2, 200, 0.5, 20), R('wall', 'Wall (mm, 0 = solid)', 0, 50, 0.1, 2), R('radius', 'Bend radius (mm)', 1, 300, 0.5, 25), R('angle', 'Bend angle (°)', 0, 180, 1, 90),
-      R('start', 'Straight start (mm)', 0, 500, 0.5, 20), R('end', 'Straight end (mm)', 0, 500, 0.5, 20), R('sides', 'Smoothness', 8, 96, 1, 48)],
+      R('start', 'Straight start (mm)', 0, 500, 0.5, 20), R('end', 'Straight end (mm)', 0, 500, 0.5, 20), R('sides', 'Smoothness', 8, 128, 1, 48)],
     build: (p) => bentPipe(p),
   },
   pulley: {

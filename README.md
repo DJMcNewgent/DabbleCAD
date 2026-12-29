@@ -9,6 +9,17 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 29 December 2026 (version 2.13.2)
+
+- **More sides on round shapes:** Cylinder, Cylinder Hole, Cone, Tube, Ring, Cup, Torus and
+  Teardrop Hole can now have up to **256 sides** (the limit was 96), so large round parts
+  come out smoother. On a part 200 mm across, each flat is 6.5 mm long at 96 sides, 4.9 mm
+  at 128 and 2.5 mm at 256. Sphere, Half Sphere, Paraboloid, Capsule, Egg and Bowl go from
+  96 steps to 128. A sketch spun round an axis, the Round Roof, the Bent Pipe and large
+  circles drawn in a sketch were raised to match. New shapes still start at 48 sides and
+  saved designs are not changed. Asked for by a user. Checked by automated tests; no part
+  was printed to compare the surfaces.
+
 ## Update: 28 December 2026 (version 2.13.1)
 
 - **German:** the German texts were compared, one by one, with a second German translation

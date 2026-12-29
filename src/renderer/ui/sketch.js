@@ -15,7 +15,7 @@ function outline(item) {
     return [[x, y], [x + w, y], [x + w, y + hh], [x, y + hh]];
   }
   if (item.type === 'circle') {
-    const n = Math.max(24, Math.min(96, Math.round(item.r * 6)));
+    const n = Math.max(24, Math.min(256, Math.round(item.r * 6)));
     return Array.from({ length: n }, (_, i) => [item.cx + item.r * Math.cos((i / n) * Math.PI * 2), item.cy + item.r * Math.sin((i / n) * Math.PI * 2)]);
   }
   return item.pts.map((p) => [p[0], p[1]]);

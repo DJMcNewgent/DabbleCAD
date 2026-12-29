@@ -1,3 +1,20 @@
+Version 2.13.2 lets round shapes have more sides, so large round parts come out smoother.
+
+- **Up to 256 sides.** Cylinder, Cylinder Hole, Cone, Tube, Ring, Cup, Torus and Teardrop Hole can have up to 256 sides. The limit was 96. A user asked for 128; these shapes stay quick well past that, so the limit went higher. Type the number in the **Sides** box or drag its slider.
+- **What that does on a large part.** On a round part 200 mm across, each flat is 6.5 mm long at 96 sides, 4.9 mm at 128 and 2.5 mm at 256. At 256 sides the middle of a flat is less than 0.01 mm inside a true circle (0.05 mm at 96).
+- **Ball shapes up to 128 steps.** Sphere, Half Sphere, Paraboloid, Capsule, Egg and Bowl go from 96 steps to 128.
+- **Raised to match.** A sketch spun round an axis can have a Smoothness of 256 (it was 160), a Round Roof 128 sides (64) and a Bent Pipe a Smoothness of 128 (96). A large circle drawn in a sketch is made with up to 256 sides (96).
+
+**Good to know**
+
+- Nothing changes by itself. A new shape still starts at 48 sides, and designs you have saved keep the sides they had. Raise the number on the shapes that need it.
+- More sides means more triangles, so grouping and exporting take longer. A cylinder gains triangles in step with its sides and stays light: cutting nine round holes of 256 sides into a plate took about 0.2 seconds on a desktop computer. A ball gains them with the square of its steps (a sphere has about 16,000 triangles at 128 steps and 9,000 at 96), which is why ball shapes stop at 128.
+- An older version of DabbleCAD opens a design that uses more than 96 sides, but its Sides slider stops at 96 and it builds a tube with 96 sides at most.
+- The new limits were checked by automated tests in the app. No part was printed to compare the surfaces.
+
+Download `DabbleCAD-2.13.2-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.13.1 improves the German texts and thanks the people who have helped.
 
 - **German.** A second German translation, sent in by lnunezr-zac, was compared with the app's German text by text. 113 of the 3,543 texts changed.

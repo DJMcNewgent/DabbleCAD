@@ -9,6 +9,9 @@ import { fitted } from './printer.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+// the most sides a round shape can have. A shape that is round one way (a cylinder, a cone, a tube)
+// gains triangles in step with its sides, so it can have many; a ball gains them with the square.
+export const MAX_SIDES = 256, MAX_STEPS = 128;
 
 function fromTriangles(pos) {
   const g = new THREE.BufferGeometry();
@@ -112,7 +115,7 @@ function tube(p, s, round = null) {
   corner(top, (c, sn, cs) => [w - c + sn, h - c + cs]);
   corner(bottom, (c, sn, cs) => [w - c + cs, c - sn]);
   prof.push(prof[0]);
-  return revolveInset(prof, rx, ry, Math.round(clamp(Number(p.sides) || 48, 3, 96)));
+  return revolveInset(prof, rx, ry, Math.round(clamp(Number(p.sides) || 48, 3, MAX_SIDES)));
 }
 
 function cylinderProfile(r, h, bevel, segs) {
@@ -303,7 +306,7 @@ export const KINDS = {
   cylinder: {
     name: 'Cylinder',
     sized: true,
-    params: [R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(4)],
+    params: [R('sides', 'Sides', 3, MAX_SIDES, 1, 48), R('bevel', 'Bevel', 0, 50, 0.1, 0), SEGS(4)],
     build: (p, s = [1, 1, 1]) => column(p, s, Math.round(p.sides), 0),
   },
   teardrop: {
@@ -311,7 +314,7 @@ export const KINDS = {
     // a round hole that prints lying on its side: the top is a 45 degree roof instead of an arch that sags.
     // Its length runs along the shape's own Z, like a cylinder; the roof points along its own Y, turned by 'turn'.
     sized: true,
-    params: [{ key: 'top', label: 'Top', type: 'select', options: ['pointed', 'flat'], def: 'pointed' }, R('turn', 'Turn the top (degrees)', -180, 180, 1, 0), R('sides', 'Sides', 12, 96, 1, 48)],
+    params: [{ key: 'top', label: 'Top', type: 'select', options: ['pointed', 'flat'], def: 'pointed' }, R('turn', 'Turn the top (degrees)', -180, 180, 1, 0), R('sides', 'Sides', 12, MAX_SIDES, 1, 48)],
     build: (p, s = [1, 1, 1]) => {
       const like = column({ bevel: 0, segments: 1 }, s, 8, 0);
       like.computeBoundingBox();
@@ -324,12 +327,12 @@ export const KINDS = {
   },
   sphere: {
     name: 'Sphere',
-    params: [R('steps', 'Steps', 6, 96, 1, 40)],
+    params: [R('steps', 'Steps', 6, MAX_STEPS, 1, 40)],
     build: (p) => revolve(arc(0, 10, 10, -Math.PI / 2, Math.PI / 2, Math.max(3, Math.round(p.steps / 2))).map(([r, z]) => [Math.max(0, r), z]), Math.round(p.steps)),
   },
   cone: {
     name: 'Cone',
-    params: [R('top', 'Top Radius', 0, 150, 0.1, 0), R('base', 'Base Radius', 0.1, 150, 0.1, 10), R('sides', 'Sides', 3, 96, 1, 48)],
+    params: [R('top', 'Top Radius', 0, 150, 0.1, 0), R('base', 'Base Radius', 0.1, 150, 0.1, 10), R('sides', 'Sides', 3, MAX_SIDES, 1, 48)],
     build: (p) => revolve([[0, 0], [p.base, 0], [p.top, 20], [0, 20]], Math.round(p.sides)),
   },
   pyramid: {
@@ -343,13 +346,13 @@ export const KINDS = {
   roof: { name: 'Roof', params: [], build: () => extrudeXZ([[-10, 0], [10, 0], [0, 20]], 20) },
   roundroof: {
     name: 'Round Roof',
-    params: [R('sides', 'Sides', 4, 64, 1, 32)],
+    params: [R('sides', 'Sides', 4, MAX_SIDES / 2, 1, 32)],
     build: (p) => extrudeXZ(circlePts(10, Math.round(p.sides), 0, 0, 0, Math.PI), 20),
   },
   wedge: { name: 'Wedge', params: [], build: () => extrudeXZ([[-10, 0], [10, 0], [-10, 20]], 20) },
   halfsphere: {
     name: 'Half Sphere',
-    params: [R('steps', 'Steps', 6, 96, 1, 40)],
+    params: [R('steps', 'Steps', 6, MAX_STEPS, 1, 40)],
     build: (p) => revolve([[0, 0], ...arc(0, 0, 10, 0, Math.PI / 2, Math.max(2, Math.round(p.steps / 4))).map(([r, z]) => [Math.max(0, r), z])], Math.round(p.steps)),
   },
   polygon: {
@@ -363,7 +366,7 @@ export const KINDS = {
   },
   paraboloid: {
     name: 'Paraboloid',
-    params: [R('steps', 'Steps', 6, 96, 1, 40)],
+    params: [R('steps', 'Steps', 6, MAX_STEPS, 1, 40)],
     build: (p) => {
       const n = Math.max(4, Math.round(p.steps / 2));
       const prof = [[0, 0]];
@@ -373,7 +376,7 @@ export const KINDS = {
   },
   torus: {
     name: 'Torus',
-    params: [R('radius', 'Radius', 2, 20, 0.1, 7.5), R('tube', 'Tube', 0.5, 10, 0.1, 2.5), R('sides', 'Sides', 3, 96, 1, 48), R('steps', 'Steps', 3, 48, 1, 24)],
+    params: [R('radius', 'Radius', 2, 20, 0.1, 7.5), R('tube', 'Tube', 0.5, 10, 0.1, 2.5), R('sides', 'Sides', 3, MAX_SIDES, 1, 48), R('steps', 'Steps', 3, 48, 1, 24)],
     build: (p) => {
       const t = Math.min(p.tube, p.radius - 0.01);
       return revolve(circlePts(t, Math.round(p.steps), p.radius, 0), Math.round(p.sides), true);
@@ -384,7 +387,7 @@ export const KINDS = {
     sized: true,
     // round: the inspector offers Diameter and Height instead of Length, Width and Height
     round: true,
-    params: [R('wall', 'Wall Thickness', 0.2, 50, 0.1, 2.5), R('sides', 'Sides', 3, 96, 1, 48), R('bevel', 'Bevel', 0, 25, 0.05, 0), SEGS(4)],
+    params: [R('wall', 'Wall Thickness', 0.2, 50, 0.1, 2.5), R('sides', 'Sides', 3, MAX_SIDES, 1, 48), R('bevel', 'Bevel', 0, 25, 0.05, 0), SEGS(4)],
     build: (p, s = [1, 1, 1]) => tube(p, s),
     // Edges > Outside edges: rounded in the profile itself, which is exact and keeps the hole open
     // (upright edges, which only a tube with few sides has, go the general way)
@@ -392,7 +395,7 @@ export const KINDS = {
   },
   ring: {
     name: 'Ring',
-    params: [R('wall', 'Thickness', 0.3, 5, 0.1, 1.2), R('sides', 'Sides', 3, 96, 1, 64)],
+    params: [R('wall', 'Thickness', 0.3, 5, 0.1, 1.2), R('sides', 'Sides', 3, MAX_SIDES, 1, 64)],
     build: (p) => {
       const t = clamp(p.wall, 0.2, 6), h = 5;
       const prof = [...arc(10 - t / 2, t / 2, t / 2, -Math.PI, 0, 6), ...arc(10 - t / 2, h - t / 2, t / 2, 0, Math.PI, 6)];
@@ -426,7 +429,7 @@ export const KINDS = {
   },
   capsule: {
     name: 'Capsule',
-    params: [R('steps', 'Steps', 6, 96, 1, 40)],
+    params: [R('steps', 'Steps', 6, MAX_STEPS, 1, 40)],
     build: (p) => {
       const n = Math.max(2, Math.round(p.steps / 4));
       const prof = [...arc(0, 6, 6, -Math.PI / 2, 0, n), ...arc(0, 18, 6, 0, Math.PI / 2, n)].map(([r, z]) => [Math.max(0, r), z]);
@@ -435,7 +438,7 @@ export const KINDS = {
   },
   egg: {
     name: 'Egg',
-    params: [R('steps', 'Steps', 6, 96, 1, 40)],
+    params: [R('steps', 'Steps', 6, MAX_STEPS, 1, 40)],
     build: (p) => {
       const n = Math.max(6, Math.round(p.steps / 2));
       const prof = [];
@@ -449,7 +452,7 @@ export const KINDS = {
   },
   bowl: {
     name: 'Bowl',
-    params: [R('wall', 'Wall Thickness', 0.4, 6, 0.1, 1.5), R('steps', 'Steps', 8, 96, 1, 48)],
+    params: [R('wall', 'Wall Thickness', 0.4, 6, 0.1, 1.5), R('steps', 'Steps', 8, MAX_STEPS, 1, 48)],
     build: (p) => {
       const t = clamp(p.wall, 0.2, 9), n = Math.max(4, Math.round(p.steps / 4));
       const outer = arc(0, 10, 10, -Math.PI / 2, 0, n).map(([r, z]) => [Math.max(0, r), z]);
@@ -459,7 +462,7 @@ export const KINDS = {
   },
   cup: {
     name: 'Cup',
-    params: [R('wall', 'Wall Thickness', 0.4, 6, 0.1, 1.5), R('sides', 'Sides', 3, 96, 1, 48)],
+    params: [R('wall', 'Wall Thickness', 0.4, 6, 0.1, 1.5), R('sides', 'Sides', 3, MAX_SIDES, 1, 48)],
     build: (p) => {
       const t = clamp(p.wall, 0.2, 8);
       return revolve([[0, 0], [8, 0], [10, 20], [10 - t, 20], [8 - t, t], [0, t]], Math.round(p.sides), true);
@@ -598,7 +601,7 @@ export const KINDS = {
       { ...R('twist', 'Twist (°)', -720, 720, 1, 0), show: (p) => p.mode !== 'revolve' },
       { ...R('taper', 'Top size (%)', 5, 300, 1, 100), show: (p) => p.mode !== 'revolve' },
       { ...R('angle', 'Spin angle (°)', 5, 360, 1, 360), show: (p) => p.mode === 'revolve' },
-      { ...R('sides', 'Smoothness', 6, 160, 1, 64), show: (p) => p.mode === 'revolve' },
+      { ...R('sides', 'Smoothness', 6, MAX_SIDES, 1, 64), show: (p) => p.mode === 'revolve' },
     ],
     build: (p) => {
       const polys = p.polys || [];
