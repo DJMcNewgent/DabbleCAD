@@ -83,6 +83,9 @@ function pickDevice() {
   sim(['io', device.udid, 'screenshot', path.join(out, 'end.png')], { allowFail: true, quiet: true });
   sim(['terminate', device.udid, id], { allowFail: true, quiet: true });
   if (mode === 'shots') sim(['status_bar', device.udid, 'clear'], { allowFail: true, quiet: true });
+  // the app can still be printing when it is stopped: let go of the log first, so nothing is written to it once it is closed
+  child.stdout.unpipe(log); child.stderr.unpipe(log);
+  log.on('error', () => {});
   child.kill();
   await new Promise((r) => log.end(r));
 
