@@ -1035,27 +1035,19 @@ DabbleCAD is a better app because of the people who tried it, said what went wro
 what was missing. Much of what has been added since the first version started as a comment,
 a bug report or an idea from one of them. Thank you to:
 
-- [lnunezr-zac](https://github.com/lnunezr-zac), for offering to translate the app, for
-  sending Spanish and German translations, and for asking for G-code import, the drag knife
-  toolpath and going home after a job
-- [legendaryexor-crypto](https://github.com/legendaryexor-crypto), for the Turkish translation
-- [swpswpswp](https://github.com/swpswpswp), for a fix to STL export
-- [mrfaiver-hub](https://github.com/mrfaiver-hub), for asking for an interface in more
-  languages that anyone can translate
-- [CullenShane](https://github.com/CullenShane), for reporting that the unsigned Mac app would
-  not open
-- [GHMS2000](https://github.com/GHMS2000), for a careful report of a shape's radius going out
-  of step with its size
-- [jss1701-ThorinDrakeson](https://github.com/jss1701-ThorinDrakeson), for asking to align
-  shapes to one that stays where it is
-- [gwak64](https://github.com/gwak64), for reporting that a design could not be renamed with
-  the right mouse button
-- [tomkoderock-ux](https://github.com/tomkoderock-ux), for the idea of a bent pipe shape
-- [Richardy812](https://github.com/Richardy812), for asking for lead-in, lead-out and pierce
-  delay, so the laser workspace can run a plasma cutter
-- [Emrecngz987](https://github.com/Emrecngz987), for asking for an Android version
-- [arthurwolf](https://github.com/arthurwolf), for offering Smoothieware support
-- [reborneuk](https://github.com/reborneuk), for building on DabbleCAD with the Tekton fork
+- [lnunezr-zac](https://github.com/lnunezr-zac)
+- [legendaryexor-crypto](https://github.com/legendaryexor-crypto)
+- [swpswpswp](https://github.com/swpswpswp)
+- [mrfaiver-hub](https://github.com/mrfaiver-hub)
+- [CullenShane](https://github.com/CullenShane)
+- [GHMS2000](https://github.com/GHMS2000)
+- [jss1701-ThorinDrakeson](https://github.com/jss1701-ThorinDrakeson)
+- [gwak64](https://github.com/gwak64)
+- [tomkoderock-ux](https://github.com/tomkoderock-ux)
+- [Richardy812](https://github.com/Richardy812)
+- [Emrecngz987](https://github.com/Emrecngz987)
+- [arthurwolf](https://github.com/arthurwolf)
+- [reborneuk](https://github.com/reborneuk)
 - Reddit user [u/3D-spaghetti-monster](https://www.reddit.com/user/3D-spaghetti-monster)
 
 Thank you as well to everyone who has written with a kind word, a question or an idea and is
