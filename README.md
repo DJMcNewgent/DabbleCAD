@@ -9,6 +9,17 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 28 December 2026 (version 2.13.1)
+
+- **German:** the German texts were compared, one by one, with a second German translation
+  sent in by [lnunezr-zac](https://github.com/lnunezr-zac), and 113 of them changed. Carving
+  with a router is now "fräsen" (it was "schnitzen", which means carving by hand), a hole cut
+  by a laser or a router is "Loch", and a number of sentences read more naturally. Where the
+  two translations said the same thing in different words, the app's wording was kept, so
+  that one thing has one name throughout.
+- **Thanks:** the end of this page now [thanks by name](#special-thanks) the people who have
+  commented, reported problems, suggested features and sent in work.
+
 ## Update: 27 December 2026 (version 2.13.0)
 
 - **Drag knife toolpath (CNC):** a new toolpath cuts thin material such as card, vinyl,
@@ -898,7 +909,8 @@ checksums, code signing, and the public-release checklist.
 DabbleCAD is an early project, not a claim of production certification.
 
 - The Spanish, Russian, German and French translations are first drafts made by machine. They
-  have not yet been checked by people who speak those languages. The Turkish translation was
+  have not yet been checked by people who speak those languages. The German was compared with
+  a second translation sent in by a user, also by machine. The Turkish translation was
   contributed by a user and has not yet been read through by a second Turkish speaker; read safety notes for a laser
   or a CNC machine in English if a translation is unclear. The system's own file windows, the
   words inside exported files (G-code comments, drawings) and the names the app gives new
@@ -1017,8 +1029,39 @@ Open CASCADE Technology through occt-import-js (both LGPL 2.1). The optional dep
 Depth Anything V2 Small. See
 [third-party notices](THIRD_PARTY_NOTICES.md) for component licenses.
 
-**Special thanks** to Reddit user
-[u/3D-spaghetti-monster](https://www.reddit.com/user/3D-spaghetti-monster).
+### Special thanks
+
+DabbleCAD is a better app because of the people who tried it, said what went wrong and said
+what was missing. Much of what has been added since the first version started as a comment,
+a bug report or an idea from one of them. Thank you to:
+
+- [lnunezr-zac](https://github.com/lnunezr-zac), for offering to translate the app, for
+  sending Spanish and German translations, and for asking for G-code import, the drag knife
+  toolpath and going home after a job
+- [legendaryexor-crypto](https://github.com/legendaryexor-crypto), for the Turkish translation
+- [swpswpswp](https://github.com/swpswpswp), for a fix to STL export
+- [mrfaiver-hub](https://github.com/mrfaiver-hub), for asking for an interface in more
+  languages that anyone can translate
+- [CullenShane](https://github.com/CullenShane), for reporting that the unsigned Mac app would
+  not open
+- [GHMS2000](https://github.com/GHMS2000), for a careful report of a shape's radius going out
+  of step with its size
+- [jss1701-ThorinDrakeson](https://github.com/jss1701-ThorinDrakeson), for asking to align
+  shapes to one that stays where it is
+- [gwak64](https://github.com/gwak64), for reporting that a design could not be renamed with
+  the right mouse button
+- [tomkoderock-ux](https://github.com/tomkoderock-ux), for the idea of a bent pipe shape
+- [Richardy812](https://github.com/Richardy812), for asking for lead-in, lead-out and pierce
+  delay, so the laser workspace can run a plasma cutter
+- [Emrecngz987](https://github.com/Emrecngz987), for asking for an Android version
+- [arthurwolf](https://github.com/arthurwolf), for offering Smoothieware support
+- [reborneuk](https://github.com/reborneuk), for building on DabbleCAD with the Tekton fork
+- Reddit user [u/3D-spaghetti-monster](https://www.reddit.com/user/3D-spaghetti-monster)
+
+Thank you as well to everyone who has written with a kind word, a question or an idea and is
+not named here. Ideas and reports are welcome under
+[Issues](https://github.com/DJMcNewgent/DabbleCAD/issues) and
+[Discussions](https://github.com/DJMcNewgent/DabbleCAD/discussions).
 
 ## Trademarks
 

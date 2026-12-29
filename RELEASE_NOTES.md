@@ -1,3 +1,23 @@
+Version 2.13.1 improves the German texts and thanks the people who have helped.
+
+- **German.** A second German translation, sent in by lnunezr-zac, was compared with the app's German text by text. 113 of the 3,543 texts changed.
+- **Carving is "fräsen".** In Visual CNC and in the texts for 3D reliefs, "carve" was "schnitzen", which means carving by hand. It is now "fräsen" (30 texts). V-carving keeps its name, "V-Schnitzen".
+- **Holes.** A hole of any shape that a laser or a router cuts is now "Loch". "Bohrung" stays for drilled and round holes, and for the Hole kind of a 3D shape.
+- **Names that match.** Messages now name buttons and menus as they are labelled ("Zum Volumenkörper machen", "Netzwerkzeuge"), Cruise is "Gleiten" everywhere, "G-Code" is spelt one way, and spindle speed is given in "U/min".
+- **Capital letters.** Nouns in the choice lists of the generators and flat shapes have their capitals (Kreis, Senkkopf, Sechskantmutter).
+- **Sentences.** About 30 sentences that were clumsy, or had a small mistake, read more naturally.
+- **Thanks.** The README now thanks by name the people who have commented, reported problems, suggested features and sent in work.
+
+**Good to know**
+
+- Only German texts changed in this version. Nothing in how the app works is different.
+- Where the app's text and the contributed text said the same thing in different words, the app's was kept, so that one thing has one name in the whole app.
+- More than 400 texts of the contributed file had come through with Spanish words mixed in and could not be used.
+- The comparison was done by machine, as the first translation was. A German speaker has still not read the whole text; read safety notes for a laser or a CNC machine in English if the German is unclear.
+
+Download `DabbleCAD-2.13.1-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.13.0 adds a drag knife toolpath to the CNC workspace.
 
 - **Drag knife toolpath (CNC).** A drag knife is a blade in a holder that turns freely. It goes in the machine in place of a bit and cuts thin material: card, vinyl, leather, foam board, veneer. Select the shapes, then choose **Drag knife** under **Toolpaths**.
