@@ -367,6 +367,15 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .laser-canvas { display: block; position: absolute; inset: 0; touch-action: none; outline: none; }
 .laser-coords { position: absolute; left: 30px; bottom: 8px; padding: 3px 8px; font: 11.5px ui-monospace, Consolas, monospace; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; pointer-events: none; }
 .laser-coords:empty { display: none; }
+/* the bar of the Move the machine tool: it scrolls sideways where the window is too narrow for it */
+.laser-props.cnc-mb { overflow-x: auto; scrollbar-width: none; }
+.laser-props.cnc-mb::-webkit-scrollbar { display: none; }
+.cnc-mb > * { flex: none; }
+.cnc-mb .btn { height: 28px; }
+.cnc-mb-steps .btn { height: 26px; padding: 0 9px; }
+.cnc-mb-state { font-size: 12.5px; }
+.cnc-mb-pos { font: 12px ui-monospace, Consolas, monospace; white-space: pre; min-width: 0; }
+.cnc-mb-pos:empty { display: none; }
 .laser-side { width: 344px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--border); }
 .laser-section { border-bottom: 1px solid var(--border); padding: 0 10px 10px; }
 .laser-section > summary { cursor: pointer; list-style: none; padding: 9px 0 7px; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }

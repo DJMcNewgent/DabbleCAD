@@ -9,6 +9,21 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 30 December 2026 (version 2.14.0)
+
+- **Move the machine from the drawing (CNC):** the Design tab of the CNC workspace has a new
+  **Move the machine** tool. While it is on, a click on the drawing sends the spindle to
+  that spot, the arrow keys jog X and Y, and Page Up and Page Down jog Z, by the chosen step
+  or for as long as a key is held. The bar above the drawing has Connect, the position,
+  the step, the jog speed and Stop. Before it crosses to a clicked spot the bit is raised to
+  the safe height if it is lower; it is never lowered.
+- **Trace the job before cutting (CNC):** **Trace on the machine** runs the machine along
+  the job with the spindle off, so you can check the clamps and the edges of the material.
+  It follows the lines of each shape that is cut, or a box around the whole job, at the
+  safe height or at the height the bit is at. The Machine tab has the same choices; a
+  G-code file that was opened is traced round a box. Asked for by a user. Checked by
+  automated tests on the built-in demo machine; it has not been run on a real router.
+
 ## Update: 29 December 2026 (version 2.13.2)
 
 - **More sides on round shapes:** Cylinder, Cylinder Hole, Cone, Tube, Ring, Cup, Torus and
@@ -713,6 +728,11 @@ is saved with the same design as your 3D and laser work.
 - A **bit library** of 34 bits (end mills, ball nose, V-bits, drills) that you can edit.
 - **Tiles:** a piece bigger than the machine can reach is saved as one G-code file per
   tile, each starting from its own corner.
+- **Move the machine** from the drawing: with this tool on, a click sends the spindle to
+  that spot (raised to the safe height first if it is lower), and the arrow keys and
+  Page Up / Page Down jog it. **Trace on the machine** runs along the shapes that are
+  cut, or a box around the job, with the spindle off, to check clamps and the edges of
+  the material before cutting.
 - The cutter path is drawn over the drawing as you work, and a **3D preview** carves the
   material on screen. Play it back or drag the slider to step through the job.
 - **G-code** for GRBL / grblHAL / FluidNC, LinuxCNC, Mach3 / Mach4, Marlin, and generic
@@ -731,7 +751,8 @@ is saved with the same design as your 3D and laser work.
   `.tap`, `.gc`), from the Machine tab or through **Import**; a 3D view shows the path, the
   bit, and how far the job has got. **Import** can also add the lines of a G-code file to
   the drawing, to cut the same path with your own bit and settings. Pause, resume, stop, **start from a line**, check
-  mode, and trace the outline of the job.
+  mode, and trace the job with the spindle off (along its shapes or round a box, at the
+  safe height or the height the bit is at).
 - A short **pre-flight checklist** before the spindle starts.
 - When a job is finished the machine can stay where it is, go back to X0 Y0, or **home
   itself** (machines with limit switches). The laser workspace has the same choice.

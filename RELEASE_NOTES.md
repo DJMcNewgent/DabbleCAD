@@ -1,3 +1,24 @@
+Version 2.14.0 lets you move the CNC machine from the drawing, and trace a job on the machine before cutting it.
+
+- **Move the machine tool (CNC, Design tab).** A new tool at the bottom of the tool column, **Move the machine**. While it is on, the bar above the drawing is the machine's: Connect, what the machine is doing, Stop, the position, the step, the jog speed and **Trace the job**.
+- **Click to move.** With the tool on, click a spot of the drawing and the spindle goes there. If the bit is lower than the safe height it is raised to it first; a bit that is higher stays where it is. A right-click on the drawing has **Move the spindle here** with any tool.
+- **Arrow keys.** With the tool on, the arrow keys jog X and Y, and Page Up and Page Down jog Z, by the step chosen in the bar (or for as long as the key is held, with **Hold**). With any other tool the arrow keys move the selected shapes, as before.
+- **Trace on the machine.** A new button under **Preview and cut**, and in the bar of the tool. The machine runs along the job with the spindle off, so you can see where it will cut and whether a clamp or the edge of the material is in the way. Choose what it follows (the lines of each shape that is cut, or a box around the whole job) and the height (the safe height, or the height the bit is at now).
+- **In the Machine tab.** **More → Trace the outline of the job** opens the same choices. A job sent from the Design tab can be traced along its shapes; a G-code file that was opened is traced round a box, at the height the file itself travels at.
+
+**Good to know**
+
+- The machine has to be connected, out of alarm, and its position known. Z zero must be set before a trace at the safe height: a bit that starts higher than the safe height comes down to it once it is over the start.
+- The spindle is switched off (`M5`) before a trace. A router with its own switch has to be switched off by hand.
+- Tracing along the shapes runs the middle of the bit along the lines as drawn, so a cut beside a line reaches the width of the bit further. The box goes round the paths of the middle of the bit; the cut reaches half the width of the bit further.
+- Moves and traces run at the jog speed. **Stop**, or Esc while the tool is on, ends a trace; Esc ends a jog.
+- A click moves the machine when the button is let go, and only if the pointer has not been dragged, so panning the view does not move it. A spot outside the travel of the machine is refused by a controller with soft limits switched on.
+- Visual CNC has no Move the machine tool; its jobs are traced round a box from the Machine screen.
+- This was checked by automated tests on the built-in demo machine. It has not been run on a real router: try it first with the bit well above the material.
+
+Download `DabbleCAD-2.14.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.13.2 lets round shapes have more sides, so large round parts come out smoother.
 
 - **Up to 256 sides.** Cylinder, Cylinder Hole, Cone, Tube, Ring, Cup, Torus and Teardrop Hole can have up to 256 sides. The limit was 96. A user asked for 128; these shapes stay quick well past that, so the limit went higher. Type the number in the **Sides** box or drag its slider.

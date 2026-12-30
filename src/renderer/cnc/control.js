@@ -1,10 +1,11 @@
 // Machine tab: connect to the controller, set zero, jog, probe and run the job.
 import { h, clear, button, icon, toast, popupMenu, promptDialog, modal } from '../ui/dom.js';
+import { selectRow } from './ui.js';
 import { platform } from '../platform.js';
 import { SerialTransport, WebSocketTransport, TcpTransport } from './device.js';
 import { GrblSim } from './grblsim.js';
 import { parseGcode, cleanLines, resumeLines, formatTime, GCODE_EXTENSIONS } from './gcode.js';
-import { STATE_HELP } from './grblcodes.js';
+import { STATE_HELP, explainError } from './grblcodes.js';
 import { PathView3D } from './view3d.js';
 import * as wizards from './wizards.js';
 
@@ -90,7 +91,7 @@ export class MachinePanel {
         button({ label: 'Open G-code file', icon: 'folder', cls: 'btn-outline', onClick: () => this.openFile() }),
         (() => { const b = button({ label: 'More', cls: 'btn-outline', onClick: () => popupMenu([
           { label: 'Start from a line…', disabled: !this.program, onClick: () => this.startFromLine() },
-          { label: 'Trace the outline of the job (spindle off)', disabled: !this.program, onClick: () => this.traceOutline() },
+          { label: 'Trace the outline of the job (spindle off)', disabled: !this.program, onClick: () => this.traceProgram() },
           { label: (this.dev.status.state === 'Check' ? 'Leave' : 'Enter') + ' check mode (test the file without moving)', onClick: () => this.cmd('$C') },
           { label: 'Reload from the Design tab', onClick: () => this.ws.sendToMachine() },
         ], b) }); return b; })()));
@@ -157,19 +158,28 @@ export class MachinePanel {
   }
 
   _renderSteps() {
-    const u = this.u, list = STEPS[u.inch ? 'in' : 'mm'];
-    clear(this.stepSeg);
-    if (!list.includes(this.step) && this.step !== 0) this.step = list[2];
-    for (const s of [...list, 0]) {
-      const b = button({ label: s ? String(s) : 'Hold', title: s ? `Move ${s} ${u.name} per click` : 'Keep moving for as long as the button is held', onClick: () => { this.step = s; this._renderSteps(); } });
-      if (s === this.step) b.classList.add('active');
-      this.stepSeg.append(b);
-    }
+    const u = this.u;
+    this._fillSteps(this.stepSeg, () => this._renderSteps());
     this.jogFeed.value = u.feed(this.cfg.jogFeed);
     this.jogUnit.textContent = u.feedName;
     this.unitEl.textContent = u.name;
     this._unitsShown = u.name;
   }
+
+  /** The buttons that choose how far one press of a jog key or button moves. */
+  _fillSteps(seg, changed) {
+    const u = this.u, list = STEPS[u.inch ? 'in' : 'mm'];
+    clear(seg);
+    if (!list.includes(this.step) && this.step !== 0) this.step = list[2];
+    for (const s of [...list, 0]) {
+      const b = button({ label: s ? String(s) : 'Hold', title: s ? `Move ${s} ${u.name} per click` : 'Keep moving for as long as the button is held', onClick: () => { this.step = s; changed(); } });
+      if (s === this.step) b.classList.add('active');
+      seg.append(b);
+    }
+    return seg;
+  }
+  /** The same choice of step for the bar above the drawing in the Design tab. */
+  stepButtons(changed) { return this._fillSteps(h('div', { class: 'segmented cnc-mb-steps' }), () => { this._renderSteps(); changed(); }); }
 
   setActive(on) {
     this.active = on;
@@ -204,12 +214,13 @@ export class MachinePanel {
       if (!this.ws.active) return;
       if (!ports.length) { toast('No serial ports were found. Check the USB cable and that the machine is switched on.', 'warn', 5000); platform.chooseSerialPort(''); return; }
       let chosen = false;
-      popupMenu(ports.map((p) => ({ label: `${p.label}${p.name && p.name !== p.label ? ' (' + p.name + ')' : ''}`, icon: 'plug', onClick: () => { chosen = true; platform.chooseSerialPort(p.id); } })), this.connBtn);
+      popupMenu(ports.map((p) => ({ label: `${p.label}${p.name && p.name !== p.label ? ' (' + p.name + ')' : ''}`, icon: 'plug', onClick: () => { chosen = true; platform.chooseSerialPort(p.id); } })), this._connAt && this._connAt.isConnected ? this._connAt : this.connBtn);
       const watch = setInterval(() => { if (!document.querySelector('.menu')) { clearInterval(watch); if (!chosen) platform.chooseSerialPort(''); } }, 200);
     });
   }
 
   _status(st) {
+    if (this.ws.machineStatus) this.ws.machineStatus(st);
     if (!this.active) return;
     const u = this.u;
     const label = STATE_HELP[st.state] || st.state;
@@ -225,7 +236,6 @@ export class MachinePanel {
     if (this._lastState !== st.state) { this._lastState = st.state; this._renderBanner(); this._renderButtons(); if (this.tab === 'pins') this.showTab('pins'); }
     else if (this.tab === 'pins' && this._pins !== st.pins) this.showTab('pins');
     this._pins = st.pins;
-    if (this.ws.mode === 'design') this.ws.redraw();
   }
 
   _renderButtons() {
@@ -267,14 +277,15 @@ export class MachinePanel {
   }
 
   // ---------------------------------------------------------------- connecting
-  connectMenu() {
+  connectMenu(at = this.connBtn) {
     if (this.dev.connected) return this.disconnect();
+    this._connAt = at;
     popupMenu([
       { label: 'USB cable (serial port)…', icon: 'plug', disabled: !SerialTransport.supported, onClick: () => this.connect(new SerialTransport(this.cfg.baud || 115200)) },
       { label: 'Network (Wi-Fi or Ethernet)…', onClick: () => this.connectNetwork() },
       'sep',
       { label: 'Demo machine (no hardware needed)', icon: 'play', onClick: () => this.connect(new GrblSim({ speed: 1 })) },
-    ], this.connBtn);
+    ], at);
   }
 
   async connectNetwork() {
@@ -502,13 +513,129 @@ export class MachinePanel {
     return this.start({ preamble: r.lines, lines: r.rest });
   }
 
-  /** Run around the outside of the job high above the material, so you can see where it will cut. */
-  async traceOutline() {
-    if (!this.program || !this.need()) return;
-    const s = this.program.parsed.stats;
-    if (!isFinite(s.min[0])) return;
-    const f = Math.round(this._jogFeed()), p = (v) => +v.toFixed(3);
-    await this.inMm(() => this.dev.sendAll(['G90', `G0 X${p(s.min[0])} Y${p(s.min[1])}`, `G1 X${p(s.max[0])} F${f}`, `G1 Y${p(s.max[1])}`, `G1 X${p(s.min[0])}`, `G1 Y${p(s.min[1])}`]).catch(() => {}));
+  // ---------------------------------------------------------------- moving to a spot, tracing the job
+  /** Connected, not locked, and its position known: free to be sent somewhere. */
+  _ready() {
+    if (!this.need()) return false;
+    if (this.dev.status.state === 'Alarm') { toast('The machine is locked. Home it or press Unlock first.', 'warn', 5000); return false; }
+    if (!this.dev.status.known) { toast('The machine has not said where it is yet. Try again in a moment.', 'warn', 4000); return false; }
+    return true;
+  }
+  /** A trace is a run of its own: not in the middle of a job that is paused, and not while another is going. */
+  _free() {
+    if (!this._ready()) return false;
+    if (this.dev.job) { toast('A job is paused. Stop it before you trace.', 'warn', 5000); return false; }
+    return !this.tracing && !this.dev.busy;
+  }
+
+  /**
+   * Send the spindle to a spot, in mm from XY zero. It is raised to the safe height first when it is
+   * lower, and never lowered. The moves are jogs: Esc or Stop jogging ends them, and a spot outside
+   * the travel of the machine is refused, not run into.
+   */
+  async goTo(x, y, safe = null) {
+    if (!this._ready() || this.dev.busy) return null;
+    const feed = this._jogFeed();
+    const refused = (r) => {
+      if (r === 'error:15') toast('That spot is outside the travel of the machine, so it did not move there.', 'warn', 5000);
+      else if (/^error:/.test(r || '')) toast(explainError(+r.slice(6)), 'warn', 5000);
+      return r;
+    };
+    if (safe != null && this.dev.status.wpos[2] < safe - 0.001) {
+      const up = await this.dev.jogTo([null, null, safe], Math.min(feed, 1000));
+      if (up !== 'ok') return refused(up);
+    }
+    const r = await this.dev.jogTo([x, y, null], feed);
+    return r === 'ok' ? r : refused(r);
+  }
+
+  /**
+   * Run along lines of the job with the spindle off, to see where it will cut and whether the
+   * clamps are clear. lines: [{ pts: [[x, y], ...], closed }] in mm from XY zero. height: the Z to
+   * run at, or null to stay at the height the bit is at. A bit that is lower is raised before it
+   * sets off; one that is higher travels to the start first and comes down there.
+   */
+  async trace(lines, height = null) {
+    lines = lines.filter((l) => l.pts.length > 1);
+    if (!lines.length || !this._free()) return null;
+    const f = Math.round(this._jogFeed()), p = (v) => +v.toFixed(3), at = this.dev.status.wpos;
+    // the nearest line next, so the machine does not cross the material more than it has to
+    const todo = [...lines], order = [];
+    let here = [at[0], at[1]];
+    while (todo.length) {
+      let best = 0, bd = Infinity;
+      todo.forEach((l, i) => { const d = Math.hypot(l.pts[0][0] - here[0], l.pts[0][1] - here[1]); if (d < bd) { bd = d; best = i; } });
+      const l = todo.splice(best, 1)[0];
+      order.push(l);
+      here = l.closed ? l.pts[0] : l.pts[l.pts.length - 1];
+    }
+    const out = ['G90', 'M5'];
+    const low = height != null && at[2] < height - 0.001, high = height != null && at[2] > height + 0.001;
+    if (low) out.push(`G0 Z${p(height)}`);
+    order.forEach((l, n) => {
+      const pts = l.closed ? [...l.pts, l.pts[0]] : l.pts;
+      pts.forEach((q, i) => {
+        out.push(i ? `G1 X${p(q[0])} Y${p(q[1])} F${f}` : `G0 X${p(q[0])} Y${p(q[1])}`);
+        if (!i && !n && high) out.push(`G0 Z${p(height)}`);
+      });
+    });
+    this.log('Tracing the job with the spindle off', 'info');
+    this.tracing = true;
+    let r = null;
+    try { r = await this.inMm(() => this.dev.sendAll(out, { echo: false }).catch(() => 'aborted')); } finally { this.tracing = false; }
+    if (/^error:/.test(r || '')) { this.log(explainError(+r.slice(6)), 'error'); toast('The trace stopped: the controller did not accept a move. See the console in the Machine tab.', 'warn', 6000); }
+    return r;
+  }
+
+  /**
+   * Ask what to trace and how high, then do it. box: a rectangle round every cut; shapes: the outline
+   * of each shape that is cut, or null when the job is a file that was opened; safe: the safe height
+   * as a work Z. All in mm from XY zero.
+   */
+  traceDialog({ box, shapes = null, safe }) {
+    if (!this._free()) return null;
+    const u = this.u, last = this.cfg.trace || {};
+    let what = shapes && shapes.length && last.what !== 'box' ? 'shapes' : 'box', height = last.height === 'stay' ? 'stay' : 'safe';
+    const m = modal({ title: 'Trace the job on the machine', width: 500 });
+    const reach = h('p', { class: 'modal-text' }), move = h('p', { class: 'modal-text' });
+    const tell = () => {
+      const z = this.dev.status.wpos[2];
+      reach.textContent = what === 'shapes' ? 'The middle of the bit follows the lines of the drawing. A cut beside a line reaches the width of the bit further.'
+        : 'The box is where the middle of the bit goes. The cut reaches half the width of the bit further.';
+      move.textContent = height === 'stay' ? 'The bit stays at the height it is at now. Check that it is clear of the material and the clamps all the way round.'
+        : z < safe - 0.001 ? `The bit is raised from Z ${u.show(z)} to Z ${u.show(safe)} ${u.name} before it sets off.`
+          : z > safe + 0.001 ? `The bit goes to the start, then comes down from Z ${u.show(z)} to Z ${u.show(safe)} ${u.name}. Z zero must be set, or it could come down onto the material.`
+            : 'The bit is at the safe height already.';
+    };
+    const go = () => {
+      m.close();
+      this.ws.saveQuiet({ trace: { what, height } });
+      return this.trace(what === 'shapes' ? shapes : box, height === 'safe' ? safe : null);
+    };
+    m.body.append(
+      h('p', { class: 'modal-text' }, 'The machine runs along the job with the spindle off, so you can see where it will cut and whether a clamp or the edge of the material is in the way.'),
+      selectRow('Follow', what, shapes && shapes.length ? [['shapes', 'Each shape that is cut, along its lines'], ['box', 'A box around the whole job']] : [['box', 'A box around the whole job']], (v) => { what = v; tell(); }),
+      selectRow('Height', height, [['safe', `The safe height: Z ${u.show(safe)} ${u.name}`], ['stay', 'The height the bit is at now']], (v) => { height = v; tell(); }),
+      reach, move,
+      h('p', { class: 'modal-text' }, this.cfg.spindle === 'manual' ? 'A router with its own switch has to be switched off by hand: the app cannot do it.' : 'The spindle is switched off first.'),
+      h('p', { class: 'modal-text' }, `It moves at the jog speed, ${u.feed(this._jogFeed())} ${u.feedName}. Keep a hand near Stop.`),
+      h('div', { class: 'modal-actions' }, button({ label: 'Cancel', cls: 'btn-outline', onClick: () => m.close() }), button({ label: 'Start tracing', icon: 'frame', cls: 'btn-primary', onClick: go })));
+    tell();
+    return m;
+  }
+
+  /** More > Trace: along the shapes when the job came from the Design tab, or round a box. */
+  traceProgram() {
+    const pr = this.program;
+    if (!pr) return null;
+    const s = pr.parsed.stats;
+    if (!isFinite(s.min[0])) return null;
+    const box = [{ closed: true, pts: [[s.min[0], s.min[1]], [s.max[0], s.min[1]], [s.max[0], s.max[1]], [s.min[0], s.max[1]]] }];
+    // a file that was opened says itself how high it travels: the lowest height at which it crosses from one cut to the next
+    let travel = Infinity, last = null;
+    for (const mv of pr.parsed.moves) { if (mv.rapid && last && mv.z > 0 && mv.z < travel && Math.hypot(mv.x - last.x, mv.y - last.y) > 0.5) travel = mv.z; last = mv; }
+    const safe = pr.safe != null ? pr.safe : isFinite(travel) ? travel : this.cfg.safeZ;
+    return this.traceDialog(pr.trace ? { ...pr.trace, safe } : { box, safe });
   }
 
   pauseResume() {

@@ -15,6 +15,7 @@ import { CncDevice } from './device.js';
 import { Simulator } from './sim.js';
 import { PathView3D } from './view3d.js';
 import { MachinePanel } from './control.js';
+import { STATE_HELP } from './grblcodes.js';
 import { unitsOf, numRow, selectRow, checkRow, textRow, section } from './ui.js';
 import * as dialogs from './dialogs.js';
 import { tileGrid, tileCncProgram } from '../core/tiling.js';
@@ -33,6 +34,23 @@ const TYPE_ICON = { profile: 'cncProfile', pocket: 'cncPocket', vcarve: 'cncVcar
 const typeName = (t) => (TOOLPATH_TYPES.find((x) => x[0] === t) || [t, t])[1];
 const ZERO_NAMES = { bl: 'Front left', br: 'Front right', tl: 'Back left', tr: 'Back right', c: 'Centre' };
 let tpSeq = 1;
+
+/** A line with the points left out that sit within tol of the straight run between their neighbours. */
+function thin(pts, tol) {
+  if (pts.length < 3) return pts;
+  const keep = new Uint8Array(pts.length), stack = [[0, pts.length - 1]];
+  keep[0] = keep[pts.length - 1] = 1;
+  while (stack.length) {
+    const [a, b] = stack.pop(), [ax, ay] = pts[a], dx = pts[b][0] - ax, dy = pts[b][1] - ay, len = Math.hypot(dx, dy);
+    let far = -1, most = tol;
+    for (let i = a + 1; i < b; i++) {
+      const d = len > 1e-9 ? Math.abs((pts[i][0] - ax) * dy - (pts[i][1] - ay) * dx) / len : Math.hypot(pts[i][0] - ax, pts[i][1] - ay);
+      if (d > most) { most = d; far = i; }
+    }
+    if (far > 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}
 
 export class CncWorkspace extends LaserWorkspace {
   constructor(app, root) {
@@ -240,7 +258,8 @@ export class CncWorkspace extends LaserWorkspace {
       toolBtn('line', 'lline', 'Draw lines and curves (Ctrl+L). Click for corners, drag for curves, double-click to finish.'),
       toolBtn('rect', 'lrect', 'Rectangle (Ctrl+R). Shift for a square.'), toolBtn('ellipse', 'lellipse', 'Circle or ellipse (Ctrl+E). Shift for a circle.'),
       toolBtn('polygon', 'lpolygon', 'Polygon'), toolBtn('text', 'ltext', 'Text (Ctrl+T)'),
-      toolBtn('measure', 'ruler', 'Measure (Alt+M)'));
+      toolBtn('measure', 'ruler', 'Measure (Alt+M)'),
+      toolBtn('position', 'target', 'Move the machine: click the drawing to send the spindle there, and jog it with the arrow keys'));
 
     this.canvas = h('canvas', { class: 'laser-canvas', 'aria-label': 'Material drawing area' });
     this.ctx = this.canvas.getContext('2d');
@@ -278,6 +297,7 @@ export class CncWorkspace extends LaserWorkspace {
     cv.addEventListener('wheel', (e) => this._wheel(e), { passive: false });
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     this.machinePanel = new MachinePanel(this, this.machineRoot);
+    this.device.on('connection', () => { if (this.active && this.mode === 'design') this.refresh(); });
     this._syncMode();
   }
 
@@ -323,6 +343,116 @@ export class CncWorkspace extends LaserWorkspace {
   toJob(p) { const [ox, oy] = this.zeroPoint(); return [p[0] - ox, oy - p[1]]; }
   fromJob(p) { const [ox, oy] = this.zeroPoint(); return [p[0] + ox, oy - p[1]]; }
   stock() { const [ox, oy] = this.zeroPoint(), j = this.job; return { x0: -ox, y0: oy - j.h, w: j.w, h: j.h, t: j.t }; }
+  /** The safe height as a work Z: that far above the top of the material, wherever Z zero is. */
+  safeHeight() { return this.cfg.safeZ + (this.job.zZero === 'bed' ? this.job.t : 0); }
+
+  // ---------------------------------------------------------------- the machine, from the Design tab
+  /** Keep a setting that changes nothing about the cuts, without working the toolpaths out again. */
+  saveQuiet(patch) { Object.assign(this.cfg, patch); this.app.patchSettings({ cnc: { ...this.cfg } }); this._cfgSeen = JSON.stringify(this.app.settings.cnc || {}); }
+
+  /** The Move the machine tool: send the spindle to a spot of the drawing. */
+  jogTo(raw) { const [x, y] = this.toJob(raw); return this.machinePanel.goTo(x, y, this.safeHeight()); }
+
+  /**
+   * What the machine can run along to show where the job will cut, in mm from XY zero: a box round
+   * every cut, and the lines of each shape that is cut. null when nothing is cut yet.
+   */
+  traceLines() {
+    this._compute();
+    const index = this._index(), seen = new Set(), shapes = [];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const tp of this.doc.toolpaths) {
+      const c = this.computed.get(tp.id);
+      if (!tp.enabled || !c || !c.sections.length) continue;
+      for (const sec of c.sections) for (const path of sec.paths) for (const q of path.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+      for (const id of tp.shapes || []) {
+        const e = index.get(id);
+        if (!e || seen.has(id)) continue;
+        seen.add(id);
+        // a shape inside a group sits where its groups put it
+        const sh = e.top === id ? e.shape : { ...e.shape, m: mul(e.parent, e.shape.m) };
+        // a picture that is carved as a relief: its four corners
+        if (sh.type === 'image') { shapes.push({ closed: true, pts: [[0, 0], [sh.w, 0], [sh.w, sh.h], [0, sh.h]].map((q) => this.toJob(apply(sh.m, q))) }); continue; }
+        for (const p of flatten(sh)) {
+          if (p.shape.type === 'image') continue;
+          // the machine is only showing the way: points closer to the line than a tenth of a millimetre are left out
+          const pts = thin(p.pts.map((q) => this.toJob(q)), 0.1);
+          if (pts.length > 1) shapes.push({ closed: !!p.closed, pts });
+        }
+      }
+    }
+    if (!isFinite(x0)) return null;
+    return { box: [{ closed: true, pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }], shapes };
+  }
+
+  /** Run the machine along the job with the spindle off, before anything is cut. */
+  traceOnMachine() {
+    const lines = this.traceLines();
+    if (!lines) return toast('There is nothing to cut yet. Select a shape and add a toolpath.', 'warn', 4500);
+    // the bar of the Move the machine tool has Connect, the position and Stop
+    if (this.tool !== 'position') this.setTool('position');
+    if (!this.device.connected) return toast('Connect to the machine first: the Connect button is above the drawing.', 'warn', 5000);
+    return this.machinePanel.traceDialog({ ...lines, safe: this.safeHeight() });
+  }
+
+  /** A report from the controller: where the machine is and what it is doing. */
+  machineStatus(st) {
+    if (!this.active || this.mode !== 'design') return;
+    if (this.tool === 'position' && this.mbState && this.mbState.isConnected) this._machineBar(st);
+    this.redraw();
+  }
+  _machineBar(st) {
+    const u = this.u, on = this.device.connected;
+    const label = on ? STATE_HELP[st.state] || st.state : 'Not connected';
+    if (this._mbLabel !== label) { this._mbLabel = label; this.mbState.textContent = label; }
+    this.mbState.dataset.state = on ? st.state : 'Disconnected';
+    const dp = u.inch ? 4 : 3, pos = on && st.known ? ['X', 'Y', 'Z'].map((a, i) => `${a} ${(st.wpos[i] * u.k).toFixed(dp)}`).join('   ') : '';
+    if (this.mbPos.textContent !== pos) this.mbPos.textContent = pos;
+  }
+
+  /** While the Move the machine tool is on, the bar above the drawing is the machine's. */
+  _renderProps() {
+    const on = this.tool === 'position' && !!this.machinePanel.goTo;
+    this.propBar.classList.toggle('cnc-mb', on);
+    if (!on) return super._renderProps();
+    const bar = this.propBar, act = document.activeElement;
+    if (act && bar.contains(act) && act.tagName === 'INPUT') return undefined;
+    clear(bar);
+    const mp = this.machinePanel, d = this.device, u = this.u;
+    const conn = button({ label: d.connected ? 'Disconnect' : 'Connect', icon: 'plug', cls: d.connected ? 'btn-outline' : 'btn-primary', title: 'Connect to your CNC machine', onClick: () => mp.connectMenu(conn) });
+    this.mbState = h('span', { class: 'cm-state cnc-mb-state' });
+    this.mbPos = h('span', { class: 'cnc-mb-pos' });
+    this._mbLabel = null;
+    const feed = h('input', { class: 'input', type: 'number', min: 1, step: 100, value: u.feed(this.cfg.jogFeed), title: 'Jog speed', style: { width: '74px' } });
+    feed.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') feed.blur(); });
+    feed.addEventListener('change', () => { const v = parseFloat(feed.value); if (v > 0) { this.saveQuiet({ jogFeed: v / u.k }); mp._renderSteps(); } });
+    bar.append(conn, this.mbState,
+      button({ label: 'Stop', icon: 'stop', cls: 'btn-danger', title: 'Stop now and turn the spindle off', onClick: () => mp.stop() }),
+      this.mbPos,
+      h('span', { class: 'lp-field' }, h('span', {}, 'Step'), mp.stepButtons(() => this._renderProps())),
+      h('label', { class: 'lp-field' }, h('span', {}, 'Speed'), feed, h('span', {}, u.feedName)),
+      button({ label: 'Trace the job', icon: 'frame', cls: 'btn-outline', title: 'Run along the job with the spindle off, to check the clamps and the edges of the material before cutting', onClick: () => this.traceOnMachine() }),
+      h('span', { class: 'lp-hint' }, 'Click the drawing to send the spindle there. Arrow keys jog X and Y; Page Up and Page Down jog Z.'));
+    this._machineBar(d.status);
+    return undefined;
+  }
+
+  /** With the Move the machine tool a click sends the spindle there: on release, so a slip of the hand or a drag does not. */
+  _down(e) {
+    if (this.tool !== 'position' || e.button !== 0 || this.spaceDown) return super._down(e);
+    const act = document.activeElement;
+    if (act && act !== document.body && (this.propBar.contains(act) || this.side.contains(act))) act.blur();
+    try { this.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    this.drag = { kind: 'goto', sx: e.clientX, sy: e.clientY };
+    return undefined;
+  }
+  _up(e) {
+    const d = this.drag;
+    if (!d || d.kind !== 'goto') return super._up(e);
+    this.drag = null;
+    if (e.type === 'pointerup' && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 6) this.jogTo(this.toBed(e));
+    return undefined;
+  }
 
   _move(e) {
     super._move(e);
@@ -729,6 +859,7 @@ export class CncWorkspace extends LaserWorkspace {
       h('div', { class: 'lz-row' },
         button({ label: '3D preview', icon: 'cube', cls: 'btn-primary', title: 'See what the finished piece will look like (Alt+P)', onClick: () => this.openPreview() }),
         button({ label: 'Save G-code', icon: 'export', cls: 'btn-outline', title: `Save a file for ${POSTS[this.cfg.post].name}`, onClick: () => this.saveGcode() })),
+      h('div', { class: 'lz-row' }, button({ label: 'Trace on the machine', icon: 'frame', cls: 'btn-outline', title: 'Run along the job with the spindle off, to check the clamps and the edges of the material before cutting', onClick: () => this.traceOnMachine() })),
       h('div', { class: 'lz-row' }, button({ label: 'Send to machine', icon: 'cncMachine', cls: 'btn-outline', title: 'Load this job in the Machine tab, ready to run', onClick: () => this.sendToMachine() })));
     void u;
   }
@@ -1030,7 +1161,7 @@ export class CncWorkspace extends LaserWorkspace {
     const out = this.gcode();
     if (!out) return;
     for (const w of out.program.warnings.slice(0, 3)) toast(w, 'warn', 6000);
-    this.machinePanel.loadProgram({ name: this.app.editor.doc.name || 'Job', text: out.text, stock: { ...this.stock(), zTop: this.job.zZero === 'bed' ? this.job.t : 0 }, fromDesign: true });
+    this.machinePanel.loadProgram({ name: this.app.editor.doc.name || 'Job', text: out.text, stock: { ...this.stock(), zTop: this.job.zZero === 'bed' ? this.job.t : 0 }, fromDesign: true, trace: this.traceLines(), safe: this.safeHeight() });
     this.setMode('machine');
   }
 
@@ -1047,6 +1178,7 @@ export class CncWorkspace extends LaserWorkspace {
       { label: 'Group', shortcut: 'Ctrl+G', disabled: n < 2, onClick: () => this.group() }, { label: 'Ungroup', shortcut: 'Ctrl+U', disabled: !this.selected().some((x) => x.type === 'group'), onClick: () => this.ungroup() },
       { label: 'Convert to path', disabled: !n, onClick: () => this.convertToPath() }, { label: 'Edit nodes', disabled: n !== 1, onClick: () => this.setTool('node') }, 'sep',
       { label: 'Lock / unlock', disabled: !n, onClick: () => this.toggleLock() },
+      ...(this.machinePanel.goTo ? [{ label: 'Move the spindle here', disabled: !this.device.connected, onClick: () => this.jogTo(raw) }] : []),
       { label: 'Zoom to the material', onClick: () => this.zoomToBed() }, { label: 'Select all', shortcut: 'Ctrl+A', onClick: () => this.selectAll() },
     ], { x: e.clientX, y: e.clientY });
   }
@@ -1064,6 +1196,15 @@ export class CncWorkspace extends LaserWorkspace {
     if (this.preview && this.preview.open) { if (k === 'Escape') { done(); this.closePreview(); } return; }
     if (e.altKey && k === 'p') { done(); this.openPreview(); return; }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 's') { done(); this.saveGcode(); return; }
+    if (this.tool === 'position' && this.machinePanel.goTo) {
+      // the keys that move shapes in the drawing move the machine while its tool is on
+      if (/^(Arrow(Left|Right|Up|Down)|Page(Up|Down))$/.test(k) && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        if (!this.device.connected && !e.repeat) toast('Connect to the machine first.', 'warn');
+        return this.machinePanel.key(e);
+      }
+      // Esc ends a jog, and stops a trace; then it puts the tool away
+      if (k === 'Escape' && this.device.connected) { if (this.machinePanel.tracing) this.machinePanel.stop(); else this.device.jogCancel(); }
+    }
     super._key(e);
   }
 }

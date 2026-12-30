@@ -832,6 +832,9 @@ export class VisualCncWorkspace extends CncWorkspace {
   /** A job with two bits is saved as one file for each bit, in the order they are used. */
   saveGcode() { return super.saveGcode(true); }
 
+  /** The Machine screen traces a job from here round a box: the two sides of a whole part are not drawings it could follow. */
+  traceLines() { return null; }
+
   /** Hand the job to the Machine screen of the CNC tab, which owns the connection to the router. */
   _toMachine(program) {
     const cnc = this.app.cnc;

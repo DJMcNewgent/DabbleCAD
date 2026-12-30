@@ -418,6 +418,15 @@ export class CncDevice {
     if (!words) return Promise.resolve('ok');
     return this.send(`$J=G91G21${words}F${Math.round(feed)}`, { echo: false });
   }
+  /**
+   * Jog to a work position in mm; null leaves an axis where it is. Like every jog it can be
+   * cancelled, and a spot outside the machine's travel is refused, not run into.
+   */
+  jogTo(p, feed) {
+    const words = ['X', 'Y', 'Z'].map((a, i) => (p[i] == null ? '' : `${a}${+p[i].toFixed(4)}`)).join('');
+    if (!words) return Promise.resolve('ok');
+    return this.send(`$J=G90G21${words}F${Math.round(feed)}`, { echo: false });
+  }
   /** Stop jogging, including jogs that are still waiting to be sent. */
   jogCancel() {
     const jogs = this.manual.filter((m) => m.line.startsWith('$J='));
