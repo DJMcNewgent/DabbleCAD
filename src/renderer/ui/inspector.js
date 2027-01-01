@@ -21,7 +21,9 @@ function showLink(row, num, node, key) {
 }
 const AUTO_TIP = 'Use just enough segments for a curve that prints smooth (within 0.01 mm), based on its size';
 import { KINDS, kindName } from '../core/shapes.js';
-import { PALETTE } from '../core/doc.js';
+import { PALETTE, uid } from '../core/doc.js';
+import { REVOLVE_AXES } from '../core/solid.js';
+import { sketchOutlines, AXIS_NAMES } from './sketch.js';
 import { ensureFont } from '../core/fonts.js';
 import { fontPicker } from './fontpicker.js';
 import { formatLength, parseLength } from '../view/gizmo.js';
@@ -78,7 +80,9 @@ export class Inspector {
     const sameKind = nodes.every((n) => n.type === 'shape' && n.kind === first.kind);
     if (sameKind && KINDS[first.kind]) {
       const defs = KINDS[first.kind].params;
-      const rows = [...(isSized(first) ? this._sizeRows(first) : []), ...defs.filter((def) => !def.show || def.show(first.params)).map((def) => this._param(def, first))];
+      // an outline (a sketch, a scribble, an imported drawing) can be pulled up or revolved, and changed from one to the other
+      const outline = first.kind === 'extrusion' && nodes.length === 1 && first.params.polys && first.params.polys.length;
+      const rows = [...(isSized(first) ? this._sizeRows(first) : []), ...(outline ? this._make3d(first) : []), ...defs.filter((def) => !def.show || def.show(first.params)).map((def) => this._param(def, first))];
       if (first.kind === 'extrusion' && first.params.sketch && nodes.length === 1) {
         rows.push(button({ label: 'Edit sketch', icon: 'pencil', cls: 'btn-outline', onClick: () => this.app.openSketch(first) }));
       }
@@ -268,6 +272,39 @@ export class Inspector {
       ed.emit('selection');
     });
     return h('div', { class: 'param param-wide' }, h('label', {}, def.label), sel);
+  }
+
+  /** How an outline becomes a 3D shape: pulled straight up, or revolved around an axis. */
+  _make3d(node) {
+    const ed = this.editor, p = node.params, sketch = p.sketch;
+    const mode = p.mode === 'revolve' ? 'revolve' : 'extrude';
+    // only a sketch has a centre line of its own; one that was revolved before there was a choice used it
+    const axes = REVOLVE_AXES.filter((a) => a !== 'line' || sketch);
+    const axis = axes.includes(p.axis) ? p.axis : mode === 'revolve' && sketch ? 'line' : 'left';
+    const set = (m, a) => {
+      const patch = { mode: m, axis: a, pid: uid('p') };
+      if (sketch) {
+        // a sketch is spun around its centre line where it was drawn, and around every other axis as a whole
+        const polys = sketchOutlines(sketch, m, a);
+        if (!polys) { toast('Nothing is drawn to the right of the spin axis', 'warn', 4000); this.render(); return; }
+        patch.polys = polys;
+        patch.sketch = { ...sketch, mode: m, axis: a };
+      }
+      node.params = { ...node.params, ...patch };
+      ed.sync();
+      ed.commit();
+      ed.emit('selection');
+    };
+    const modeSel = h('select', { class: 'select', title: 'How the outline becomes a 3D shape' }, h('option', { value: 'extrude' }, 'Pull up (extrude)'), h('option', { value: 'revolve' }, 'Revolve (spin around an axis)'));
+    modeSel.value = mode;
+    modeSel.addEventListener('change', () => { const m = modeSel.value; modeSel.blur(); set(m, axis); });
+    const rows = [h('div', { class: 'param param-wide' }, h('label', {}, 'Make 3D'), modeSel)];
+    if (mode !== 'revolve') return rows;
+    const axisSel = h('select', { class: 'select', title: 'The line the outline is spun around' }, ...axes.map((a) => h('option', { value: a }, AXIS_NAMES[a])));
+    axisSel.value = axis;
+    axisSel.addEventListener('change', () => { const a = axisSel.value; axisSel.blur(); set('revolve', a); });
+    rows.push(h('div', { class: 'param param-wide' }, h('label', {}, 'Axis'), axisSel));
+    return rows;
   }
 
   _numField(cls, get, set) {

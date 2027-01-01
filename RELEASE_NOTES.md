@@ -1,3 +1,25 @@
+Version 2.15.0 lets you revolve an outline after it has been made, around an axis you choose, and adds Italian.
+
+- **Revolve from the Shape panel.** Select a Sketch, a Scribble or an imported drawing (SVG, DXF). The Shape panel has a new **Make 3D** choice: **Pull up (extrude)** or **Revolve (spin around an axis)**. An outline that was pulled up can be revolved afterwards, and put back, without drawing it again.
+- **Choose the axis.** The outline can be spun around its **left**, **right**, **bottom** or **top edge**, around its **middle**, or (a sketch) around the **centre line of the sketch**, which is what the Sketch window did before.
+- **Gap to the axis.** With an edge as the axis, a gap moves the outline away from it and leaves a hole through the middle: a rectangle becomes a tube, a circle a ring.
+- **In the Sketch window too.** Under **Make 3D**, "Spin around (lathe)" is now called **Revolve (spin around an axis)** and has the same Axis and Gap choices. The dashed axis line follows the drawing as you draw.
+- **Spin angle and Smoothness** are in the Shape panel as before: a half turn, a quarter turn, and up to 256 sides.
+- **Italian.** DabbleCAD can be shown in Italian (Italiano), contributed by lnunezr-zac. Choose it under **Settings > Language**; a device set to Italian starts in Italian.
+
+**Good to know**
+
+- Revolved from the Shape panel for the first time, an outline is spun around its left edge with no gap. Try the other edges if the shape comes out inside out.
+- An axis that stands upright in the drawing (left, right, middle, centre line) gives a shape that stands up. An axis that lies flat (bottom, top) gives a shape that lies on its side.
+- Around the middle, or around the centre line of a sketch, only the half of the outline to the right of the line is used. If nothing of a sketch is to the right of its centre line, the app says so and leaves the shape as it was.
+- Sketches that were revolved in an earlier version open unchanged. An older version of DabbleCAD opens a design that uses one of the new axes, but spins the right half of the outline around its middle.
+- The Italian file covered the 3,543 texts of version 2.13. The 40 texts added since (moving and tracing on the CNC machine, and revolve) were translated by machine to match its wording. No second Italian speaker has read it: read safety notes for a laser or a CNC machine in English if the Italian is unclear.
+- The contributed file was checked by machine before it went in: every text has the values of its English text, and a search for texts left in English or in Spanish by mistake found none.
+- Revolve was checked by automated tests in the app (the volume of the shape for each axis, the gap, and changing back and forth).
+
+Download `DabbleCAD-2.15.0-android.apk` below and open it on the device to update the Android app.
+
+---
 Version 2.14.0 lets you move the CNC machine from the drawing, and trace a job on the machine before cutting it.
 
 - **Move the machine tool (CNC, Design tab).** A new tool at the bottom of the tool column, **Move the machine**. While it is on, the bar above the drawing is the machine's: Connect, what the machine is doing, Stop, the position, the step, the jog speed and **Trace the job**.

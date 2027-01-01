@@ -934,16 +934,18 @@ export class App {
 
   // ---------------------------------------------------------------- scribble
   async openSketch(node) {
-    const res = await sketchDialog(node ? node.params.sketch : null);
+    // the way it is made 3D can be changed in the Shape panel too: what the shape says now is what the sketch opens with
+    const now = node && node.params.sketch ? { ...node.params.sketch, ...Object.fromEntries(['depth', 'mode', 'angle', 'axis', 'gap'].filter((k) => node.params[k] != null).map((k) => [k, node.params[k]])) } : null;
+    const res = await sketchDialog(now);
     if (!res) return;
     const ed = this.editor;
     if (node && ed.node(node.id)) {
-      node.params = { ...node.params, polys: res.polys, sketch: res.sketch, depth: res.depth, mode: res.mode, angle: res.angle, pid: uid('p') };
+      node.params = { ...node.params, polys: res.polys, sketch: res.sketch, depth: res.depth, mode: res.mode, angle: res.angle, axis: res.axis, gap: res.gap, pid: uid('p') };
       ed.sync();
       ed.commit();
       ed.emit('selection');
     } else {
-      const n = extrusionNode(res.polys, 'Sketch', res.depth, { sketch: res.sketch, mode: res.mode, angle: res.angle });
+      const n = extrusionNode(res.polys, 'Sketch', res.depth, { sketch: res.sketch, mode: res.mode, angle: res.angle, axis: res.axis, gap: res.gap });
       n.color = '#3fa7a3';
       ed.addAtViewCenter(n);
     }

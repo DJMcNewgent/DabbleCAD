@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { textShapes } from './fonts.js';
-import { bevelExtrude, twistExtrude, revolvePolys } from './solid.js';
+import { bevelExtrude, twistExtrude, revolvePolys, axisPolys } from './solid.js';
 import { GENERATOR_KINDS, GENERATOR_CATALOG } from './generators.js';
 import { makeShape, makeGroup, uid, cloneNode } from './doc.js';
 import { fitted } from './printer.js';
@@ -602,13 +602,16 @@ export const KINDS = {
       { ...R('taper', 'Top size (%)', 5, 300, 1, 100), show: (p) => p.mode !== 'revolve' },
       { ...R('angle', 'Spin angle (°)', 5, 360, 1, 360), show: (p) => p.mode === 'revolve' },
       { ...R('sides', 'Smoothness', 6, MAX_SIDES, 1, 64), show: (p) => p.mode === 'revolve' },
+      { ...R('gap', 'Gap to the axis (mm)', 0, 200, 0.5, 0), show: (p) => p.mode === 'revolve' && ['left', 'right', 'bottom', 'top'].includes(p.axis) },
     ],
     build: (p) => {
       const polys = p.polys || [];
       const depth = p.depth || 10;
       if (!polys.length) return new THREE.BoxGeometry(10, 10, depth);
       if (p.mode === 'revolve') {
-        const spun = revolvePolys(polys, p.angle ?? 360, p.sides ?? 64);
+        const spun = revolvePolys(axisPolys(polys, p.axis, p.gap), p.angle ?? 360, p.sides ?? 64);
+        // an axis that lies flat in the drawing lies flat in the shape too
+        if (spun && (p.axis === 'bottom' || p.axis === 'top')) spun.rotateY(Math.PI / 2);
         if (spun) return spun;
       }
       const twist = Number(p.twist) || 0, top = (Number(p.taper) || 100) / 100;

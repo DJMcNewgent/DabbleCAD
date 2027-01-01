@@ -225,6 +225,29 @@ export function twistExtrude(polys, depth, twist = 0, scaleTop = 1) {
   } finally { free([...new Set(made)]); }
 }
 
+/** The axes an outline can be spun around: an edge of the box round it, its middle, or (a sketch) the sketch's own centre line. */
+export const REVOLVE_AXES = ['left', 'right', 'bottom', 'top', 'middle', 'line'];
+
+/**
+ * Put outlines where revolvePolys wants them for the chosen axis: the axis on the line x = 0 and
+ * the outline to the right of it. 'left' / 'right' / 'bottom' / 'top': that edge of the box round
+ * the outlines, `gap` mm away from it (a gap leaves a hole through the middle). 'middle': the
+ * upright line through the middle of the box, so the right half is what is spun. Anything else
+ * ('line'): the outlines are where they should be already. The height along the axis starts at 0.
+ */
+export function axisPolys(polys, axis, gap = 0) {
+  if (!polys || !polys.length || !['left', 'right', 'bottom', 'top', 'middle'].includes(axis)) return polys;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of polys) for (const [x, y] of p.outer) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const g = Math.max(0, Number(gap) || 0);
+  const put = axis === 'left' ? ([x, y]) => [x - x0 + g, y - y0]
+    : axis === 'right' ? ([x, y]) => [x1 - x + g, y - y0]
+      : axis === 'bottom' ? ([x, y]) => [y - y0 + g, x - x0]
+        : axis === 'top' ? ([x, y]) => [y1 - y + g, x - x0]
+          : ([x, y]) => [x - (x0 + x1) / 2, y - y0];
+  return polys.map((p) => ({ outer: p.outer.map(put), holes: (p.holes || []).map((hh) => hh.map(put)) }));
+}
+
 /**
  * Spin outlines around the vertical line x = 0 (a lathe). Only the part to the right of
  * the line is used; the outline's y becomes height. Returns a geometry or null.

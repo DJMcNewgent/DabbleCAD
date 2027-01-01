@@ -9,6 +9,19 @@
 
 **One offline, open-source app for 3D design, laser projects, and depth maps.**
 
+## Update: 1 January 2027 (version 2.15.0)
+
+- **Revolve a sketch after it is made:** the Shape panel of a Sketch, a Scribble or an imported
+  drawing has a new **Make 3D** choice, **Pull up (extrude)** or **Revolve (spin around an
+  axis)**, so an outline that was pulled up can be revolved afterwards, and put back. Choose
+  the **Axis**: the left, right, bottom or top edge of the outline, its middle, or (for a
+  sketch) the sketch's centre line. A **gap to the axis** leaves a hole through the middle.
+  The Sketch window has the same choices and shows the axis as you draw. Asked for by a
+  user. Checked by automated tests.
+- **Italian:** DabbleCAD can be shown in Italian (Italiano), contributed by
+  [lnunezr-zac](https://github.com/lnunezr-zac). Choose it under **Settings > Language**.
+  The texts added since the file was made were translated by machine.
+
 ## Update: 30 December 2026 (version 2.14.0)
 
 - **Move the machine from the drawing (CNC):** the Design tab of the CNC workspace has a new
@@ -286,7 +299,9 @@ New in version 2.0:
 - **Search** (`Ctrl+K`): type a few letters to find any command, shape, or saved design.
 - **Version history:** earlier copies of a design are kept as you work, and you can go back to one.
 - **Sums in size boxes:** `25.4*2`, `(30-4)/2`, `1/4in`, `3 cm`.
-- **Sketch:** spin an outline round an axis like a lathe, or twist and taper it as it rises.
+- **Sketch:** revolve an outline round an axis like a lathe (an edge of the outline, its middle
+  or the sketch's centre line, with a gap for a hole through the middle), or twist and taper
+  it as it rises. Change between the two afterwards in the Shape panel.
 - **New generators:** spur gears and racks, Gridfinity bins and base plates, knobs, corner
   brackets, honeycomb panels, timing pulleys, coil springs, a project box, wall hooks, cable
   clips, a Loft / Vase shape, and screw holes for countersunk screws, nuts, and heat-set inserts.
@@ -942,8 +957,8 @@ DabbleCAD is an early project, not a claim of production certification.
 
 - The Spanish, Russian, German and French translations are first drafts made by machine. They
   have not yet been checked by people who speak those languages. The German was compared with
-  a second translation sent in by a user, also by machine. The Turkish translation was
-  contributed by a user and has not yet been read through by a second Turkish speaker; read safety notes for a laser
+  a second translation sent in by a user, also by machine. The Turkish and Italian translations were
+  contributed by users and have not yet been read through by a second speaker of those languages; read safety notes for a laser
   or a CNC machine in English if a translation is unclear. The system's own file windows, the
   words inside exported files (G-code comments, drawings) and the names the app gives new
   shapes stay as they are. Some long words may not fit their buttons.

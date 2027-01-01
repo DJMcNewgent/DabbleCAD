@@ -73,6 +73,76 @@ check('expr-length', near(lib.gizmo.parseLength('1+1', 'in'), 50.8) && near(lib.
   reset();
 }
 
+// ---------------------------------------------------------------- revolve: an outline that exists already, around an axis that is chosen
+{
+  // a right-angled triangle, 10 wide and 6 high, with its upright side on the left
+  const tri = () => [{ outer: [[0, 0], [10, 0], [0, 6]], holes: [] }];
+  const spin = (axis, gap = 0) => { const n = lib.io.extrusionNode(tri(), 'Tri', 10, { mode: 'revolve', axis, gap, sides: 256 }); ed.addNode(n); return n; };
+  const vol = (n) => solidInfo(n).volume, pct = (got, want) => Math.abs(got - want) < want * 0.01;
+  const left = spin('left'), right = spin('right'), bottom = spin('bottom'), top = spin('top'), middle = spin('middle'), ring = spin('left', 5);
+  out.revolve = [left, right, bottom, top, middle, ring].map((n) => +vol(n).toFixed(1));
+  check('revolve-left', solidInfo(left).closed && pct(vol(left), Math.PI * 100 * 6 / 3), out.revolve);       // a cone
+  check('revolve-right', pct(vol(right), Math.PI * 100 * 6 * 2 / 3), out.revolve);                            // a cylinder less a cone
+  check('revolve-bottom', pct(vol(bottom), Math.PI * 36 * 10 / 3), out.revolve);                              // a cone lying down
+  check('revolve-top', pct(vol(top), Math.PI * 36 * 10 * 2 / 3), out.revolve);
+  check('revolve-middle', pct(vol(middle), 1.2 * Math.PI * (62.5 - 125 / 3)), out.revolve);                   // only the half right of the middle
+  check('revolve-gap', pct(vol(ring), Math.PI * 100 * 6 / 3 + Math.PI * 5 * 10 * 6), out.revolve);            // Pappus: the cone plus the area moved 5 mm out
+  // an axis that lies flat in the drawing lies flat in the shape: 10 long, 12 across
+  const lying = sizeOf(bottom), standing = sizeOf(left);
+  check('revolve-lying', near(lying[0], 10, 0.05) && near(lying[1], 12, 0.05) && near(lying[2], 12, 0.05), lying);
+  check('revolve-standing', near(standing[0], 20, 0.05) && near(standing[2], 6, 0.05), standing);
+  reset();
+
+  // the Shape panel: a sketch that was pulled up is revolved afterwards, and put back
+  const items = [{ type: 'poly', pts: [[-20, 0], [-10, 0], [-20, 6]], cut: false }];
+  const sketch = { items, depth: 10, sheet: 120, mode: 'extrude', angle: 360 };
+  const sk = lib.io.extrusionNode(lib.sketch.sketchOutlines(sketch, 'extrude'), 'Sketch', 10, { sketch, mode: 'extrude', angle: 360 });
+  ed.addNode(sk); ed.select([sk.id]); app.inspector.open.params = true; app.inspector.render();
+  const pick = (title) => [...document.querySelectorAll('.inspector select')].find((s) => s.title === title);
+  const choose = (sel, v) => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+  const HOW = 'How the outline becomes a 3D shape', LINE = 'The line the outline is spun around';
+  check('panel-make3d', !!pick(HOW) && pick(HOW).value === 'extrude' && !pick(LINE), !!pick(HOW));
+  check('panel-extruded', near(vol(sk), 30 * 10, 0.5), vol(sk));
+  choose(pick(HOW), 'revolve'); await wait(60);
+  check('panel-revolved', sk.params.mode === 'revolve' && sk.params.axis === 'left' && sk.params.sketch.mode === 'revolve' && pct(vol(sk), Math.PI * 100 * 6 / 3), [sk.params.mode, sk.params.axis, vol(sk)]);
+  check('panel-axis-list', !!pick(LINE) && [...pick(LINE).options].map((o) => o.value).join() === 'left,right,bottom,top,middle,line', pick(LINE) && [...pick(LINE).options].map((o) => o.value));
+  const labels = [...document.querySelectorAll('.inspector .param label')].map((l) => l.textContent.trim());
+  check('panel-revolve-settings', labels.some((l) => /Gap to the axis/.test(l)) && labels.some((l) => /Spin angle/.test(l)) && !labels.some((l) => /Twist/.test(l)), labels);
+  choose(pick(LINE), 'right'); await wait(60);
+  check('panel-axis-right', sk.params.axis === 'right' && pct(vol(sk), Math.PI * 100 * 6 * 2 / 3), [sk.params.axis, vol(sk)]);
+  ed.setParam('gap', 5);
+  check('panel-gap', pct(vol(sk), Math.PI * 100 * 6 * 2 / 3 + Math.PI * 5 * 10 * 6), vol(sk));
+  ed.setParam('gap', 0);
+  // the whole of this sketch is left of its centre line: spinning it around that line is refused, and nothing changes
+  choose(pick(LINE), 'line'); await wait(60);
+  check('panel-line-refused', sk.params.axis === 'right' && pick(LINE).value === 'right' && /Nothing is drawn to the right/.test([...document.querySelectorAll('.toast')].map((x) => x.textContent).join('|')), [sk.params.axis, pick(LINE) && pick(LINE).value]);
+  // the Sketch window opens with what the shape says now
+  const again = app.openSketch(sk); await wait(250);
+  const sel = [...document.querySelectorAll('.modal .sketch-side select')];
+  check('sketch-opens-revolved', sel.length === 2 && sel[0].value === 'revolve' && sel[1].value === 'right', sel.map((s) => s.value));
+  document.querySelector('.modal').__sketch.setMode('revolve', 180, 'left', 2);
+  document.querySelector('.modal').__sketch.done(); await again; await wait(60);
+  check('sketch-axis-kept', sk.params.axis === 'left' && sk.params.gap === 2 && sk.params.angle === 180 && sk.params.sketch.axis === 'left' && pct(vol(sk), (Math.PI * 100 * 6 / 3 + Math.PI * 2 * 10 * 6) / 2), [sk.params.axis, sk.params.gap, sk.params.angle, vol(sk)]);
+  const back = lib.doc.deserializeDoc(lib.doc.serializeDoc(ed.doc)).nodes.find((n) => n.id === sk.id).params;
+  check('revolve-roundtrip', back.mode === 'revolve' && back.axis === 'left' && back.gap === 2 && back.sketch.axis === 'left', [back.mode, back.axis, back.gap]);
+  ed.select([sk.id]); app.inspector.render();
+  choose(pick(HOW), 'extrude'); await wait(60);
+  check('panel-back-to-extrude', sk.params.mode === 'extrude' && near(vol(sk), 300, 0.5) && !pick(LINE), [sk.params.mode, vol(sk)]);
+  ed.undo(); await wait(60);
+  check('panel-undo', ed.node(sk.id).params.mode === 'revolve', ed.node(sk.id).params.mode);
+  reset();
+
+  // an outline that is not a sketch (a scribble, an imported drawing) has no centre line of its own
+  const plainOutline = lib.io.extrusionNode(tri(), 'Outline', 10); ed.addNode(plainOutline); ed.select([plainOutline.id]); app.inspector.render();
+  choose(pick(HOW), 'revolve'); await wait(60);
+  check('outline-revolved', plainOutline.params.mode === 'revolve' && plainOutline.params.axis === 'left' && pct(vol(plainOutline), Math.PI * 100 * 6 / 3) && [...pick(LINE).options].map((o) => o.value).join() === 'left,right,bottom,top,middle', [plainOutline.params.axis, vol(plainOutline)]);
+  // a sketch revolved before there was a choice of axis is still spun around its centre line
+  const old = lib.io.extrusionNode([{ outer: [[5, 0], [10, 0], [10, 10], [5, 10]], holes: [] }], 'Old', 10, { mode: 'revolve', angle: 360, sides: 96, sketch: { items: [{ type: 'rect', x: 5, y: 0, w: 5, h: 10, cut: false }], depth: 10, sheet: 120, mode: 'revolve', angle: 360 } });
+  ed.addNode(old); ed.select([old.id]); app.inspector.render();
+  check('old-revolve-line', pick(LINE).value === 'line' && pct(vol(old), Math.PI * 75 * 10), [pick(LINE).value, vol(old)]);
+  reset();
+}
+
 // ---------------------------------------------------------------- generators
 {
   out.generators = {};

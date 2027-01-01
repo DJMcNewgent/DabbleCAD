@@ -27,7 +27,7 @@ const search = app.shapes.search;
   check('english-untouched', !!label('Group') && search.placeholder === 'Search shapes' && !!tile('Box'));
   const list = i18n.languages();
   out.languages = list.map((l) => l.code + ':' + l.done);
-  check('languages-listed', list[0].code === 'en' && ['es', 'ru', 'de', 'fr'].every((c) => list.some((l) => l.code === c)), out.languages);
+  check('languages-listed', list[0].code === 'en' && ['es', 'ru', 'de', 'fr', 'tr', 'it'].every((c) => list.some((l) => l.code === c)), out.languages);
 }
 
 // ---------------------------------------------------------------- 2. a translator's own file, loaded without a build

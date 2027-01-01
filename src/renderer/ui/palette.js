@@ -109,7 +109,7 @@ export function paletteCommands(app) {
   add('Tools', 'Section view: cut the design open', () => app.section.toggle(), { shortcut: 'X', ic: 'section', ...d3, keywords: 'slice clip cross inside cutaway' });
   add('Tools', 'Measure between two points', () => app.measureTool(), { shortcut: 'U', ic: 'ruler', ...d3, keywords: 'distance length dimension' });
   add('Tools', 'Size, volume and weight', () => statsDialog(app), { ic: 'stats', ...d3, keywords: 'details statistics mass' });
-  add('Tools', 'Sketch: draw an exact outline', () => app.openSketch(null), { ic: 'pencil', ...d3, keywords: 'extrude revolve lathe spin' });
+  add('Tools', 'Sketch: draw an exact outline', () => app.openSketch(null), { ic: 'pencil', ...d3, keywords: 'extrude revolve revolution lathe spin turn axis' });
   add('Tools', 'Scribble: draw freehand', () => app.openScribble(null), { ic: 'pencil', ...d3 });
   add('Tools', 'Picture relief / lithophane…', () => app.openRelief(), { ic: 'camera', ...d3, keywords: 'photo image heightmap' });
   add('Tools', 'Lay flat on a face', () => app.layFlat(), { ic: 'drop', ...d3, keywords: 'orient print bed bottom rotate face down' });
